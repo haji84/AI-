@@ -66,6 +66,7 @@ for (const scenario of ["stale", "low-battery", "expired", "legacy-queued", "leg
       stdio: "ignore", windowsHide: true,
       env: {
         NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+        NODE_OPTIONS: process.env.NODE_OPTIONS,
         JARVIS_BROKER_HOST: "127.0.0.1", JARVIS_BROKER_PORT: String(address.port),
         JARVIS_OWNER_TOKEN: token, JARVIS_DB_PATH: brokerPath, JARVIS_COMPASS_DB_PATH: compassPath,
       },
