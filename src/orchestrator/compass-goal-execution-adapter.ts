@@ -16,7 +16,7 @@ import { runBoundedGoalLoop, type BoundedRunReport } from "./bounded-runner.ts";
 import { CapabilityRegistry } from "./capabilities.ts";
 import { CompassStateStoreAdapter, compassGoalToLoopGoal } from "./compass-state-store.ts";
 import { CompassWorkStateStoreAdapter } from "./compass-work-state-store.ts";
-import { evaluateGoalFromWorkState } from "./goal-evaluator.ts";
+import { evaluateGoalFromWorkState, type GoalEvaluation } from "./goal-evaluator.ts";
 import type { ContextItem, ContextSource, GoalLoopOptions, Goal } from "./goal-loop.ts";
 import { createRuntimeDevelopmentVerifier } from "./runtime-development-verifier.ts";
 import type { GoalExecutionAdapter } from "./goal-controller-execution-bridge.ts";
@@ -33,6 +33,25 @@ import { CompassWorkRunStore } from "./compass-work-run-store.ts";
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
+
+type CognitiveCompletionHold = { stopReason: "paused" | "approval_required" | "blocked"; blocker: string };
+
+async function cognitiveCompletionHold(compass: CompassStore, goalId: string): Promise<CognitiveCompletionHold | undefined> {
+  const run = await new CompassWorkRunStore(compass).getByGoal(goalId);
+  const current = compass.getState();
+  if (current.status === "PAUSED") return { stopReason: "paused", blocker: "project_paused" };
+  if (run?.phase === "HUMAN_GATE") return { stopReason: "approval_required", blocker: "human_gate" };
+  if (current.blockers.length || run?.phase === "BLOCKED" || run?.phase === "FAILED" || run?.blockers.length) {
+    return { stopReason: "blocked", blocker: "cognitive_completion_blocked" };
+  }
+}
+
+function heldCognitiveCompletion(report: BoundedRunReport, evaluation: GoalEvaluation, hold: CognitiveCompletionHold): BoundedRunReport {
+  const { stopReason, blocker } = hold;
+  return { ...report, stopReason, goalEvaluation: { ...evaluation, achieved: false,
+    blockers: [...new Set([...evaluation.blockers, blocker])],
+    remainingGaps: [...new Set([...evaluation.remainingGaps, blocker])] } };
+}
 
 export interface CognitiveRuntimeOptions {
   /** Explicit host opt-in; absent preserves the existing development execution path. */
@@ -442,6 +461,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         stateStore: new CompassStateStoreAdapter(compass),
         workStateStore,
         options: this.goalLoopOptions,
+        deferCompletionWriteBack: true,
       });
       const pending = await state.get(authoritativeGoalId);
       if (pending?.pending_action && localWork) {
@@ -462,9 +482,15 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         }
       }
       const report = await runBoundedGoalLoop(loop, goal, { maxCycles: input.maxCycles ?? 3 });
+      const completionBaseline = compass.getState();
       const workState = await workStateStore.get(authoritativeGoalId);
-      if (!workState) return report;
+      if (!workState) return report.stopReason === "goal_complete" ? { ...report, stopReason: "blocked" } : report;
       const evaluation = evaluateGoalFromWorkState(workState);
+      const canFinalize = report.stopReason === "cycle_budget_exhausted" || report.stopReason === "goal_complete";
+      if (canFinalize) {
+        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
+        if (hold) return heldCognitiveCompletion(report, evaluation, hold);
+      }
       const cognitive = await state.get(authoritativeGoalId);
       const completionGaps = await new CompassStateStoreAdapter(compass).completionBlockers(goal);
       if (localWork && !localWork.completionSatisfied(cognitive?.attempts.filter(a => a.verified).map(a => a.actionId) ?? [])) completionGaps.push("local_contract_outputs_incomplete");
@@ -473,9 +499,30 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       if (!goal.successCriteria.length) completionGaps.push("definition_of_done_required");
       if (cognitive?.learning_outbox) completionGaps.push("learning_write_pending");
       if (cognitive?.pending_action) completionGaps.push("action_outcome_unknown_reconciliation_required");
+      const achieved = evaluation.achieved && completionGaps.length === 0;
+      if (canFinalize && achieved && workState.status === "COMPLETED") {
+        const changed = new Error("cognitive_completion_state_changed");
+        const summary = "All required Goal criteria verified";
+        const requireUnchanged = (current: ReturnType<CompassStore["getState"]>) => {
+          if ((current.status !== "continue" && current.status !== "goal_complete") || current.blockers.length
+            || !isDeepStrictEqual(current, completionBaseline) || !isDeepStrictEqual(compass.getGoal(), record)) throw changed;
+        };
+        try {
+          // Record the terminal outcome without starting another planning or action cycle.
+          if (completionBaseline.status === "goal_complete") requireUnchanged(compass.getState());
+          else compass.writeBack({ status: "goal_complete", summary, nextAction: null }, requireUnchanged);
+        } catch (error) {
+          if (error !== changed) throw error;
+          const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
+          return heldCognitiveCompletion(report, evaluation, hold ?? { stopReason: "blocked", blocker: changed.message });
+        }
+        // A retry can finish the idempotent learning record after the authority write succeeded.
+        await core.observe({ goal, intent: { summary, confidence: 1, evidence: [] }, action: null, stopReason: "goal_complete", nextAction: null });
+        return { ...report, stopReason: "goal_complete", goalEvaluation: evaluation };
+      }
       return { ...report,
-        stopReason: completionGaps.length && report.stopReason === "goal_complete" ? "blocked" : report.stopReason,
-        goalEvaluation: { ...evaluation, achieved: evaluation.achieved && completionGaps.length === 0,
+        stopReason: report.stopReason === "goal_complete" ? "blocked" : report.stopReason,
+        goalEvaluation: { ...evaluation, achieved: achieved && report.stopReason !== "goal_complete",
           blockers: [...evaluation.blockers, ...completionGaps], remainingGaps: [...evaluation.remainingGaps, ...completionGaps] } };
     } finally {
       compass.close();

@@ -48,6 +48,7 @@ async function fixture(t: TestContext, names: string[]) {
   const run = async (...args: string[]) => JSON.parse((await launch(process.execPath, [cli, ...args], {
     cwd: repository, timeout: 20_000, maxBuffer: 1_048_576,
     env: {
+      NODE_ENV: "test", NODE_OPTIONS: process.env.NODE_OPTIONS,
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMPDIR: process.env.TMPDIR,
       JARVIS_COMPASS_DB_PATH: database, GORIQ_LOCAL_WORK_MANIFEST: manifest, GORIQ_LOCAL_DATA_ROOT: data,
     },

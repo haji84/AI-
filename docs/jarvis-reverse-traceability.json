@@ -2959,7 +2959,7 @@
     },
     {
       "path": "src/compass/store.ts",
-      "sha256": "08582c6dba957beea2940ea366f711c609c69489e9529f88cacaaa9e4e387455",
+      "sha256": "3e2a4e988a84a7b055f61e7fe9f679c700acb429ea2b75a0af123b482a5ab701",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -3032,7 +3032,7 @@
     },
     {
       "path": "src/gai/cognitive-core.ts",
-      "sha256": "bca578725c58fb268300c9d2cff39bd979a94237866b93377bf9634753ab07be",
+      "sha256": "4cf769040bf356fc18728fa24a817fc9badc15b345dcc5de813fcf14dfcf450c",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "6515214c43e6fe652790feb218d068ee116d017ee83784e455ffbce9107fc4a8",
+      "sha256": "c221d4bc498c008abacd5b79dca63e81825d6e7a1ba362723403ba4e34beb282",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5024,7 +5024,7 @@
     },
     {
       "path": "src/orchestrator/compass-state-store.ts",
-      "sha256": "dd5bbd882b40a12c645662aa9975f38bf6e401df92dec3aad2c68cf09b295374",
+      "sha256": "d5af59ec622ff7c50b64aaf6ffe536d553d7085635a92ad4a8bd9f463d583af9",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",

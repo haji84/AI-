@@ -275,6 +275,7 @@ export class CognitiveCore implements Planner, ContextSource {
 export function createCognitiveGoalLoop(input: {
   core: CognitiveCore; goal?: Goal; contextSources: ContextSource[]; executor: CapabilityExecutor; verifier: Verifier;
   stateStore: StateStore; workStateStore?: WorkStateStore; approvalPolicy?: ApprovalPolicy; options?: GoalLoopOptions;
+  deferCompletionWriteBack?: boolean;
 }): GoalDrivenLoop {
   const contexts: ContextSource[] = [input.core, ...input.contextSources];
   let executor = input.core.decorateExecutor(input.executor);
@@ -285,5 +286,10 @@ export function createCognitiveGoalLoop(input: {
     authorityStore = new WorkStateWriteBackStore(authorityStore, input.workStateStore);
   }
   // Authority commits first. An interrupted authority commit retains pending_action.
-  return new GoalDrivenLoop(input.core, contexts, executor, input.verifier, input.core.decorateStore(authorityStore), input.approvalPolicy, input.options);
+  const decorated = input.core.decorateStore(authorityStore);
+  const cycleStore = input.deferCompletionWriteBack ? {
+    ...decorated,
+    writeBack: (record: WriteBackRecord) => record.stopReason === "goal_complete" ? Promise.resolve() : decorated.writeBack(record),
+  } : decorated;
+  return new GoalDrivenLoop(input.core, contexts, executor, input.verifier, cycleStore, input.approvalPolicy, input.options);
 }

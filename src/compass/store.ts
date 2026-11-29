@@ -469,7 +469,7 @@ export class CompassStore {
     }));
   }
 
-  writeBack(input: WriteBackInput): {
+  writeBack(input: WriteBackInput, beforeCommit?: (current: StateRecord) => void): {
     state: StateRecord;
     history: HistoryRecord;
     verification: VerificationRecord | null;
@@ -483,6 +483,8 @@ export class CompassStore {
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      const current = this.getState();
+      beforeCommit?.(current);
       let verification: VerificationRecord | null = null;
       let verificationId: number | null = null;
       if (input.verification) {
@@ -490,7 +492,6 @@ export class CompassStore {
         verificationId = verification.id;
       }
 
-      const current = this.getState();
       const nextCompleted = input.completed ?? current.completed;
       const nextBlockers = input.blockers ?? current.blockers;
       const nextActive = input.active === undefined ? current.active : preserveOwnerReceipts(current.active, input.active);

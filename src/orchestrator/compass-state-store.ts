@@ -76,6 +76,12 @@ export class CompassStateStoreAdapter implements StateStore {
       nextAction: record.nextAction ?? null,
     };
 
-    this.compass.writeBack(input);
+    this.compass.writeBack(input, latest => {
+      if (latest.status !== "PAUSED") return;
+      input.status = "PAUSED";
+      input.completed = [...new Set([...strings(latest.completed), ...completed])];
+      input.blockers = [...new Set([...strings(latest.blockers), ...blockers])];
+      input.nextAction = latest.nextAction;
+    });
   }
 }

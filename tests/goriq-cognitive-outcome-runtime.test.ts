@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CompassStore } from "../src/compass/store.ts";
 import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
+import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
+import { createQueuedWorkRun } from "../src/orchestrator/work-run-state.ts";
 import { goalWorkStateId } from "../src/orchestrator/work-state-integration.ts";
 import { CompassGoalExecutionAdapter, type CognitiveRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 import { CognitiveService } from "../src/gai/cognitive-service.ts";
@@ -75,6 +77,103 @@ test("desired artifacts generate steps, verify material lineage and resume throu
     assert.equal((await restored.continue(f.goalId)).stopReason, "goal_complete");
     assert.equal((await restored.status()).attempts, 4, "resume must not replay verified writes");
   } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+for (const pauseAt of ["final action write", "terminal write"] as const) {
+  test(`last-cycle completion preserves an owner pause before the ${pauseAt}`, async t => {
+    const f = await fixture();
+    t.after(() => rm(f.root, { recursive: true, force: true }));
+    const writeBack = CompassStore.prototype.writeBack;
+    let actions = 0;
+    t.mock.method(CompassStore.prototype, "writeBack", function (this: CompassStore, ...args: Parameters<typeof writeBack>) {
+      if (args[0].status === "continue") actions += 1;
+      const finalAction = pauseAt === "final action write" && args[0].status === "continue" && actions === 4;
+      const terminal = pauseAt === "terminal write" && args[0].status === "goal_complete";
+      if (finalAction || terminal) this.updateState({ status: "PAUSED", blockers: ["owner_pause"] });
+      return writeBack.call(this, ...args);
+    });
+
+    const service = new CognitiveService(f.dbPath, f.options);
+    const result = await service.continue(f.goalId, { maxCycles: 4 });
+    assert.equal(result.cycles, 4);
+    assert.equal(result.stopReason, "paused");
+    assert.equal(result.goalEvaluation?.achieved, false);
+    assert.equal((await service.status()).metrics.completedGoals, 0);
+    assert.deepEqual(decodeDocx(await readFile(join(f.dataRoot, "result.docx"))), f.document);
+    const control = new CompassStore(f.dbPath);
+    try {
+      assert.equal(control.getState().status, "PAUSED");
+      assert.deepEqual(control.getState().blockers, ["owner_pause"]);
+    } finally {
+      control.close();
+    }
+  });
+}
+
+const heldPhases = [
+  { phase: "HUMAN_GATE", pause: false, expected: "approval_required" },
+  { phase: "HUMAN_GATE", pause: true, expected: "paused" },
+  { phase: "BLOCKED", pause: false, expected: "blocked" },
+  { phase: "FAILED", pause: false, expected: "blocked" },
+] as const;
+for (const { phase, pause, expected, maxCycles } of heldPhases.flatMap(hold => [4, 5].map(maxCycles => ({ ...hold, maxCycles })))) {
+  test(`completion preserves the saved ${phase} phase${pause ? " with owner pause" : ""} with budget ${maxCycles}`, async t => {
+    const f = await fixture();
+    t.after(() => rm(f.root, { recursive: true, force: true }));
+    const read = CompassWorkRunStore.prototype.getByGoal;
+    t.mock.method(CompassWorkRunStore.prototype, "getByGoal", async function (this: CompassWorkRunStore, goalId: string) {
+      if (goalId === f.goalId) {
+        await this.put({ ...createQueuedWorkRun(f.goalId), phase });
+        if (pause) {
+          const control = new CompassStore(f.dbPath);
+          try { control.updateState({ status: "PAUSED" }); } finally { control.close(); }
+        }
+      }
+      return read.call(this, goalId);
+    });
+
+    const service = new CognitiveService(f.dbPath, f.options);
+    const result = await service.continue(f.goalId, { maxCycles });
+    assert.equal(result.cycles, maxCycles);
+    assert.equal(result.stopReason, expected);
+    assert.equal(result.goalEvaluation?.achieved, false);
+    const status = await service.status();
+    assert.equal(status.goalComplete, false);
+    assert.equal(status.metrics.completedGoals, 0);
+    const control = new CompassStore(f.dbPath);
+    try {
+      assert.equal((await read.call(new CompassWorkRunStore(control), f.goalId))?.phase, phase);
+    } finally {
+      control.close();
+    }
+  });
+}
+
+test("resuming after completion ledger failure records learning once without repeating the output", async t => {
+  const f = await fixture();
+  t.after(() => rm(f.root, { recursive: true, force: true }));
+  const complete = CognitiveLearningEngine.prototype.complete;
+  let fail = true;
+  t.mock.method(CognitiveLearningEngine.prototype, "complete", async function (this: CognitiveLearningEngine, ...args: Parameters<typeof complete>) {
+    if (fail) {
+      fail = false;
+      throw Error("completion ledger unavailable");
+    }
+    return complete.call(this, ...args);
+  });
+  const options = f.options;
+  await assert.rejects(new CognitiveService(f.dbPath, options).continue(f.goalId, { maxCycles: 4 }), /completion ledger unavailable/);
+  const output = join(f.dataRoot, "result.docx");
+  const saved = await stat(output, { bigint: true });
+  const restored = new CognitiveService(f.dbPath, options);
+  assert.equal((await restored.status()).goalComplete, true);
+  assert.equal((await restored.status()).metrics.completedGoals, 0);
+  assert.equal((await restored.continue(f.goalId, { maxCycles: 1 })).stopReason, "goal_complete");
+  assert.equal((await restored.continue(f.goalId, { maxCycles: 1 })).stopReason, "goal_complete");
+  const status = await restored.status();
+  assert.equal(status.metrics.completedGoals, 1);
+  assert.equal(status.attempts, 4);
+  assert.equal((await stat(output, { bigint: true })).mtimeNs, saved.mtimeNs);
 });
 
 test("material changed after observation cannot earn output criteria or silently replace the expected source", async () => {
