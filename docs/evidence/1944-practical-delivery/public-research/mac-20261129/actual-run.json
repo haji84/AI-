@@ -1,0 +1,276 @@
+{
+  "issue": 1944,
+  "observedOn": "MacBook, macOS arm64, Node.js 24.21.0",
+  "base": "629d4931be6cb485b429be32058993e723742285",
+  "executedCodeRevision": "4a2b50865ff06424530a68414df0bd4bdc6ff26f",
+  "executedCodeTree": "85cfd6180c0438806fbf6cf74123a4710bd91444",
+  "sourceHashes": {
+    "src/gai/cognitive-host-config.ts": "281b53f9467cde9052599db2478145a1e43a1b4bb36b407d2b48cbc07a09becf",
+    "src/gai/worker-resource-probe.ts": "6fa7dfbf0517b4d02bdf9745990f3a9c95badc655ce8ee63fd896d3408f90592",
+    "scripts/goriq-cognitive-run.ts": "2429093c26fe3b24b4b8e2cd1dbcc2d5577a8828ffcf3eb1660b876d374e0f1e"
+  },
+  "entry": "Unified Intake and existing Goal Controller -> scripts/goriq-cognitive-run.ts continue --max-cycles=1 -> CognitiveService -> Compass WorkState",
+  "scope": "Two isolated host-configured Goals for the same public official source, with separately stored Compass state and one local-model request allowed per initial invocation.",
+  "sourcePolicy": "https://api.github.com/repos/ollama/ollama/releases/latest",
+  "model": {
+    "name": "qwen2.5:1.5b",
+    "digest": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+    "route": "existing local Ollama, no external AI or added charges"
+  },
+  "nativeMemory": {
+    "previousObservation": {
+      "observedAt": "2026-11-29T12:24:17.231Z",
+      "reportedMiB": 183.46875,
+      "nodeAvailableMiB": 4789.296875
+    },
+    "previousAdmission": {
+      "observedAt": "2026-11-29T12:24:38.331Z",
+      "status": "WAITING_FOR_RESOURCE",
+      "reportedMiB": 70.6875,
+      "modelCalls": 0
+    },
+    "fixedObservation": {
+      "observedAt": "2026-11-29T12:26:11.825Z",
+      "reportedMiB": 4837.96875,
+      "nodeAvailableMiB": 4837.96875,
+      "freePageMiB": 201.0625,
+      "placementEligible": true
+    },
+    "thresholdUnchangedMiB": 2048,
+    "transportProof": "The unmodified resource admission and shared lease preceded each observed native model request."
+  },
+  "japaneseTask": {
+    "request": "Ollamaの公開最新版のバージョン、公開日時、公式ページを調べ、出典付きCSVと確認メモを保存してください。",
+    "intakeAt": "2026-11-29T12:28:32.779Z",
+    "goalId": "goal-8d724ddaf3146f45",
+    "goalDigest": "d1168434bbdab8e0948b13e42896c4a1e0253580078b30da939a34491323b90f",
+    "contractDigest": "03e317c30ab0b9600225987307b51277badc6d0f706f57a06f3a08ad29688fb0",
+    "initialTiming": {
+      "startedAt": "2026-11-29T12:28:32.815847+00:00",
+      "endedAt": "2026-11-29T12:28:40.934439+00:00",
+      "executionMs": 8118,
+      "exit": 0
+    },
+    "initialStopReason": "cycle_budget_exhausted",
+    "criterionAchieved": true,
+    "workState": "COMPLETED",
+    "checkpointAttempts": [
+      {
+        "id": "10f20f0d-e757-431c-bab7-69e974a56c70",
+        "actionId": "public-research:268547f9486d5a6562583d305a30b3c71ea89e361f94aee851b5eda0b48de41e",
+        "source": "local-experiment",
+        "success": true,
+        "verified": true,
+        "evidenceRefs": [
+          "public-research-verification:91134e7105515721586c6281d85384d1abc2b7ec59bcba522877cb4aa70bca92"
+        ],
+        "at": "2026-11-29T12:28:40.845Z"
+      }
+    ],
+    "actualAiSelection": false,
+    "ollama": [
+      {
+        "event": "request",
+        "startedAt": "2026-11-29T12:28:33.164Z"
+      },
+      {
+        "event": "response",
+        "startedAt": "2026-11-29T12:28:33.164Z",
+        "finishedAt": "2026-11-29T12:28:40.206Z",
+        "httpStatus": 200,
+        "model": "qwen2.5:1.5b",
+        "done": true,
+        "prompt_eval_count": 454,
+        "eval_count": 423,
+        "total_duration": 7014419083,
+        "load_duration": 1405736333
+      }
+    ],
+    "independentReadback": {
+      "verifiedAt": "2026-11-29T12:29:49.174241+00:00",
+      "method": "separate Python CSV and Markdown readback against a fresh unauthenticated official HTTPS response",
+      "source": "https://api.github.com/repos/ollama/ollama/releases/latest",
+      "sourceSha256": "aae3a845c7d692410a76cbb7b909b3d4cbb899d815f4359dc03197769596c6a2",
+      "fieldsVerified": 3,
+      "officialValues": {
+        "tag_name": "v0.40.19",
+        "published_at": "2026-11-26T17:52:02Z",
+        "html_url": "https://github.com/ollama/ollama/releases/tag/v0.40.19"
+      },
+      "artifacts": {
+        "ollama-release.csv": {
+          "sha256": "a8f438c9881190e0c1f130d636253fc49de6e840ecb876b0010fd9350f875b8b",
+          "bytes": 970
+        },
+        "ollama-release.md": {
+          "sha256": "447bf1a792adb462e536737e08bb2fcf45f92323f2b105019c0b7ed1020f28e0",
+          "bytes": 626
+        }
+      }
+    },
+    "resume": {
+      "verifiedAt": "2026-11-29T12:30:17.067554+00:00",
+      "elapsedMs": 739,
+      "stopReason": "goal_complete",
+      "criteriaAchieved": true,
+      "sameGoal": true,
+      "sameContract": true,
+      "sameAttempts": true,
+      "state": "COMPLETED",
+      "compassStatus": "goal_complete",
+      "noNewModelRequest": true,
+      "artifacts": [
+        {
+          "name": "ollama-release.csv",
+          "sameHash": true,
+          "sameMtime": true
+        },
+        {
+          "name": "ollama-release.md",
+          "sameHash": true,
+          "sameMtime": true
+        }
+      ]
+    }
+  },
+  "conciseEnglishTask": {
+    "request": "Deliver a cited CSV and memo with Ollama's current stable version and publication date.",
+    "intakeAt": "2026-11-29T12:31:36.835Z",
+    "goalId": "goal-9254b34cbdc65c97",
+    "goalDigest": "ed5bb6ffa9f24c13478f3c040060c106798599fd54b60bad4408bbeb8acc2832",
+    "contractDigest": "08ea2dcf06ceae1871dc92125774ba33f518980622dac6ae2f83610076442022",
+    "initialTiming": {
+      "startedAt": "2026-11-29T12:31:36.880367+00:00",
+      "finishedAt": "2026-11-29T12:31:39.841955+00:00",
+      "elapsedMs": 2961,
+      "exit": 0
+    },
+    "initialStopReason": "cycle_budget_exhausted",
+    "criterionAchieved": true,
+    "workState": "COMPLETED",
+    "checkpointAttempts": [
+      {
+        "id": "96beb57b-cb6d-4a92-aebb-d65ea9a98629",
+        "actionId": "public-research:539d173481e9bd1312164353ad12c83815495d01cb5d61653d746564a51ce3ac",
+        "source": "local-experiment",
+        "success": true,
+        "verified": true,
+        "evidenceRefs": [
+          "public-research-verification:83cf19d08ccc52739495e6c397098b0805e1134fd4018c9010b6cb1f95440455"
+        ],
+        "at": "2026-11-29T12:31:39.745Z"
+      }
+    ],
+    "actualAiSelection": false,
+    "ollama": [
+      {
+        "event": "request",
+        "startedAt": "2026-11-29T12:31:37.226Z"
+      },
+      {
+        "event": "response",
+        "startedAt": "2026-11-29T12:31:37.226Z",
+        "finishedAt": "2026-11-29T12:31:39.197Z",
+        "httpStatus": 200,
+        "model": "qwen2.5:1.5b",
+        "done": true,
+        "finish": "stop",
+        "decision": {
+          "candidateCount": 1,
+          "validation": "valid",
+          "selectedRegisteredCandidate": false
+        },
+        "prompt_eval_count": 410,
+        "eval_count": 135,
+        "total_duration": 1936839667,
+        "load_duration": 3172708
+      }
+    ],
+    "independentReadback": {
+      "verifiedAt": "2026-11-29T12:31:40.517301+00:00",
+      "elapsedMs": 528,
+      "sourceSha256": "806ac9c275c536542b104a126c0b21f33ead183120373c7abd83ef534bbee284",
+      "fields": {
+        "tag_name": "v0.40.19",
+        "published_at": "2026-11-26T17:52:02Z"
+      },
+      "fieldsVerified": 2,
+      "artifacts": {
+        "ollama-release.csv": {
+          "sha256": "40b8316281d5281aff56cd75ea39b55a154dbeaaf20bb7b2e3c34173e7d6349c",
+          "bytes": 647
+        },
+        "ollama-release.md": {
+          "sha256": "846e5a7e7d639b7b619b44d1cd346230c5b7263d3dd25c799222cd01b01cbbde",
+          "bytes": 519
+        }
+      }
+    },
+    "resume": {
+      "verifiedAt": "2026-11-29T12:31:41.217343+00:00",
+      "elapsedMs": 547,
+      "stopReason": "goal_complete",
+      "sameAttempts": true,
+      "sameGoal": true,
+      "sameContract": true,
+      "noNewModelRequest": true,
+      "artifactsUnchanged": true
+    }
+  },
+  "verification": {
+    "localFocused": {
+      "passed": 43,
+      "failed": 0,
+      "skipped": 1,
+      "skippedReason": "Windows path case on Mac"
+    },
+    "traceability": {
+      "surfaces": 631,
+      "requirements": 341,
+      "requirementStatusPromotions": 0
+    },
+    "independentCodeReview": {
+      "verdict": "no blockers",
+      "reviewedDiffSha256": "769425ac7f7f851c0f431e430e2df3f1ce3931e47a8fcd7257d32954c1fdbe0a",
+      "targetedTestsPassed": 28
+    }
+  },
+  "measurement": {
+    "nativeCodexElapsedFromOwnerInstructionToSnapshotSeconds": 1060.972,
+    "nativeCodexMeasuredLeadSubtotal": {
+      "from": "2026-11-29T12:14:49.867Z",
+      "through": "2026-11-29T12:32:30.839Z",
+      "input": 6239759,
+      "cachedInput": 5678208,
+      "uncachedInput": 561551,
+      "output": 43464,
+      "reasoningWithinOutput": 21974,
+      "total": 6283223,
+      "method": "difference of cumulative native token receipts across the owner-turn boundary"
+    },
+    "ollamaObservedTotal": {
+      "requests": 2,
+      "input": 864,
+      "output": 558,
+      "total": 1422,
+      "cachedInput": null
+    },
+    "combinedAllAgentTotal": null,
+    "unavailable": [
+      "reviewer native token receipt",
+      "lead tokens after snapshot",
+      "full-project completion duration",
+      "complete active-versus-wait time split"
+    ],
+    "additionalOwnerInstructionsThroughSnapshot": 0,
+    "postCandidateCorrectiveChangesThroughSnapshot": 0,
+    "observedWork": "Initial CLI durations and resume durations are per-case measured monotonic intervals. Source-check timestamps, model request/response timestamps and project elapsed time have separate coverage."
+  },
+  "limits": [
+    "Both independently verified artifacts came through the registered local experiment after the local model request. The concise response completed normally and validated, but selected no candidate.",
+    "Host policy supplied the approved URL, allowed fields and output contract. It supplied no release values.",
+    "No claims of generic autonomous source discovery, signed self-development, unattended restart scheduling, production deployment or full product completion.",
+    "Current isolated Compass results do not alter the deployed project's Compass, existing stops or saved budgets.",
+    "The previously proposed signed Verifier scope expired. Existing signed authorization, independent signer, execution resources and a current task boundary require confirmation for the signed Job."
+  ]
+}
