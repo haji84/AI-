@@ -66,12 +66,23 @@ function cpuTotals(): { idle: number; total: number } {
     total: sum.total + Object.values(cpu.times).reduce((total, time) => total + time, 0) }), { idle: 0, total: 0 });
 }
 
-async function unixResources(directory: string): Promise<WorkerResourceSnapshot> {
+function memoryAvailableBytes(platform: "darwin" | "linux"): number {
+  if (platform === "darwin") {
+    try {
+      // Darwin free pages alone omit memory the OS can reclaim.
+      const available = process.availableMemory?.();
+      if (typeof available === "number" && Number.isFinite(available) && available >= 0) return available;
+    } catch { /* Fall back to the conservative free-page count. */ }
+  }
+  return freemem();
+}
+
+async function unixResources(directory: string, platform: "darwin" | "linux"): Promise<WorkerResourceSnapshot> {
   const before = cpuTotals();
   await delay(100);
   const after = cpuTotals();
   const total = after.total - before.total, idle = after.idle - before.idle;
-  const resources: WorkerResourceSnapshot = { memoryAvailableMb: freemem() / 1024 ** 2 };
+  const resources: WorkerResourceSnapshot = { memoryAvailableMb: memoryAvailableBytes(platform) / 1024 ** 2 };
   if (total > 0 && idle >= 0 && idle <= total) resources.cpuLoadPercent = (1 - idle / total) * 100;
   try {
     const disk = await statfs(directory);
@@ -86,13 +97,13 @@ export async function probeWorkerResources(options: WorkerResourceProbeOptions =
   const platform = options.platform ?? process.platform;
   const directory = options.directory ?? process.cwd();
   const run = options.runCommand ?? runCommand;
-  if (!["win32", "darwin", "linux"].includes(platform)) return { checkedAt, resources: {} };
+  if (platform !== "win32" && platform !== "darwin" && platform !== "linux") return { checkedAt, resources: {} };
   let resources: WorkerResourceSnapshot = {};
   if (platform === "win32") {
     try { resources = numericResources(JSON.parse(await run("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsCommand(directory)]))); }
     catch { /* Missing native evidence remains unknown, never fabricated. */ }
   } else {
-    resources = await unixResources(directory);
+    resources = await unixResources(directory, platform);
   }
   try { Object.assign(resources, gpuResources(await run("nvidia-smi", ["--query-gpu=utilization.gpu,memory.free", "--format=csv,noheader,nounits"]))); }
   catch { /* Optional GPU support is unknown when tooling is unavailable. */ }

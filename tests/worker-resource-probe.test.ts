@@ -1,8 +1,34 @@
 import assert from "node:assert/strict";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
 import test from "node:test";
 import { probeWorkerResources } from "../src/gai/worker-resource-probe.ts";
 
 const now = new Date("2026-10-21T12:00:00.000Z");
+
+test("Darwin reports OS-available memory, honors zero and falls back to free pages only without a valid reading", async t => {
+  const available = t.mock.method(process, "availableMemory", () => 4096 * 1024 ** 2);
+  const free = t.mock.method(os, "freemem", () => 512 * 1024 ** 2);
+  syncBuiltinESMExports();
+  const memory = async (platform: "darwin" | "linux" = "darwin") => (await probeWorkerResources({
+    platform, runCommand: async () => "",
+  })).resources.memoryAvailableMb;
+  try {
+    assert.equal(await memory(), 4096);
+    available.mock.mockImplementation(() => 0);
+    assert.equal(await memory(), 0);
+    available.mock.mockImplementation(() => Number.NaN);
+    assert.equal(await memory(), 512);
+    available.mock.mockImplementation(() => { throw Error("native reading unavailable"); });
+    assert.equal(await memory(), 512);
+    const calls = available.mock.callCount();
+    assert.equal(await memory("linux"), 512);
+    assert.equal(available.mock.callCount(), calls);
+  } finally {
+    free.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 test("Windows probe returns measured commit and bottleneck GPU values without identities", async () => {
   const observation = await probeWorkerResources({

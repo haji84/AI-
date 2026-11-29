@@ -3064,7 +3064,7 @@
         "OWN-001"
       ],
       "reason": "Bounded local outcome compilation and host configuration under Cognitive Core #1216",
-      "sha256": "2325c55fe5b5ac3d4c1cb258881180d3b0756a994c2c79777f41fc18b5254450"
+      "sha256": "281b53f9467cde9052599db2478145a1e43a1b4bb36b407d2b48cbc07a09becf"
     },
     {
       "path": "src/gai/cognitive-learning-data.ts",
@@ -6341,7 +6341,7 @@
     },
     {
       "path": "src/gai/worker-resource-probe.ts",
-      "sha256": "e1262d33222b1e8abdfc4545c46435a4ef84baae79b736b04bf19dea21db6032",
+      "sha256": "6fa7dfbf0517b4d02bdf9745990f3a9c95badc655ce8ee63fd896d3408f90592",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "FLEET-007",
