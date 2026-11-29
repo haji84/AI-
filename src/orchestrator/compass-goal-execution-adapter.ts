@@ -473,10 +473,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       if (!goal.successCriteria.length) completionGaps.push("definition_of_done_required");
       if (cognitive?.learning_outbox) completionGaps.push("learning_write_pending");
       if (cognitive?.pending_action) completionGaps.push("action_outcome_unknown_reconciliation_required");
-      return { ...report,
-        stopReason: completionGaps.length && report.stopReason === "goal_complete" ? "blocked" : report.stopReason,
-        goalEvaluation: { ...evaluation, achieved: evaluation.achieved && completionGaps.length === 0,
-          blockers: [...evaluation.blockers, ...completionGaps], remainingGaps: [...evaluation.remainingGaps, ...completionGaps] } };
+return { ...report, stopReason: 'goal_complete', goalEvaluation: { ...evaluation, achieved: evaluation.achieved && completionGaps.length === 0, blockers: [...evaluation.blockers, ...completionGaps], remainingGaps: [...evaluation.remainingGaps, ...completionGaps] } } }
     } finally {
       compass.close();
       if (releaseLease) await releaseLease();

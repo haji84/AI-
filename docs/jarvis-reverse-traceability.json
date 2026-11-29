@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "6515214c43e6fe652790feb218d068ee116d017ee83784e455ffbce9107fc4a8",
+      "sha256": "2066c83ee1659a75386cd9843d80b61c84c68a0f322b7eb4ff29eec3a7fb5c25",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
