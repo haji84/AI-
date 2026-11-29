@@ -1,4 +1,4 @@
-import type { JarvisTask } from "./types.ts";
+import { jarvisDispatchDeadline, type JarvisTask } from "./types.ts";
 
 const PRIORITY_WEIGHT: Record<JarvisTask["priority"], number> = {
   urgent: 5,
@@ -13,10 +13,16 @@ export class JarvisTaskQueue {
   private readonly completedIdempotencyKeys = new Set<string>();
 
   enqueue(task: JarvisTask): JarvisTask {
-    const duplicate = [...this.tasks.values()].find((item) => item.idempotencyKey === task.idempotencyKey && item.status !== "failed" && item.status !== "cancelled");
-    if (duplicate || this.completedIdempotencyKeys.has(task.idempotencyKey)) return structuredClone(duplicate ?? task);
+    const duplicate = this.findByIdempotencyKey(task.idempotencyKey);
+    if (duplicate || this.completedIdempotencyKeys.has(task.idempotencyKey)) return duplicate ?? structuredClone(task);
     this.tasks.set(task.id, structuredClone(task));
     return structuredClone(task);
+  }
+
+  findByIdempotencyKey(key: string, includeUnsuccessful = false): JarvisTask | undefined {
+    const task = [...this.tasks.values()].findLast((item) =>
+      item.idempotencyKey === key && (includeUnsuccessful || (item.status !== "failed" && item.status !== "cancelled")));
+    return task ? structuredClone(task) : undefined;
   }
 
   restore(tasks: JarvisTask[]): void {
@@ -133,8 +139,9 @@ export class JarvisTaskQueue {
 
   private expireUndispatched(now: Date): void {
     for (const task of this.tasks.values()) {
-      if (!task.dispatchBefore || !["queued", "leased", "waiting-connectivity"].includes(task.status)) continue;
-      const deadline = Date.parse(task.dispatchBefore);
+      if (!["queued", "leased", "waiting-connectivity"].includes(task.status)) continue;
+      const deadline = jarvisDispatchDeadline(task);
+      if (deadline === undefined) continue;
       if (Number.isFinite(deadline) && deadline > now.getTime()) continue;
       this.tasks.set(task.id, { ...task, status: "cancelled", leaseUntil: undefined, updatedAt: now.toISOString() });
     }

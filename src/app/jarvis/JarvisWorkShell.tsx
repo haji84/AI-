@@ -14,6 +14,7 @@ export default function JarvisWorkShell() {
   const [admin, setAdmin] = useState(false);
   const [command, setCommand] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [deviceStatusMessage, setDeviceStatusMessage] = useState<string | null>(null);
   const [workStatus, setWorkStatus] = useState<{ goalId?: string | null; action?: string; nextAction?: string | null; error?: string } | null>(null);
   const [runStatus, setRunStatus] = useState<{ phase?: string; currentWork?: string | null; completedJobs?: number; totalJobs?: number | null; recoveryCount?: number; blockers?: string[]; progress?: { determinate: boolean; value: number | null } } | null>(null);
 
@@ -59,7 +60,7 @@ export default function JarvisWorkShell() {
     const text = command.trim();
     if (!text || submitting) return;
     setSubmitting(true);
-    setWorkStatus(null);
+    setDeviceStatusMessage(null);
     if (pendingCommand.current?.text !== text) pendingCommand.current = { text, key: crypto.randomUUID() };
     try {
       const response = await fetch("/api/jarvis/work", {
@@ -67,9 +68,14 @@ export default function JarvisWorkShell() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, idempotencyKey: pendingCommand.current.key }),
       });
-      const body = await response.json() as { goalId?: string | null; action?: string; nextAction?: string | null; message?: string; conversation?: {needsClarification:boolean;message:string} };
+      const body = await response.json() as { goalId?: string | null; action?: string; nextAction?: string | null; message?: string; task?: { type?: string }; conversation?: {needsClarification:boolean;message:string} };
       if (!response.ok) throw new Error(body.message || `HTTP ${response.status}`);
       pendingCommand.current = null;
+      if (body.action === "DEVICE_STATUS_OBSERVATION" || (body.action === "DEVICE_ACTION" && body.task?.type === "device-status")) {
+        setDeviceStatusMessage(body.message ?? body.nextAction ?? null);
+        setCommand("");
+        return;
+      }
       if (body.conversation?.needsClarification) {
         setWorkStatus({ error: body.conversation.message + " 下の仕様・要望で参照先を選択できます。" });
         return;
@@ -105,6 +111,7 @@ export default function JarvisWorkShell() {
         </div>
       </form>
 
+      {deviceStatusMessage && <div className="jarvis-work-status" role="status">{deviceStatusMessage}</div>}
       {workStatus && <div className="jarvis-work-status" role="status">
         {workStatus.error
           ? `受付失敗: ${workStatus.error}`

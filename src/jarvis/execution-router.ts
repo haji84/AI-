@@ -43,7 +43,7 @@ export class JarvisExecutionRouter {
       };
     }
 
-    const node = this.fleet.select(task);
+    const node = this.fleet.select(task, now);
     if (!node) {
       return { status: "no-worker", task, reasons: ["no healthy node satisfies required capabilities"] };
     }

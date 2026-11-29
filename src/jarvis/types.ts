@@ -153,6 +153,21 @@ export interface JarvisTask {
   updatedAt: string;
 }
 
+export const ANDROID_STATUS_WINDOW_MS = 60_000;
+
+export function isUntargetedAndroidStatus(task: Pick<JarvisTask, "type" | "targetNodeId" | "preferredKinds">): boolean {
+  return task.type === "device-status" && !task.targetNodeId
+    && task.preferredKinds?.length === 1 && task.preferredKinds[0] === "android";
+}
+
+export function jarvisDispatchDeadline(task: JarvisTask): number | undefined {
+  if (task.dispatchBefore) return Date.parse(task.dispatchBefore);
+  if (isUntargetedAndroidStatus(task)) {
+    // Older Brokers saved the same request without a deadline.
+    return Date.parse(task.createdAt) + ANDROID_STATUS_WINDOW_MS;
+  }
+}
+
 export interface JarvisConnectionSnapshot {
   mobileOnline: boolean;
   pcOnline: boolean;

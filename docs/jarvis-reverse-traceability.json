@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "e1604e78b47d533c01cfb67905980d45cd67da1cd3d2588fab7c865fb3bea000",
+      "sha256": "0b92fd468c3a32b7f5152b3d36f5116592c06bcbe6093d385cedf4c486b51f18",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1949,7 +1949,7 @@
     },
     {
       "path": "src/app/jarvis/JarvisWorkShell.tsx",
-      "sha256": "c8d0feb03f7d8c895cb61e35ec2d67d8a2230c5cfd784d717201a767502c388a",
+      "sha256": "17332d033ed9d62d6c57e6331ebae724ddb7bd99dac88eec8e34a12b2aad678b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "UI-001",
@@ -3985,7 +3985,7 @@
     },
     {
       "path": "src/jarvis/execution-router.ts",
-      "sha256": "e053f3c097df5875314fe4e823be14b0ae638dde56d080ffc54a1bbbf4b4bbc8",
+      "sha256": "a405064eb5e60d3e5681bf4e55af0d63b912094755141c49295aafd49d355901",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-011"
@@ -4031,7 +4031,7 @@
     },
     {
       "path": "src/jarvis/fleet-manager.ts",
-      "sha256": "eeacb3f00837be4c46ce3e8181b448359cc5820e8b2eff684c8ade5d7583cdce",
+      "sha256": "05e8c0b85c53d626158378a8da41ef7f47afae364ce5d0c42d2dc99c7e3f6355",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -4546,7 +4546,7 @@
     },
     {
       "path": "src/jarvis/task-queue.ts",
-      "sha256": "e81927f1db801707207783c2dcb44bdc0f62da191d12ca785bf35b64cd7bcdff",
+      "sha256": "8be79544d4144fbd51275b7d61ff6cb3f07f44cf1e24b86f1272b32b09017fca",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OFF-004",
@@ -4641,7 +4641,7 @@
     },
     {
       "path": "src/jarvis/types.ts",
-      "sha256": "5a82ccad3a68010d51423bb61a2ae6bdf2171e0c3e4cbc15aa5701c39400ab86",
+      "sha256": "dd8dd5f8519cc7b5068c7fa5aff19f3f844f30071910df781b782eec006314f3",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
