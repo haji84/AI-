@@ -302,7 +302,7 @@ test("missing research host configuration holds the original queued Work Run wit
  } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
 });
 
-for (const caseName of ["unchanged", "changed saved CSV", "changed official fields", "owner pause at verification commit"] as const) test("public research resumes after both files were saved, " + caseName, async t => {
+for (const caseName of ["unchanged", "changed saved CSV", "changed official fields", "owner pause at verification commit", "owner blocker at verification commit"] as const) test("public research resumes after both files were saved, " + caseName, async t => {
  const f = await fixture();
  const { LocalFileCapability } = await import("../src/orchestrator/local-file-capability.ts");
  const publish = LocalFileCapability.prototype.createBytes;
@@ -328,19 +328,21 @@ for (const caseName of ["unchanged", "changed saved CSV", "changed official fiel
   try { db.updateState({ status: "continue" }); } finally { db.close(); }
   const resumed = new CognitiveService(f.dbPath, f.options);
   const held = caseName !== "unchanged";
-  if (caseName === "owner pause at verification commit") {
+  if (caseName === "owner pause at verification commit" || caseName === "owner blocker at verification commit") {
+   const pause = caseName === "owner pause at verification commit";
    const { CognitiveCore } = await import("../src/gai/cognitive-core.ts");
    const reconcile = CognitiveCore.prototype.reconcileVerifiedAction;
    t.mock.method(CognitiveCore.prototype, "reconcileVerifiedAction", async function(this: InstanceType<typeof CognitiveCore>, ...args: Parameters<typeof reconcile>) {
     const stopped = new CompassStore(f.dbPath);
-    try { stopped.updateState({ status: "PAUSED" }); } finally { stopped.close(); }
+    try { stopped.updateState(pause ? { status: "PAUSED" } : { blockers: ["owner_review_pending"] }); } finally { stopped.close(); }
     return reconcile.call(this, ...args);
    });
-   assert.equal((await resumed.continue(f.goalId)).stopReason, "paused");
+   assert.equal((await resumed.continue(f.goalId)).stopReason, pause ? "paused" : "blocked");
    const stopped = new CompassStore(f.dbPath);
    try {
     const work = await new CompassWorkStateStoreAdapter(stopped).get(f.goalId);
     assert.ok(!work?.verificationResults.some(result => result.passed));
+    if (!pause) assert.deepEqual(stopped.getState().blockers, ["owner_review_pending"]);
    } finally { stopped.close(); }
   } else if (held) await assert.rejects(resumed.continue(f.goalId), /PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED/);
   else assert.equal((await resumed.continue(f.goalId)).stopReason, "goal_complete");

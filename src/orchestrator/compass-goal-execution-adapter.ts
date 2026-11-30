@@ -513,7 +513,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         contextSources: [contextSource, new EntryContextSource(input.context ?? [])],
         executor: registry,
         verifier,
-        stateStore: new CompassStateStoreAdapter(compass, assertResearchCommit),
+        stateStore: new CompassStateStoreAdapter(compass, assertResearchCommit ? () => assertResearchCommit(true) : undefined),
         workStateStore,
         options: this.goalLoopOptions,
         deferCompletionWriteBack: true,
