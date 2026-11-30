@@ -23,6 +23,7 @@ type WorkResponse = {
   goalAuthority?: { kind: "CURRENT_COMPASS_GOAL" | "HISTORICAL_WORK_RUN"; goalId: string; current: boolean };
   message?: string;
 };
+type Readback = { goalId: string; result: WorkResponse | null; error: string; loading: boolean };
 
 export function CompletionDetails({ completion }: { completion: CompletionCycle }) {
   const labels = { PREPARED: '未読', DELIVERED: '表示済み・回答待ち', ANSWERED: '回答記録あり' };
@@ -41,34 +42,44 @@ export function CompletionDetails({ completion }: { completion: CompletionCycle 
   </div>;
 }
 
-export default function GoalBridgeStatus() {
-  const [goalId, setGoalId] = useState("");
-  const [result, setResult] = useState<WorkResponse | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [receiptError, setReceiptError] = useState('');
+export default function GoalBridgeStatus({ currentMaterialGoalId }: { currentMaterialGoalId: string | null | undefined }) {
+  const [storedGoalId, setStoredGoalId] = useState("");
+  const [manual, setManual] = useState<{ input: string; selectedId: string } | null>(null);
+  const [readback, setReadback] = useState<Readback | null>(null);
+  const [receiptError, setReceiptError] = useState<{ goalId: string; message: string } | null>(null);
   const panel = useRef<HTMLElement>(null);
   const requestSequence = useRef(0);
+  // Wait for the owner-authenticated snapshot before falling back to the Home hint.
+  const defaultGoalId = currentMaterialGoalId === undefined ? "" : currentMaterialGoalId ?? storedGoalId;
+  const selectedId = manual?.selectedId ?? defaultGoalId;
+  const goalId = manual?.input ?? defaultGoalId;
+  const visible = readback?.goalId === selectedId ? readback : null;
+  const result = visible?.result;
 
   const refresh = useCallback(async (value: string) => {
     const id = value.trim();
     if (!id) return;
     const sequence = ++requestSequence.current;
-    setLoading(true); setError("");
+    setReadback(previous => ({ goalId: id, result: previous?.goalId === id ? previous.result : null, loading: true, error: "" }));
     try {
       const response = await fetch(`/api/jarvis/work/${encodeURIComponent(id)}`, { cache: "no-store" });
       const body = await response.json() as WorkResponse;
       if (!response.ok) throw new Error(body.message || `HTTP ${response.status}`);
-      if (sequence === requestSequence.current) setResult(body);
+      if (sequence === requestSequence.current) setReadback({ goalId: id, result: body, loading: false, error: "" });
     } catch (cause) {
-      if (sequence === requestSequence.current) { setResult(null); setError(cause instanceof Error ? cause.message : "Goal状態を取得できません"); }
-    } finally { if (sequence === requestSequence.current) setLoading(false); }
+      if (sequence === requestSequence.current) setReadback({ goalId: id, result: null, loading: false, error: cause instanceof Error ? cause.message : "Goal状態を取得できません" });
+    }
   }, []);
 
   useEffect(() => {
-    try { const id = window.localStorage.getItem('goriq-last-goal-id'); if (id) { setGoalId(id); void refresh(id); } } catch { /* Manual selection remains available. */ }
-  }, [refresh]);
-  const selectedGoal = result?.run?.goalId;
+    try { setStoredGoalId(window.localStorage.getItem("goriq-last-goal-id")?.trim() ?? ""); } catch { /* Manual selection remains available. */ }
+  }, []);
+  useEffect(() => {
+    if (!selectedId) return;
+    void refresh(selectedId);
+    return () => { requestSequence.current++; };
+  }, [selectedId, refresh]);
+  const selectedGoal = result?.run?.goalId === selectedId ? selectedId : null;
   useEffect(() => {
     if (!selectedGoal) return;
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refresh(selectedGoal); }, 10_000);
@@ -85,8 +96,11 @@ export default function GoalBridgeStatus() {
       if (!ids.length) return;
       ids.forEach(id => pending.delete(id));
       void fetch(`/api/jarvis/work/${encodeURIComponent(selectedGoal)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cycleId: completion.cycleId, notificationIds: ids.slice(0, 64) }) })
-        .then(async response => { if (!response.ok) throw Error('通知の表示記録を保存できませんでした'); setReceiptError(''); })
-        .catch(() => setReceiptError('通知の表示記録を保存できませんでした。次の状態確認で再試行します。'));
+        .then(response => {
+          if (!response.ok) throw Error('通知の表示記録を保存できませんでした');
+          setReceiptError(previous => previous?.goalId === selectedGoal ? null : previous);
+        })
+        .catch(() => setReceiptError({ goalId: selectedGoal, message: '通知の表示記録を保存できませんでした。次の状態確認で再試行します。' }));
     });
     panel.current.querySelectorAll('[data-notification-id]').forEach(node => observer.observe(node));
     return () => observer.disconnect();
@@ -96,6 +110,13 @@ export default function GoalBridgeStatus() {
   const authority = result?.goalAuthority;
   const authorityCurrent = run != null && authority?.kind === "CURRENT_COMPASS_GOAL"
     && authority.current === true && authority.goalId === run.goalId;
+  const confirming = visible?.loading && selectedId === goalId.trim();
+  function showGoal() {
+    const input = goalId.trim();
+    if (!input) return;
+    if (input === selectedId) void refresh(input);
+    else setManual({ input: goalId, selectedId: input });
+  }
   return <section ref={panel} className="panel jarvis-section">
     <div className="section-heading">
       <div><p className="section-kicker">DIRECT GOAL BRIDGE</p><h2>ChatGPT / GORIQ Goal状態</h2></div>
@@ -104,11 +125,11 @@ export default function GoalBridgeStatus() {
     <p className="muted">同じGoal IDで、外部入口から受けた仕事の実行状態・Recovery・Evidence・次の自律ActionをGORIQ側にも表示します。</p>
     <div className="jarvis-task-form">
       <label htmlFor="goriq-goal-id">Goal ID</label>
-      <input id="goriq-goal-id" value={goalId} onChange={(event) => setGoalId(event.target.value)} placeholder="Goal ID" />
-      <button className="button secondary" type="button" disabled={loading || !goalId.trim()} onClick={() => void refresh(goalId)}>{loading ? "確認中…" : "状態を表示"}</button>
+      <input id="goriq-goal-id" value={goalId} onChange={(event) => setManual({ input: event.target.value, selectedId })} placeholder="Goal ID" />
+      <button className="button secondary" type="button" disabled={confirming || !goalId.trim()} onClick={showGoal}>{confirming ? "確認中…" : "状態を表示"}</button>
     </div>
-    {error && <p className="jarvis-alert" role="alert">{error}</p>}
-    {receiptError && <p className="jarvis-alert" role="alert">{receiptError}</p>}
+    {visible?.error && <p className="jarvis-alert" role="alert">{visible.error}</p>}
+    {receiptError?.goalId === selectedId && <p className="jarvis-alert" role="alert">{receiptError.message}</p>}
     {run && !authorityCurrent && <p className="jarvis-alert" role="status">
       {authority?.kind === "HISTORICAL_WORK_RUN"
         ? "過去のWorkRunの記録です。現在のGoalや実行許可を示しません。"

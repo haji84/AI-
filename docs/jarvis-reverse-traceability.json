@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "7bd574073eb267536ebb2d0646a9a2f47259798657fe54d682c8b79f253093d4",
+      "sha256": "1a3b93481117abbaf5b7ed84e027a6de27db978d535ef039db5101b2e53ec6a2",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -2759,7 +2759,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/GoalBridgeStatus.tsx",
-      "sha256": "d2063fa3260c01540874a5f36092b28b76a5bf501e4c042d2eb4a82f8225dae3",
+      "sha256": "6a671968326bfff09b9a87aef51f8258db48923e07e987f5af3d8b53c95d24d1",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -2782,7 +2782,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/TaskBoard.tsx",
-      "sha256": "1795037cc71dc5369cbbc1a8127bbd79de681346b124be85a85afc15c0e472eb",
+      "sha256": "589708064111ec94effa230dc2945e99dda4c51fa210ed89b6e44d961ddcab37",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "UI-003",
