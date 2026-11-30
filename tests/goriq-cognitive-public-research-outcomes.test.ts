@@ -60,6 +60,40 @@ test("selected public research acquires actual fixture values and writes cited U
   assert.equal(r.catalog.completionSatisfied([action.id]), true);
 });
 
+test("download returns the accepted research bytes with no new acquisition", async t => {
+  const f = await fixture(t), runtime = f.create();
+  const action = (await runtime.catalog.candidates())[0]!.action;
+  const result = await runtime.registry.execute(action, []);
+  const verification = await runtime.verifier.verify({ goal, action, result, context: [] });
+  assert.equal(verification.ok, true);
+  const records = goal.successCriteria.map((_, index) => ({
+    itemId: `criterion-${index + 1}`, passed: true, evidence: verification.evidence,
+  }));
+  const files = await Promise.all(["release.csv", "release.md"].map(file => readFile(join(f.root, "reports", file))));
+  const downloaded = f.create().catalog;
+  const acquisitions = f.calls();
+  f.responses.fail = true;
+
+  assert.deepEqual(await downloaded.verifiedOutputs([action.id], records), [
+    { id: "research-1-csv", format: "csv", filename: "release.csv" },
+    { id: "research-1-md", format: "md", filename: "release.md" },
+  ]);
+  assert.deepEqual(await downloaded.downloadVerifiedOutput("research-1-csv", [action.id], records), {
+    bytes: files[0], filename: "release.csv", contentType: "text/csv; charset=utf-8",
+  });
+  assert.deepEqual(await downloaded.downloadVerifiedOutput("research-1-md", [action.id], records), {
+    bytes: files[1], filename: "release.md", contentType: "text/markdown; charset=utf-8",
+  });
+  await assert.rejects(() => downloaded.downloadVerifiedOutput("research-1-csv", [], records), /verified/i);
+  await assert.rejects(() => downloaded.downloadVerifiedOutput("research-1-csv", [action.id], []), /verified/i);
+  await assert.rejects(() => downloaded.downloadVerifiedOutput("research-2-md", [action.id], records), /unknown/i);
+  await writeFile(join(f.root, "reports/release.csv"), "changed after verification");
+  await assert.rejects(() => downloaded.verifiedOutputs([action.id], records), /verified/i);
+  await assert.rejects(() => downloaded.downloadVerifiedOutput("research-1-csv", [action.id], records), /verified/i);
+  await assert.rejects(() => downloaded.downloadVerifiedOutput("research-1-md", [action.id], records), /verified/i);
+  assert.equal(f.calls(), acquisitions);
+});
+
 test("private result bindings reject replay, mutated action, altered provenance and artifact tampering", async t => {
   const f = await fixture(t), r = f.create(), action = (await r.catalog.candidates())[0].action, result = await r.registry.execute(action, []);
   assert.equal((await r.verifier.verify({ goal, action, result: globalThis.structuredClone(result), context: [] })).ok, false);

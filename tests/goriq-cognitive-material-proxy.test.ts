@@ -20,6 +20,34 @@ test("artifact proxy relays only bounded verified download bytes with generated 
  assert.equal(calls,0);const r=await proxy.GET(new Request(url));assert.equal(r.status,200);assert.equal(await r.text(),"42");assert.match(r.headers.get("Content-Type")!,/^text\/plain/);assert.equal(r.headers.get("X-Content-Type-Options"),"nosniff");assert.match(r.headers.get("Content-Disposition")!,/^attachment/);
  const forged=createCognitiveMaterialProxy(async()=>true,async()=>Response.json({filename:"../bad.html",contentBase64:"NDI="}));assert.equal((await forged.GET(new Request(url))).status,503);
 });
+
+test("research download proxy authenticates and binds the selected research format", async () => {
+ const url = `http://localhost?goalId=${input.goalId}&outputId=research-1-`;
+ let calls = 0, filename = "release.csv";
+ const broker = async () => {
+  calls++;
+  return Response.json({ filename, contentBase64: "NDI=", contentType: "text/html" });
+ };
+ const proxy = createCognitiveMaterialProxy(async () => true, broker);
+ assert.equal((await createCognitiveMaterialProxy(async () => false, broker).GET(new Request(url + "csv"))).status, 401);
+ for (const suffix of ["pdf", "csv&path=release.csv", "csv&outputId=research-1-md"]) {
+  assert.equal((await proxy.GET(new Request(url + suffix))).status, 400);
+ }
+ assert.equal(calls, 0);
+ for (const [format, type] of [["csv", "text/csv"], ["md", "text/markdown"]]) {
+  filename = `release.${format}`;
+  const response = await proxy.GET(new Request(url + format));
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "42");
+  assert.equal(response.headers.get("Content-Type"), `${type}; charset=utf-8`);
+  assert.equal(response.headers.get("Content-Disposition"), `attachment; filename="${filename}"`);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+ }
+ assert.equal((await proxy.GET(new Request(url + "csv"))).status, 503, "the filename must match the requested research format");
+ filename = "../release.csv";
+ assert.equal((await proxy.GET(new Request(url + "csv"))).status, 503);
+});
 test("learning proxy restricts actions and never accepts caller verification or history paths",async()=>{
  let calls=0;const broker=async()=>{calls++;return Response.json({accepted:true});};
  assert.equal((await createCognitiveLearningProxy(async()=>false,broker)(request({operation:"import-history"}))).status,401);

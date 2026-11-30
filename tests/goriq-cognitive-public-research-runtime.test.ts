@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CompassStore } from "../src/compass/store.ts";
 import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
+import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
 import { goalWorkStateId } from "../src/orchestrator/work-state-integration.ts";
 import { CognitiveService } from "../src/gai/cognitive-service.ts";
-import { cognitiveDigest } from "../src/gai/cognitive-state.ts";
+import { CognitivePublicResearchOutcomeCatalog } from "../src/gai/cognitive-public-research-outcomes.ts";
+import { cognitiveDigest, CognitiveStateStore } from "../src/gai/cognitive-state.ts";
 import type { PrimaryBrainAdapter } from "../src/gai/primary-brain.ts";
 import type { CognitiveRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 
@@ -22,7 +24,7 @@ async function fixture() {
  const goal = compassGoalToLoopGoal(record), goalId = goalWorkStateId(goal);
  const manifest = { version: 1, goalId, goalDigest: cognitiveDigest(goal), sources: [{ id: "release", url: "https://example.com/latest" }], outcomes: [{ id: "release-report", sourceId: "release", fields: [{ jsonField: "tag_name", label: "Version" }, { jsonField: "published_at", label: "Published UTC" }], csvPath: "release.csv", memoPath: "release.md", criteria: ["criterion-1", "criterion-2"], publishedAtField: "published_at" }] };
  await writeFile(manifestPath, JSON.stringify(manifest));
- let fetches = 0, modelCalls = 0, unapprovedValue = "NOT_FOR_ARTIFACT_OR_MEMORY";
+ let fetches = 0, modelCalls = 0, version = "v1.2.3", unapprovedValue = "NOT_FOR_ARTIFACT_OR_MEMORY";
  const choose: PrimaryBrainAdapter["plan"] = async context => {
   modelCalls++;
   assert.equal(fetches, 0, "selection precedes acquisition");
@@ -32,9 +34,9 @@ async function fixture() {
  const brain: PrimaryBrainAdapter = { id: "fixture-brain", plan: choose, infer: choose, classify: choose, summarize: choose, hypothesize: choose, critique: choose, async estimateConfidence() { return 0.8; } };
  const options: CognitiveRuntimeOptions = { brain, publicResearch: { manifestPath, dataRoot,
   sourcePolicyJson: JSON.stringify({ version: 1, sources: [{ url: "https://example.com/latest", sourceClass: "official", fields: ["tag_name", "published_at"] }] }),
-  transport: { resolve: async () => [{ address: "93.184.216.34", family: 4 }], fetchImpl: async () => { fetches++; return new Response(JSON.stringify({ tag_name: "v1.2.3", published_at: "2026-01-01T00:00:00Z", private_unused: unapprovedValue }), { headers: { "content-type": "application/json" } }); } },
+  transport: { resolve: async () => [{ address: "93.184.216.34", family: 4 }], fetchImpl: async () => { fetches++; return new Response(JSON.stringify({ tag_name: version, published_at: "2026-01-01T00:00:00Z", private_unused: unapprovedValue }), { headers: { "content-type": "application/json" } }); } },
  } };
- return { root, dbPath, dataRoot, manifestPath, goalId, manifest, options, changeUnapproved() { unapprovedValue = "DIFFERENT_UNUSED_COUNTER"; }, counts: () => ({ fetches, modelCalls }) };
+ return { root, dbPath, dataRoot, manifestPath, goalId, manifest, options, changeUnapproved() { unapprovedValue = "DIFFERENT_UNUSED_COUNTER"; }, changeVersion() { version = "v1.2.4"; }, counts: () => ({ fetches, modelCalls }) };
 }
 
 test("normal CognitiveService acquires its own facts and verifies both artifacts without caller-supplied answers", async () => {
@@ -82,6 +84,85 @@ test("completed research is revalidated and a changed artifact cannot inherit st
   assert.equal((await resumed.status()).goalComplete, false);
   await assert.rejects(resumed.continue(f.goalId), /revalidat|artifact|research/i);
   assert.equal(await readFile(join(f.dataRoot, "release.csv"), "utf8"), "tampered owner content");
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("only the current completed research Goal can download its verified CSV and memo offline", async () => {
+ const f = await fixture(); try {
+  const service = new CognitiveService(f.dbPath, f.options);
+  await assert.rejects(service.output(f.goalId, "research-1-csv"));
+  assert.deepEqual(f.counts(), { fetches: 0, modelCalls: 0 });
+  assert.equal((await service.continue(f.goalId)).stopReason, "goal_complete");
+  const resumed = new CognitiveService(f.dbPath, f.options);
+  const expected = [
+   { id: "research-1-csv", format: "csv", filename: "release.csv", contentType: "text/csv; charset=utf-8" },
+   { id: "research-1-md", format: "md", filename: "release.md", contentType: "text/markdown; charset=utf-8" },
+  ];
+  const expectedOutputs = expected.map(({ id, format, filename }) => ({ id, format, filename }));
+  assert.deepEqual((await resumed.status()).publicResearchOutputs, expectedOutputs);
+  f.changeVersion();
+  const refreshed = await resumed.status();
+  assert.equal(refreshed.goalComplete, false, "fresh source verification reports the change");
+  assert.deepEqual(refreshed.publicResearchOutputs, expectedOutputs, "verified saved bytes remain available after source change");
+  const counts = f.counts();
+  for (const { id, filename, contentType } of expected) {
+   assert.deepEqual(await resumed.output(f.goalId, id), { bytes: await readFile(join(f.dataRoot, filename)), filename, contentType });
+  }
+  await assert.rejects(resumed.output(f.goalId, "research-8-csv"));
+  const db = new CompassStore(f.dbPath);
+  try {
+   const states = new CompassWorkStateStoreAdapter(db), work = (await states.get(f.goalId))!;
+   await states.put({ ...work, status: "IN_PROGRESS" });
+   await assert.rejects(resumed.output(f.goalId, "research-1-csv"));
+   await states.put(work);
+   await writeFile(join(f.dataRoot, "release.csv"), "tampered owner content");
+   await assert.rejects(resumed.output(f.goalId, "research-1-csv"));
+   db.setGoal({ title: "New unrelated Goal", successCriteria: ["New evidence"] });
+   await assert.rejects(resumed.output(f.goalId, "research-1-md"));
+  } finally { db.close(); }
+  assert.deepEqual(f.counts(), counts, "downloads never acquire public data or invoke the model");
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("a completed research WorkState cannot expose artifacts before canonical Goal finalization", async () => {
+ const f = await fixture(); try {
+  const service = new CognitiveService(f.dbPath, f.options);
+  assert.equal((await service.continue(f.goalId)).stopReason, "goal_complete");
+  const db = new CompassStore(f.dbPath);
+  try {
+   const work = await new CompassWorkStateStoreAdapter(db).get(f.goalId);
+   assert.equal(work?.status, "COMPLETED");
+   for (const status of ["continue", "PAUSED"]) {
+    db.updateState({ status });
+    assert.equal((await service.status()).publicResearchOutputs, undefined);
+    await assert.rejects(service.output(f.goalId, "research-1-csv"));
+   }
+   db.updateState({ status: "goal_complete" });
+   const stateStore = new CognitiveStateStore(join(f.root, "cognitive"), { tenantId: "local", principalId: "owner" });
+   const state = (await stateStore.get(f.goalId))!;
+   await stateStore.save({ ...state, pending_action: {
+    actionId: state.attempts[0].actionId, fingerprint: "a".repeat(64), startedAt: new Date().toISOString(),
+   } }, state.revision);
+   assert.equal((await service.status()).publicResearchOutputs, undefined);
+   await assert.rejects(service.output(f.goalId, "research-1-csv"));
+  } finally { db.close(); }
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("a Goal paused during verified file read cannot return the saved bytes", async t => {
+ const f = await fixture(); try {
+  const service = new CognitiveService(f.dbPath, f.options);
+  assert.equal((await service.continue(f.goalId)).stopReason, "goal_complete");
+  const download = CognitivePublicResearchOutcomeCatalog.prototype.downloadVerifiedOutput;
+  const mock = t.mock.method(CognitivePublicResearchOutcomeCatalog.prototype, "downloadVerifiedOutput",
+   async function (this: CognitivePublicResearchOutcomeCatalog, ...args: Parameters<typeof download>) {
+    const result = await download.call(this, ...args);
+    const db = new CompassStore(f.dbPath);
+    try { db.updateState({ status: "PAUSED" }); } finally { db.close(); }
+    return result;
+   });
+  await assert.rejects(service.output(f.goalId, "research-1-md"), /Goal changed before download/);
+  assert.equal(mock.mock.callCount(), 1, "pause occurs after the actual saved-file read");
  } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
