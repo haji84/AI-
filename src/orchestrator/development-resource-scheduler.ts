@@ -1,5 +1,5 @@
 import { assertResourceWait, resourceWaitExhausted } from "./development-resource-wait.ts";
-import { assertGoalContinuation, type WorkRunState } from "./work-run-state.ts";
+import { assertGoalContinuation, isPublicResearchWaitPaused, type WorkRunState } from "./work-run-state.ts";
 
 interface SchedulerOptions {
   read(goalId: string): Promise<{ active: boolean; run: WorkRunState | null }>;
@@ -26,7 +26,8 @@ export class ResourceWaitScheduler {
     const state = await this.options.read(goalId);
     if (this.closed || this.pending.get(goalId) !== token) return false;
     const run = state.run;
-    if (!state.active || run?.goalId !== goalId || run.phase !== "RUNNING" || (!run.resourceWait && !run.continuationWait)) {
+    if (!state.active || run?.goalId !== goalId || run.phase !== "RUNNING" || isPublicResearchWaitPaused(run) ||
+      (!run.resourceWait && !run.continuationWait)) {
       this.pending.delete(goalId); return false;
     }
     if(run.resourceWait && run.continuationWait)throw Error("conflicting continuation and resource waits");
@@ -50,7 +51,7 @@ export class ResourceWaitScheduler {
 
   private async wake(goalId: string): Promise<void> {
     const state = await this.options.read(goalId);
-    if (this.closed || !state.active || state.run?.goalId !== goalId || state.run.phase !== "RUNNING" ||
+    if (this.closed || !state.active || state.run?.goalId !== goalId || state.run.phase !== "RUNNING" || isPublicResearchWaitPaused(state.run) ||
       (!state.run.resourceWait && !state.run.continuationWait)) return;
     if(state.run.resourceWait && state.run.continuationWait)throw Error("conflicting continuation and resource waits");
     const now = (this.options.now ?? Date.now)();

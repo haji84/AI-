@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "463b42eb546d29d6227137caf14ab8dfd37947eb7e6d640953990f14b467924b",
+      "sha256": "0c849a7851b3b73b37e0da6b7f9a52e3c56256d0b9d9bf49eb704d9eb2ff1caa",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "5c48e07b0e0fcc60644ea5cd793a3d6581e861cf5e14e6585404d2b294f06c7c",
+      "sha256": "e6e3024c0a162171dc79903700895a15f17462957f0bdf0d5d5f66fb223da7b8",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -1614,7 +1614,7 @@
     },
     {
       "path": "src/app/api/jarvis/work/[goalId]/route.ts",
-      "sha256": "c2c4552711f627472ac124ea004dbf2214ba9ce38cf24f71390e472301112b35",
+      "sha256": "4cbedf68fe68e816561c774f5f534d04e525aec7bd8920c3a16500721f6c84d3",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "c0d60fe23970e92394ba91a1af87d06d73840157bd9ea16d5767741e2e2cdc02",
+      "sha256": "e0486a56019e6b01266a4c9b69f955e6be349e9d40e994f8e63ab8c1a95e19f9",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "4ec08717363df6aba17c97e17b18fb1537de044212d9605ec8d8cb78f2ebada2",
+      "sha256": "d4843749dbcc0e3a10fa4a77a2f6da2dff2f8b49240a307429c421bdbaa0de0c",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -6275,7 +6275,7 @@
     },
     {
       "path": "src/orchestrator/work-run-state.ts",
-      "sha256": "70433f1e0ac964b90fe63e2320af47f8c57b8fc07ee8685e345fe1ee3ea08a74",
+      "sha256": "5eaa54dde613f2566633cdccfefa494466354a66bf5d03adcd001d4032ba9e2f",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -6351,7 +6351,7 @@
     },
     {
       "path": "src/orchestrator/development-resource-scheduler.ts",
-      "sha256": "d86698ad5864da667086316b6bac545149298e73088e146dd3c7a4431aa18b71",
+      "sha256": "b7d01ccd257f68b4b4eaf2cb38d8aba47a8b4d5f619014b8aaa4afaaf3fa7ee5",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-014",
@@ -6362,8 +6362,19 @@
       "reason": "#1845 Existing Broker one-shot continuation from persisted resource wait; goal/run gates rechecked and budget expiry remains visible."
     },
     {
+      "path": "src/orchestrator/public-research-wait-control.ts",
+      "sha256": "af90d3af95de38b9b434ccea89744648c963d4f99ae3d1335e58a6896c4648c6",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-001",
+        "AUTO-002",
+        "AUTO-004"
+      ],
+      "reason": "#1944 Owner-session control of one native public-research WorkRun reuses the canonical retry checkpoint, execution lease and scheduler. Broader completion requires separate evidence."
+    },
+    {
       "path": "src/orchestrator/development-resource-wait.ts",
-      "sha256": "76a378f837fc591d8e97ebae3387a11d2517d37424eb32f8517d2ede5d5624a4",
+      "sha256": "bbb4b4ed14a5f7be16da45c0e6480076e5195ab820c8bc0d43b829127ae53b69",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-014",

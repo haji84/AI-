@@ -9,6 +9,7 @@ export interface DevelopmentResourceWait {
 }
 
 export const MAX_RESOURCE_WAITS = 20;
+export const PUBLIC_RESEARCH_RETRY_REASON = "public_research_rate_limited";
 export const RESOURCE_WAIT_DEADLINE_MS = 30 * 60_000;
 
 export function assertResourceWait(value: DevelopmentResourceWait): void {
