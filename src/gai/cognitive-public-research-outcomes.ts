@@ -426,7 +426,11 @@ export interface PreparedPublicResearchIntake {
   goal: Goal & { description: string };
   goalId: string;
   contractDigest: string;
+  refreshFromGoalId?: string;
 }
+type RegisteredResearchPreset = { manifest: Record<string, unknown>; goal: PreparedPublicResearchIntake["goal"] };
+const REFRESH_OUTPUT_ROOT = "goriq-public-research-refresh";
+const REFRESH_TITLE_SUFFIX = /（再調査 (goal-[a-f0-9]{16})）$/u;
 
 function requestKey(request: string): string {
   return request.normalize("NFKC").trim().replace(/[。.]$/, "");
@@ -462,14 +466,14 @@ async function readHostResearchManifest(path: string) {
   return value;
 }
 
-async function catalogFromHostManifest(manifest: Record<string, unknown>, root: string, goalId: string, goal: Goal, options: CognitivePublicResearchOptions) {
+async function catalogFromHostManifest(manifest: Record<string, unknown>, root: string, goalId: string, goal: Goal,
+    options: CognitivePublicResearchOptions, expected = manifest.version === 2 ? presetGoal(manifest) : undefined) {
   const configured = await lstat(root);
   if (!configured.isDirectory() || configured.isSymbolicLink()) throw Error("Unsafe configured research data root");
   const actualRoot = await realpath(root);
-  if (manifest.version !== 2) {
+  if (!expected) {
     return new CognitivePublicResearchOutcomeCatalog(actualRoot, manifest as unknown as CognitivePublicResearchManifest, goalId, goal, options);
   }
-  const expected = presetGoal(manifest);
   const goalDigest = cognitiveDigest(goal);
   if (goalWorkStateId(expected) !== goalId || cognitiveDigest(expected) !== goalDigest) throw Error("Invalid research Goal or scope");
   const bound = { version: 1, goalId, goalDigest, sources: manifest.sources, outcomes: manifest.outcomes } as CognitivePublicResearchManifest;
@@ -479,7 +483,7 @@ async function catalogFromHostManifest(manifest: Record<string, unknown>, root: 
   return catalog;
 }
 
-function registeredPresets(manifest: Record<string, unknown>) {
+function registeredPresets(manifest: Record<string, unknown>): RegisteredResearchPreset[] {
   if (manifest.version === 2) return [{ manifest, goal: presetGoal(manifest) }];
   if (manifest.version !== 3) return [];
   shape(manifest, ["version", "presets"]);
@@ -506,14 +510,42 @@ function registeredPresets(manifest: Record<string, unknown>) {
   });
 }
 
+function assertResearchRefreshNamespace(presets: RegisteredResearchPreset[]) {
+  for (const { manifest } of presets) {
+    if (!Array.isArray(manifest.outcomes)) throw Error("Invalid public research outputs");
+    for (const outcome of manifest.outcomes) {
+      shape(outcome, ["id", "sourceId", "fields", "csvPath", "memoPath", "criteria", "publishedAtField"]);
+      for (const file of [outcome.csvPath, outcome.memoPath]) {
+        const location = path(file).normalize("NFC").toLowerCase();
+        if (location === REFRESH_OUTPUT_ROOT || location.startsWith(REFRESH_OUTPUT_ROOT + "/")) {
+          throw Error("Public research refresh output paths overlap");
+        }
+      }
+    }
+  }
+}
+
+function researchRefreshPreset(selected: RegisteredResearchPreset, predecessor: string): RegisteredResearchPreset {
+  if (!/^goal-[a-f0-9]{16}$/.test(predecessor)) throw Error("Invalid research refresh predecessor");
+  const goal = { ...selected.goal, title: selected.goal.title.slice(0, 88).trimEnd().toWellFormed() + `（再調査 ${predecessor}）` };
+  const editionDirectory = `${REFRESH_OUTPUT_ROOT}/${goalWorkStateId(goal)}`;
+  // Reconstitute the same contract on restart and download from the saved Goal.
+  const outcomes = (selected.manifest.outcomes as Outcome[]).map(outcome => ({ ...outcome,
+    csvPath: `${editionDirectory}/${path(outcome.csvPath)}`, memoPath: `${editionDirectory}/${path(outcome.memoPath)}` }));
+  return { goal, manifest: { ...selected.manifest, outcomes } };
+}
+
 /** Match the host's one-sentence request before persisting a Goal. No source is acquired at intake. */
-export async function prepareCognitivePublicResearchIntake(config: HostResearchConfiguration, input: string): Promise<PreparedPublicResearchIntake | null> {
+export async function prepareCognitivePublicResearchIntake(config: HostResearchConfiguration, input: string, refreshFromGoalId?: string): Promise<PreparedPublicResearchIntake | null> {
   const presets = registeredPresets(await readHostResearchManifest(config.manifestPath));
   const selected = presets.find(({ goal }) => matchesPublicResearchRequest(goal.description, input));
   if (!selected) return null;
-  const { goal } = selected, goalId = goalWorkStateId(goal);
-  const catalog = await catalogFromHostManifest(selected.manifest, config.dataRoot, goalId, goal, config);
-  return { goal, goalId, contractDigest: catalog.contractDigest };
+  if (refreshFromGoalId !== undefined) assertResearchRefreshNamespace(presets);
+  const preset = refreshFromGoalId === undefined ? selected : researchRefreshPreset(selected, refreshFromGoalId);
+  const { goal } = preset, goalId = goalWorkStateId(goal);
+  const catalog = await catalogFromHostManifest(preset.manifest, config.dataRoot, goalId, goal, config, goal);
+  return { goal, goalId, contractDigest: catalog.contractDigest,
+    ...(refreshFromGoalId === undefined ? {} : { refreshFromGoalId }) };
 }
 
 export async function configuredPublicResearchRequests(config: HostResearchConfiguration) {
@@ -529,8 +561,13 @@ export async function configuredPublicResearchRequests(config: HostResearchConfi
  * the manifest, source policy, data root, or transport implementation. */
 export async function loadCognitivePublicResearchOutcomes(manifestPath: string, root: string, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}) {
   const manifest = await readHostResearchManifest(manifestPath);
-  if (manifest.version !== 3) return catalogFromHostManifest(manifest, root, goalId, goal, options);
-  const selected = registeredPresets(manifest).find(preset => goalWorkStateId(preset.goal) === goalId);
-  if (!selected) throw Error("Invalid research Goal or scope");
-  return catalogFromHostManifest(selected.manifest, root, goalId, goal, options);
+  if (manifest.version !== 2 && manifest.version !== 3) return catalogFromHostManifest(manifest, root, goalId, goal, options);
+  const presets = registeredPresets(manifest);
+  const selected = presets.find(preset => goalWorkStateId(preset.goal) === goalId);
+  if (selected) return catalogFromHostManifest(selected.manifest, root, goalId, goal, options, selected.goal);
+  const predecessor = REFRESH_TITLE_SUFFIX.exec(goal.title)?.[1];
+  const original = presets.find(preset => preset.goal.description === goal.description);
+  if (!predecessor || !original) throw Error("Invalid research Goal or scope");
+  const edition = researchRefreshPreset(original, predecessor);
+  return catalogFromHostManifest(edition.manifest, root, goalId, goal, options, edition.goal);
 }

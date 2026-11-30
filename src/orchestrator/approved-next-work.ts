@@ -14,10 +14,13 @@ const KIND="jarvis-approved-next-work",VERSION=1;
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const idValid=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9:_-]{1,128}$/.test(v);
-const seed=(request:NormalizedIntake)=>({title:request.text.slice(0,120),description:request.text,
- successCriteria:request.goalContract!.successCriteria,constraints:request.goalContract!.constraints??[]});
+function seed(request: NormalizedIntake) {
+ const refreshTitle = request.sourceContext.ownerPublicResearchRefreshTitle;
+ return { title: publicResearchIntakeDigest(request) && typeof refreshTitle === "string" ? refreshTitle : request.text.slice(0,120),
+  description: request.text, successCriteria: request.goalContract!.successCriteria, constraints: request.goalContract!.constraints ?? [] };
+}
 const seedId=(input:ReturnType<typeof seed>)=>goalWorkStateId(input);
-export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract?:GoalContractSeed;idempotencyKey?:string;expiresAt:string;workKind?:"owner-material"|"owner-public-research";}
+export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract?:GoalContractSeed;idempotencyKey?:string;expiresAt:string;workKind?:"owner-material"|"owner-public-research";refreshResearch?:true;}
 export interface ApprovedNextWorkRecord {id:string;afterGoalId:string;targetGoalId:string;taskScopeId:string;expiresAt:string;createdAt:string;request:NormalizedIntake;requestDigest:string;status:"QUEUED"|"PROMOTED"|"STARTED"|"HELD";holdReason?:"OWNER_INTAKE_REQUIRES_CLARIFICATION"|"INTAKE_RECONCILIATION_REQUIRED"|"TARGET_GOAL_ALREADY_EXISTS";}
 interface Envelope {kind:typeof KIND;version:typeof VERSION;records:ApprovedNextWorkRecord[];}
 interface MaterialOutput { id: string; format: string; criteria: string[] }
@@ -175,14 +178,16 @@ export class CompassApprovedNextWork {
   if(!object(raw))throw Error("NEXT_WORK_INVALID");
   const input=raw as unknown as ApprovedNextWorkInput;
   const research = input.workKind === "owner-public-research" ? prepared : undefined;
-  if(Object.keys(input).some(k=>!["afterGoalId","taskScopeId","text","goalContract","idempotencyKey","expiresAt","workKind"].includes(k))
+  if(Object.keys(input).some(k=>!["afterGoalId","taskScopeId","text","goalContract","idempotencyKey","expiresAt","workKind","refreshResearch"].includes(k))
    ||!idValid(input.afterGoalId)||typeof input.taskScopeId!=="string"||!/^issue:[1-9]\d{0,9}$/.test(input.taskScopeId)
    ||typeof input.text!=="string"||!input.text.trim()||input.text.length>4000||(!input.goalContract && !research)
+   ||input.refreshResearch!==undefined&&(input.refreshResearch!==true||input.workKind!=="owner-public-research")
    ||input.idempotencyKey!==undefined&&(typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||input.idempotencyKey.length>256)
    ||typeof input.expiresAt!=="string"||!Number.isFinite(Date.parse(input.expiresAt))||new Date(input.expiresAt).toISOString()!==input.expiresAt)throw Error("NEXT_WORK_INVALID");
   if (input.workKind === "owner-public-research") {
    if (!research || input.goalContract !== undefined || !isArtifactWorkRequest(input.text) || !matchesPublicResearchRequest(research.goal.description, input.text)
      || !/^[a-f0-9]{64}$/.test(research.contractDigest)
+     || research.refreshFromGoalId !== (input.refreshResearch === true ? input.afterGoalId : undefined)
      || research.goalId !== goalWorkStateId(research.goal)) throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
   } else if (input.workKind !== undefined && (input.workKind !== "owner-material" || !isArtifactWorkRequest(input.text))) {
    throw Error("NEXT_WORK_MATERIAL_REQUEST_REQUIRED");
@@ -190,6 +195,7 @@ export class CompassApprovedNextWork {
   const now = this.now(), normalized = normalizeIntake({ source: "jarvis", text: research?.goal.description ?? input.text,
    goalContract: research?.goal ?? input.goalContract, idempotencyKey: input.idempotencyKey,
    sourceContext: { taskScopeId: input.taskScopeId, afterGoalId: input.afterGoalId,
+    ...(research?.refreshFromGoalId ? { ownerPublicResearchRefreshTitle: research.goal.title } : {}),
     ...(research ? { ownerPublicResearchContractDigest: research.contractDigest } : input.workKind === "owner-material" ? { ownerMaterialIntake: true } : {}) } });
   if (research && research.goalId !== seedId(seed(normalized))) throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
   const id=hash(normalized.idempotencyKey),request={...normalized,id:"next-work-"+id,idempotencyKey:"next-work:"+id};
@@ -199,8 +205,12 @@ export class CompassApprovedNextWork {
    if(prior){if(prior.requestDigest!==row.requestDigest)throw Error("NEXT_WORK_IDEMPOTENCY_CONFLICT");accepted=prior;return active;}
    if(Date.parse(row.expiresAt)<=now.getTime())throw Error("NEXT_WORK_EXPIRED");
    if(Date.parse(row.expiresAt)>now.getTime()+7*24*3600000)throw Error("NEXT_WORK_INVALID");
-   if(row.afterGoalId!==currentId(this.compass.getGoal()))throw Error("NEXT_WORK_PREDECESSOR_MISMATCH");
+   const current=this.compass.getGoal();
+   if(row.afterGoalId!==currentId(current))throw Error("NEXT_WORK_PREDECESSOR_MISMATCH");
    if (research && !ownerPublicResearchDigest(active, row.afterGoalId)) throw Error("NEXT_WORK_PUBLIC_RESEARCH_PREDECESSOR_REQUIRED");
+   if (input.refreshResearch === true && (!current || !matchesPublicResearchRequest(current.description, input.text))) {
+    throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
+   }
    if(row.targetGoalId===row.afterGoalId)throw Error("NEXT_WORK_SAME_GOAL");
    if(targetAlreadyExists(active,row.targetGoalId))throw Error("NEXT_WORK_TARGET_ALREADY_EXISTS");
    if (research && e.records.some(record => record.afterGoalId === row.afterGoalId && record.status === "QUEUED"

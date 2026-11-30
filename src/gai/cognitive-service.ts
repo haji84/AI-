@@ -111,15 +111,17 @@ export class CognitiveService {
         .map(({ goalId, record, retiredAt, material }) => ({ goalId, title: record.title, retiredAt,
           outputs: material.outputs.map(({ id, format, criteria }) => ({ id, format, criteria })) })) : [];
       const ownerPublicResearchGoal = !!goalId && Boolean(ownerPublicResearchDigest(control.active, goalId));
-      const publicResearchArchives = this.options.publicResearch ? retiredPublicResearchGoals(control.active)
-        .filter(entry => entry.goalId !== goalId).slice(-8).reverse()
-        .map(({ goalId, record, retiredAt, publicResearch }) => ({ goalId, title: record.title, retiredAt, outputs: publicResearch.outputs })) : [];
+      const retiredResearch = this.options.publicResearch ? retiredPublicResearchGoals(control.active).filter(entry => entry.goalId !== goalId) : [];
+      const publicResearchArchives = retiredResearch.slice(-8).reverse()
+        .map(({ goalId, record, retiredAt, publicResearch }) => ({ goalId, title: record.title, retiredAt, outputs: publicResearch.outputs }));
       let publicResearchRequests: string[] = [];
+      let activeResearchRequest: string | undefined;
       if (this.options.publicResearch && ownerPublicResearchGoal) {
         try {
           const presets = await configuredPublicResearchRequests(this.options.publicResearch);
-          const unavailable = new Set([goalId, ...publicResearchArchives.map(entry => entry.goalId)]);
-          publicResearchRequests = presets.filter(entry => !unavailable.has(entry.goalId)).map(entry => entry.request);
+          activeResearchRequest = presets.find(entry => entry.request === goal?.description)?.request;
+          const unavailable = new Set([goalId, ...retiredResearch.map(entry => entry.goalId)]);
+          publicResearchRequests = presets.filter(entry => entry.request !== activeResearchRequest && !unavailable.has(entry.goalId)).map(entry => entry.request);
         } catch { configurationBlocker ??= "登録した公開調査の設定を確認してください。"; }
       }
       type Successor = Pick<ApprovedNextWorkRecord, "id" | "afterGoalId" | "targetGoalId" | "status" | "expiresAt" | "holdReason">;
@@ -155,12 +157,14 @@ export class CognitiveService {
       }
       // Do not present one Goal's materials alongside its successor's state.
       if (!isDeepStrictEqual(record, compass.getGoal())) throw Error("現在のGoalが変わりました。状態を更新してください。");
+      // A verified edition can be refreshed even when the current source values have changed.
+      const publicResearchRefreshRequest = control.status === "goal_complete" && publicResearchOutputs?.length ? activeResearchRequest ?? null : null;
       return { goalId, goalDigest: goal ? cognitiveDigest(goal) : null,
         ownerMaterialGoal: !!goalId && hasOwnerMaterialGoal(control.active, goalId),
         criteria: goal?.successCriteria.map((description, i) => ({ id: `criterion-${i + 1}`, description })) ?? [],
         materialIntakeEnabled: Boolean(this.options.materialIntake), materials, materialArchives, materialSuccessors,
         ...(publicResearchOutputs ? { publicResearchOutputs } : {}),
-        ...(this.options.publicResearch ? { ownerPublicResearchGoal, publicResearchRequests, publicResearchSuccessors, publicResearchArchives } : {}),
+        ...(this.options.publicResearch ? { ownerPublicResearchGoal, publicResearchRequests, publicResearchSuccessors, publicResearchArchives, publicResearchRefreshRequest } : {}),
         goalRefinementAvailable,
         historyImportEnabled: Boolean(this.options.historyImport), history,
         goalTitle: goal?.title ?? null, busy: this.busy, goalComplete: !configurationBlocker && (!localConfigured || Boolean(state?.execution_contract_digest)) && control.status === "goal_complete",
