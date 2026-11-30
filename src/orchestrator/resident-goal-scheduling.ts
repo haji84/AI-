@@ -18,7 +18,7 @@ export interface SharedResidentGoalBinding {
  * the existing child process isolation; an explicit shared binding never calls it. */
 export function createBrokerResidentGoalScheduling(input: {
   authority: ResidentExecutionAuthority;
-  dispatchLocal(decision: GoalControllerDecision, context: unknown[]): Promise<void>;
+  dispatchLocal(decision: GoalControllerDecision, context: unknown[]): Promise<boolean>;
 }) {
   let binding: SharedResidentGoalBinding | undefined;
   const pending = new Set<string>();
@@ -39,9 +39,10 @@ export function createBrokerResidentGoalScheduling(input: {
           const runtime=await selected.runtimeFor(current);
           // Runtime selection awaited host code; the runner independently rereads
           // canonical control/budget/fence before any work or result mutation.
-          await executeGoal({goalId,context,authority,runtime,maxRuns:selected.maxRuns});
-        }else await input.dispatchLocal(decision,context);
-        return true;
+          const result=await executeGoal({goalId,context,authority,runtime,maxRuns:selected.maxRuns});
+          return result.executed&&result.reason!=="paused";
+        }
+        return await input.dispatchLocal(decision,context);
       }finally{pending.delete(goalId);}
     })();
   };

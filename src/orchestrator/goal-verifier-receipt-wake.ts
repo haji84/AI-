@@ -2,15 +2,18 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
+/** A receipt-triggered executor stopped at an admission check before proceeding. */
+export const RECEIPT_WAKE_DEFERRED_EXIT_CODE = 76;
+
 /** Poll receipt bytes only. Signature and Goal authority remain with Executor. */
 export class GoalVerifierReceiptWake {
-  private lastDigest: string | null = null;
+  private scheduledDigest: string | null = null;
   readonly path: string;
   constructor(path: string) {
     if (!path || !isAbsolute(path)) throw Error("VERIFIER_RECEIPT_WAKE_PATH_INVALID");
     this.path = path;
   }
-  changedDigest(): string | null {
+  pendingDigest(): string | null {
     let bytes: Buffer;
     try {
       const stat = lstatSync(this.path);
@@ -22,8 +25,9 @@ export class GoalVerifierReceiptWake {
     }
     if (bytes.length < 1 || bytes.length > 24_576) return null;
     const digest = createHash("sha256").update(bytes).digest("hex");
-    if (digest === this.lastDigest) return null;
-    this.lastDigest = digest;
-    return digest;
+    return digest === this.scheduledDigest ? null : digest;
+  }
+  markScheduled(digest: string): void {
+    this.scheduledDigest = digest;
   }
 }

@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import test, { after, describe } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { CompassStore } from "../src/compass/store.ts";
+import { CompassStore, type StateRecord } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
 import { JsonFileDevelopmentChangeSetStore } from "../src/orchestrator/development-change-set-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
@@ -37,7 +37,8 @@ after(() => {
 describe("isolated Broker sequence variants", { concurrency: process.platform === "linux" ? 2 : 1 }, () => {
 for (const hosted of [false, true]) test(`authenticated Broker sequence resumes after process restart and automatically creates the next Job (${hosted ? "hosted admission; " : ""}fixture signer/Ollama)`,
   { timeout: 180_000 }, async () => {
-    const root = mkdtempSync(join(tmpdir(), "goriq-broker-sequence-"));
+    const tempRoot = realpathSync(tmpdir());
+    const root = mkdtempSync(join(tempRoot, "goriq-broker-sequence-"));
     const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
     const repo = join(root, "repo"), compassPath = join(root, "state", "compass.db");
     let child: ChildProcess | undefined, diagnostics = "", generations = 0;
@@ -100,9 +101,43 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       const ownerToken = "broker-sequence-test-owner", url = `http://127.0.0.1:${port}/api/jarvis/admin`;
       const headers = { Authorization: `Bearer ${ownerToken}`, "Content-Type": "application/json" };
       const telemetryPreload = pathToFileURL(join(repositoryRoot, "tests", "helpers", "resource-telemetry-preload.mjs")).href;
+      const executorPath = join(repositoryRoot, "scripts", "jarvis-goal-executor.ts");
+      const executorLaunchLog = join(root, "executor-launches.jsonl");
+      const spawnFailureRequest = join(root, "fail-one-spawn");
+      const spawnFailureObserved = join(root, "spawn-error-code");
+      const pauseRequest = join(root, "pause-before-executor");
+      const pausedExecutorExit = join(root, "paused-executor-exit");
+      // Inject one OS launch failure and one late pause in this fixture's Broker/executor only.
+      const executorPreload = Buffer.from(`
+        import childProcess from 'node:child_process';
+        import { appendFileSync, existsSync, unlinkSync, writeFileSync } from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        import { CompassStore } from ${JSON.stringify(pathToFileURL(join(repositoryRoot, "src", "compass", "store.ts")).href)};
+        if (process.argv[1] === ${JSON.stringify(join(repositoryRoot, "scripts", "jarvis-broker.ts"))}) {
+          const spawn = childProcess.spawn;
+          childProcess.spawn = (executable, args, options) => {
+            if (args?.[0] !== ${JSON.stringify(executorPath)}) return spawn(executable, args, options);
+            appendFileSync(${JSON.stringify(executorLaunchLog)}, JSON.stringify({ receiptWake: options.env.JARVIS_GOAL_EXECUTION_RECEIPT_WAKE === '1' }) + '\\n');
+            if (!existsSync(${JSON.stringify(spawnFailureRequest)})) return spawn(executable, args, options);
+            unlinkSync(${JSON.stringify(spawnFailureRequest)});
+            const failed = spawn(${JSON.stringify(join(root, "fixture-missing-executor"))}, args, options);
+            failed.once('error', (error) => writeFileSync(${JSON.stringify(spawnFailureObserved)}, error.code));
+            return failed;
+          };
+          syncBuiltinESMExports();
+        }
+        if (process.argv[1] === ${JSON.stringify(executorPath)} &&
+            existsSync(${JSON.stringify(pauseRequest)})) {
+          unlinkSync(${JSON.stringify(pauseRequest)});
+          const db = new CompassStore(${JSON.stringify(compassPath)});
+          const prior = db.getState().status;
+          try { db.updateState({ status: 'PAUSED' }); } finally { db.close(); }
+          process.once('exit', () => writeFileSync(${JSON.stringify(pausedExecutorExit)}, JSON.stringify(prior)));
+        }
+      `).toString("base64");
       const resourceState = join(root, "resource-state"); mkdirSync(resourceState);
       const env = { ...process.env, LOCALAPPDATA: root, XDG_STATE_HOME: resourceState,
-        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${telemetryPreload}`.trim(),
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${telemetryPreload} --import=data:text/javascript;base64,${executorPreload}`.trim(),
         GITHUB_TOKEN: "", CODE_BUILDER_LOCAL_URL: "", CODE_BUILDER_LOCAL_TOKEN: "",
         JARVIS_BROKER_HOST: "127.0.0.1", JARVIS_BROKER_PORT: String(port), JARVIS_OWNER_TOKEN: ownerToken,
         JARVIS_DB_PATH: join(root, "broker.db"), JARVIS_COMPASS_DB_PATH: compassPath,
@@ -174,14 +209,53 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
         writeFileSync(executions[index]!.receiptFile, JSON.stringify({ payload: receipt,
           signatureBase64: sign(null, Buffer.from(canonicalLocalVerifierPayload(receipt)), keys.privateKey).toString("base64") }));
       };
+      const restartedBrokerPid = child!.pid;
+      const firstJobId = (await jobs())[0]!.jobId;
+      const setCompassStatus = (status: StateRecord["status"]) => {
+        const db = new CompassStore(compassPath);
+        try {
+          const previous = db.getState().status;
+          db.updateState({ status });
+          return previous;
+        } finally { db.close(); }
+      };
+      const statusBeforePause = setCompassStatus("PAUSED");
+      assert.notEqual(statusBeforePause, "PAUSED");
       await putReceipt(0);
-      await waitFor("automatic second Job and signed receipt wait", async () => {
+      const firstReceipt = readFileSync(executions[0]!.receiptFile);
+      await delay(2300); // Let at least two receipt polls pass while Compass is paused.
+      assert.equal((await status()).nextAction, "verification_wait");
+      assert.deepEqual((await jobs()).map(job => [job.jobId, job.phase]), [[firstJobId, "VERIFYING"]]);
+      assert.equal(generations, 1);
+      const executorLaunches = () => readFileSync(executorLaunchLog, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+      const launchesBeforeResume = executorLaunches().length;
+      writeFileSync(spawnFailureRequest, "fixture failed executor launch");
+      setCompassStatus(statusBeforePause);
+      await waitFor("unchanged receipt resumes the first Job and starts the second", async () => {
         const run = await status(), persisted = await jobs();
         return run.nextAction === "verification_wait" && persisted.length === 2 && persisted[0]!.phase === "COMPLETED" && persisted[1]!.phase === "VERIFYING";
       });
+      assert.equal((await jobs())[0]!.jobId, firstJobId);
+      assert.equal(readFileSync(spawnFailureObserved, "utf8"), "ENOENT");
+      assert.equal(child!.pid, restartedBrokerPid);
+      assert.deepEqual(readFileSync(executions[0]!.receiptFile), firstReceipt);
+      await delay(2300); // Leave the first receipt unchanged across later polls.
+      assert.deepEqual(executorLaunches().slice(launchesBeforeResume), [{ receiptWake: true }, { receiptWake: true }]);
       assert.equal(generations, 2);
+      const secondJobId = (await jobs())[1]!.jobId;
+      writeFileSync(pauseRequest, "fixture pause between dispatch and executor admission");
       await putReceipt(1);
-      await waitFor("signed second artifact completion", async () => (await status()).phase === "COMPLETED");
+      const secondReceipt = readFileSync(executions[1]!.receiptFile);
+      await waitFor("executor exited without verifying after the late owner pause", async () => existsSync(pausedExecutorExit));
+      assert.equal((await status()).nextAction, "verification_wait");
+      assert.equal((await jobs())[1]!.phase, "VERIFYING");
+      const statusBeforeLatePause = JSON.parse(readFileSync(pausedExecutorExit, "utf8")) as StateRecord["status"];
+      assert.notEqual(statusBeforeLatePause, "PAUSED");
+      setCompassStatus(statusBeforeLatePause);
+      await waitFor("unchanged second receipt after the late pause", async () => (await status()).phase === "COMPLETED");
+      assert.equal((await jobs())[1]!.jobId, secondJobId);
+      assert.equal(child!.pid, restartedBrokerPid);
+      assert.deepEqual(readFileSync(executions[1]!.receiptFile), secondReceipt);
       assert.deepEqual((await jobs()).map(job => job.phase), ["COMPLETED", "COMPLETED"]);
       assert.equal(generations, 2);
       const progressResponse = await fetch(`${url}/work`, { method: "POST", headers,
@@ -197,7 +271,7 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       for (const workspace of workspaces) assert.equal(readFileSync(join(workspace, localOllamaFixtureSourcePath), "utf8"), content);
     } finally {
       await stopBroker(); mockOllama.closeAllConnections(); await new Promise<void>(r => mockOllama.close(() => r()));
-      assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep)); rmSync(root, { recursive: true, force: true });
+      assert.ok(resolve(root).startsWith(tempRoot + sep)); rmSync(root, { recursive: true, force: true });
     }
   });
 });
