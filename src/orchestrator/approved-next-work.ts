@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { CompassStore, GoalRecord, StateRecord } from "../compass/store.ts";
+import { hasOwnerMaterialGoal, recordApprovedMaterialSuccessor } from "./compass-goal-controller.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
 import { normalizeIntake, type GoalContractSeed, type NormalizedIntake } from "./goal-controller-runtime.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
+import { isArtifactWorkRequest } from "./owner-conversation.ts";
 import type { WorkState } from "./work-state.ts";
 
 const KIND="jarvis-approved-next-work",VERSION=1;
@@ -13,9 +16,42 @@ const idValid=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9:_-]{1,128}$/.test(v
 const seed=(request:NormalizedIntake)=>({title:request.text.slice(0,120),description:request.text,
  successCriteria:request.goalContract!.successCriteria,constraints:request.goalContract!.constraints??[]});
 const seedId=(input:ReturnType<typeof seed>)=>goalWorkStateId(input);
-export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract:GoalContractSeed;idempotencyKey?:string;expiresAt:string;}
+export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract:GoalContractSeed;idempotencyKey?:string;expiresAt:string;workKind?:"owner-material";}
 export interface ApprovedNextWorkRecord {id:string;afterGoalId:string;targetGoalId:string;taskScopeId:string;expiresAt:string;createdAt:string;request:NormalizedIntake;requestDigest:string;status:"QUEUED"|"PROMOTED"|"STARTED"|"HELD";holdReason?:"OWNER_INTAKE_REQUIRES_CLARIFICATION"|"INTAKE_RECONCILIATION_REQUIRED";}
 interface Envelope {kind:typeof KIND;version:typeof VERSION;records:ApprovedNextWorkRecord[];}
+interface MaterialOutput { id: string; format: string; criteria: string[] }
+interface MaterialArchiveEvidence { contractDigest: string; outputs: MaterialOutput[] }
+export interface VerifiedMaterialCompletion extends MaterialArchiveEvidence {
+  goal: GoalRecord;
+  workState: WorkState;
+}
+interface RetiredMaterialGoal {
+  goalId: string;
+  record: GoalRecord;
+  retiredAt: string;
+  material: MaterialArchiveEvidence;
+}
+
+function materialArchiveEvidence(value: unknown): value is MaterialArchiveEvidence {
+  if (!object(value) || typeof value.contractDigest !== "string" || !/^[a-f0-9]{64}$/.test(value.contractDigest)
+      || !Array.isArray(value.outputs) || !value.outputs.length || value.outputs.length > 8) return false;
+  return value.outputs.every(output => object(output) && typeof output.id === "string" && /^output-[1-8]$/.test(output.id)
+    && ["text", "workbook-json", "document-json"].includes(output.format as string)
+    && Array.isArray(output.criteria) && output.criteria.length > 0
+    && output.criteria.every(criterion => typeof criterion === "string" && /^criterion-[1-9]\d*$/.test(criterion)))
+    && new Set(value.outputs.map(output => output.id)).size === value.outputs.length;
+}
+
+export function retiredMaterialGoals(active: unknown[]): RetiredMaterialGoal[] {
+  return active.filter((entry): entry is RetiredMaterialGoal =>
+    object(entry) && entry.kind === "gai-retired-goal" && entry.version === 1
+    && typeof entry.goalId === "string" && /^goal-[a-f0-9]{16}$/.test(entry.goalId)
+    && typeof entry.retiredAt === "string" && Number.isFinite(Date.parse(entry.retiredAt))
+    && object(entry.record) && typeof entry.record.title === "string" && typeof entry.record.description === "string"
+    && Array.isArray(entry.record.successCriteria) && Array.isArray(entry.record.constraints)
+    && currentId(entry.record as unknown as GoalRecord) === entry.goalId
+    && materialArchiveEvidence(entry.material));
+}
 function binding(row:ApprovedNextWorkRecord){return hash({afterGoalId:row.afterGoalId,targetGoalId:row.targetGoalId,taskScopeId:row.taskScopeId,expiresAt:row.expiresAt,request:row.request});}
 function envelope(active:unknown[]):Envelope {
  const rows=active.filter(v=>object(v)&&v.kind===KIND);
@@ -55,15 +91,21 @@ function stopped(state:StateRecord,id:string):boolean {
  return state.status!==null&&!["COMPLETED","IN_PROGRESS","RUNNING","ACTIVE","VERIFYING","goal_complete"].includes(state.status)
   ||state.blockers.length>0||canonicalRequirementBlockers(state.active,id).length>0;
 }
-function completed(goal:GoalRecord,state:StateRecord,id:string):boolean {
+function completed(goal:GoalRecord,state:StateRecord,id:string,materialCompletion?:VerifiedMaterialCompletion):boolean {
  if(currentId(goal)!==id||stopped(state,id))return false;
  const work=state.active.filter(v=>object(v)&&v.kind==="gai-work-state"&&v.goalId===id);
  const runs=state.active.filter(v=>object(v)&&v.kind==="jarvis-work-runs");
- if(work.length!==1||runs.length!==1||(work[0] as {version?:unknown}).version!==1||(runs[0] as {version?:unknown}).version!==1)return false;
- const ws=(work[0] as {state?:WorkState}).state,rr=(runs[0] as {runs?:Array<{goalId:string;phase:string;blockers?:unknown}>}).runs?.filter(r=>r.goalId===id);
- if(!ws||ws.goalId!==id||ws.objective!==(goal.description.trim()||goal.title)||JSON.stringify(ws.constraints)!==JSON.stringify(goal.constraints)||ws.status!=="COMPLETED"||!rr||rr.length!==1||rr[0]!.phase!=="COMPLETED"||!Array.isArray(rr[0]!.blockers)||rr[0]!.blockers.length>0
+ if(work.length!==1||(work[0] as {version?:unknown}).version!==1||runs.length>1)return false;
+ const runEnvelope=runs[0] as {version?:unknown;runs?:Array<{goalId:string;phase:string;blockers?:unknown}>}|undefined;
+ if(runEnvelope&&(runEnvelope.version!==1||!Array.isArray(runEnvelope.runs)))return false;
+ const ws=(work[0] as {state?:WorkState}).state,rr=runEnvelope?.runs?.filter(r=>r.goalId===id)??[];
+ if(!ws||ws.goalId!==id||ws.objective!==(goal.description.trim()||goal.title)||JSON.stringify(ws.constraints)!==JSON.stringify(goal.constraints)||ws.status!=="COMPLETED"
   ||!Array.isArray(ws.definitionOfDone)||!ws.definitionOfDone.length||!Array.isArray(ws.verificationResults)
   ||!Array.isArray(ws.blockers)||ws.blockers.length||!Array.isArray(ws.childWorkItems)||ws.childWorkItems.some(x=>x.status!=="COMPLETED"))return false;
+ if(hasOwnerMaterialGoal(state.active,id)) {
+  if(state.status!=="goal_complete"||rr.length||!materialCompletion||!materialArchiveEvidence(materialCompletion)
+   ||!isDeepStrictEqual(goal,materialCompletion.goal)||!isDeepStrictEqual(ws,materialCompletion.workState))return false;
+ } else if(materialCompletion||rr.length!==1||rr[0]!.phase!=="COMPLETED"||!Array.isArray(rr[0]!.blockers)||rr[0]!.blockers.length>0)return false;
  const criteria=goal.successCriteria;
  if(!criteria.length||ws.definitionOfDone.length!==criteria.length||ws.definitionOfDone.some((c,i)=>c.id!==`criterion-${i+1}`||c.description!==criteria[i]||c.required!==true))return false;
  const resultIds=new Set<string>(),criterionIds=new Set(ws.definitionOfDone.map(c=>c.id));
@@ -82,18 +124,19 @@ function completed(goal:GoalRecord,state:StateRecord,id:string):boolean {
 export class CompassApprovedNextWork {
  private readonly compass:CompassStore;private readonly now:()=>Date;
  constructor(compass:CompassStore,now:()=>Date=()=>new Date()){this.compass=compass;this.now=now;}
- list(){return envelope(this.compass.getState().active).records;}
+ list(active=this.compass.getState().active){return envelope(active).records;}
  pending(){const now=this.now().getTime(),goal=this.compass.getGoal();return this.list().filter(r=>r.status==="PROMOTED"&&targetMatches(goal,r)||r.status==="QUEUED"&&Date.parse(r.expiresAt)>now&&r.afterGoalId===currentId(goal));}
  accept(raw:unknown):ApprovedNextWorkRecord {
   if(!object(raw))throw Error("NEXT_WORK_INVALID");
   const input=raw as unknown as ApprovedNextWorkInput;
-  if(Object.keys(input).some(k=>!["afterGoalId","taskScopeId","text","goalContract","idempotencyKey","expiresAt"].includes(k))
+  if(Object.keys(input).some(k=>!["afterGoalId","taskScopeId","text","goalContract","idempotencyKey","expiresAt","workKind"].includes(k))
    ||!idValid(input.afterGoalId)||typeof input.taskScopeId!=="string"||!/^issue:[1-9]\d{0,9}$/.test(input.taskScopeId)
    ||typeof input.text!=="string"||!input.text.trim()||input.text.length>4000||!input.goalContract
    ||input.idempotencyKey!==undefined&&(typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||input.idempotencyKey.length>256)
    ||typeof input.expiresAt!=="string"||!Number.isFinite(Date.parse(input.expiresAt))||new Date(input.expiresAt).toISOString()!==input.expiresAt)throw Error("NEXT_WORK_INVALID");
+  if(input.workKind!==undefined&&(input.workKind!=="owner-material"||!isArtifactWorkRequest(input.text)))throw Error("NEXT_WORK_MATERIAL_REQUEST_REQUIRED");
   const now=this.now(),normalized=normalizeIntake({source:"jarvis",text:input.text,goalContract:input.goalContract,idempotencyKey:input.idempotencyKey,
-   sourceContext:{taskScopeId:input.taskScopeId,afterGoalId:input.afterGoalId}});
+   sourceContext:{taskScopeId:input.taskScopeId,afterGoalId:input.afterGoalId,...(input.workKind==="owner-material"?{ownerMaterialIntake:true}:{})}});
   const id=hash(normalized.idempotencyKey),request={...normalized,id:"next-work-"+id,idempotencyKey:"next-work:"+id};
   const row:ApprovedNextWorkRecord={id,afterGoalId:input.afterGoalId,targetGoalId:seedId(seed(request)),taskScopeId:input.taskScopeId,expiresAt:input.expiresAt,createdAt:now.toISOString(),request,requestDigest:"",status:"QUEUED"};row.requestDigest=binding(row);
   let accepted=row;
@@ -107,18 +150,25 @@ export class CompassApprovedNextWork {
    return replace(active,{...e,records:[...e.records,row]});
   });return structuredClone(accepted);
  }
- promote(id:string):ApprovedNextWorkRecord|null {
+ promote(id:string,options:{materialIntakeEnabled?:boolean;materialCompletion?:VerifiedMaterialCompletion}={}):ApprovedNextWorkRecord|null {
   let result:ApprovedNextWorkRecord|null=null;
   this.compass.promoteGoal((goal,state)=>{const e=envelope(state.active),row=e.records.find(r=>r.id===id);if(!goal||!row||stopped(state,currentId(goal)!))return null;
    if(row.status!=="QUEUED"){if(targetMatches(goal,row)&&row.status!=="HELD")result=row;return null;}
-   if(Date.parse(row.expiresAt)<=this.now().getTime()||!completed(goal,state,row.afterGoalId))return null;
+   const materialTarget=row.request.sourceContext.ownerMaterialIntake===true||isArtifactWorkRequest(row.request.text);
+   if((materialTarget&&!options.materialIntakeEnabled)||Date.parse(row.expiresAt)<=this.now().getTime()
+    ||!completed(goal,state,row.afterGoalId,options.materialCompletion))return null;
    // Existing Goal identities cannot inherit historical verification/cached work.
-   if(state.active.some(v=>object(v)&&(v.kind==="gai-work-state"&&v.goalId===row.targetGoalId
+   if(state.active.some(v=>object(v)&&((v.kind==="gai-work-state"||v.kind==="gai-retired-goal")&&v.goalId===row.targetGoalId
     ||v.kind==="jarvis-work-runs"&&Array.isArray(v.runs)&&v.runs.some(r=>object(r)&&r.goalId===row.targetGoalId))))throw Error("NEXT_WORK_TARGET_ALREADY_EXISTS");
-   result={...row,status:"PROMOTED"};const active=replace(state.active,{...e,records:e.records.map(r=>r.id===id?result!:r)});
-   active.push({kind:"gai-retired-goal",version:1,goalId:row.afterGoalId,record:goal,successorGoalId:row.targetGoalId,handoffId:row.id,retiredAt:this.now().toISOString()});
+   const target=seed(row.request);
+   result={...row,status:materialTarget?"STARTED":"PROMOTED"};
+   let active=replace(state.active,{...e,records:e.records.map(r=>r.id===id?result!:r)});
+   const evidence=options.materialCompletion;
+   active.push({kind:"gai-retired-goal",version:1,goalId:row.afterGoalId,record:goal,successorGoalId:row.targetGoalId,handoffId:row.id,retiredAt:this.now().toISOString(),
+    ...(evidence?{material:{contractDigest:evidence.contractDigest,outputs:evidence.outputs}}:{})});
+   if(materialTarget)active=recordApprovedMaterialSuccessor(active,row.request,{goal:target,goalId:row.targetGoalId,workState:null});
    if(Date.parse(row.expiresAt)<=this.now().getTime()){result=null;return null;}
-   return {goal:seed(row.request),active};
+   return {goal:target,active};
   });return result;
  }
  held(id:string,targetGoalId:string,reason:NonNullable<ApprovedNextWorkRecord["holdReason"]>):void {

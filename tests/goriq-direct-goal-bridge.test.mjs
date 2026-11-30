@@ -11,7 +11,7 @@ test("owner work intake schedules durable Goal execution outside the Broker even
   assert.match(broker, /scheduleGoalExecution\(decision,/);
   assert.match(broker, /executionScheduled/);
   assert.match(broker, /activeGoalExecutions/);
-  assert.match(broker, /goalHint: requestedGoalHint \|\| activeGoal\?\.goalId/);
+  assert.match(broker, /goalHint: requestedGoalHint \|\| \(artifactRequest \? undefined : activeGoal\?\.goalId\)/);
   assert.match(executor, /GoalControllerExecutionBridge/);
   assert.match(executor, /new CompassGoalExecutionAdapter\(compassPath\)/);
   assert.match(executor, /executeUntilGoalTerminal\(decision,/);

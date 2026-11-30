@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "01c4373bd274aee73b99343ede981f8a247754941fbaf865e3c4939c0347eb95",
+      "sha256": "8c783f2f4317162a80be473dff01c24b469c1908a9ef19c20cc2993738b262d6",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1624,7 +1624,7 @@
     },
     {
       "path": "src/app/api/jarvis/work/route.ts",
-      "sha256": "5e3f122a6c705573b826e92628088783cab6c18d0d6858160503182d7e1a3034",
+      "sha256": "36341a850efe865bb1bb0c7a9c12a138c7d6508e59dc570114084a526751883f",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -2741,7 +2741,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitiveMaterials.tsx",
-      "sha256": "416d1f8a25e64a79c46c689e3cadce2324b0121bd2d9e75cb98cb3e256a704d2",
+      "sha256": "2ebdb9f59b19af2dba8b53f780fb18922be40c497b4fd2623edeccbb92f89a95",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "c37bf0f21563a919d2600e3cbc587cd06faf23136856c03d641b29af6ac60490",
+      "sha256": "6bdf546bfa284cbdbe64d605a691d2ce3e08e987181b02fed5e300842a5e296d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -3140,7 +3140,7 @@
     },
     {
       "path": "src/gai/cognitive-service.ts",
-      "sha256": "9c59e3e2b50e003164f50d083677d9c933c67933531e133da9f473c1e59a8b80",
+      "sha256": "42c1f4ac667d56bbcb4e1798ee1ba32988535a17eed7123f7a3f8306dc662e72",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -4990,7 +4990,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-controller.ts",
-      "sha256": "03278002e111c64f72aa74e64c4ef6cde5bffc6a0e745af473b025d428e0cd63",
+      "sha256": "0798bfd74c0994a92b4c2a6abb081d9c95950545e1c7d0e0d8be5265158e7c2f",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5412,7 +5412,7 @@
     },
     {
       "path": "src/orchestrator/goal-controller-runtime.ts",
-      "sha256": "b013dcaf30f6ebb4d0ccd8b841fb5bd9c94833ba26ca1fd14095c47c07d3eb37",
+      "sha256": "a341a21ce53a86689350b622226b7822d52ba247f604e929ae93ec24e42c5bc6",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-002",
@@ -6739,7 +6739,7 @@
     },
     {
       "path": "src/orchestrator/approved-next-work.ts",
-      "sha256": "f6d36e8d9ca8ca031e021ba6c947001ca3954ca810be039413fd25867401c5f0",
+      "sha256": "f652bcca2e0cd614b44ee06334d9ecc33cd5548dae5c34b8ff7f19460aad4128",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",

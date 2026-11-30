@@ -234,7 +234,7 @@ export class GoalResolver {
   }
 }
 
-function decisionFromResolution(resolution: GoalResolution, state?: WorkState | null): GoalControllerDecision {
+export function decisionFromResolution(resolution: GoalResolution, state?: WorkState | null): GoalControllerDecision {
   if (resolution.kind === "NO_GOAL") {
     return { resolution, action: resolution.intent === "INSPECTION" ? "INSPECT" : "ANSWER" };
   }

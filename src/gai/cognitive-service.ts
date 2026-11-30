@@ -6,8 +6,10 @@ import { CognitiveMaterialIntake } from "./cognitive-material-intake.ts";
 import { CognitiveHistoricalLearningStore } from "./cognitive-history.ts";
 import { acquireCognitiveLease } from "./cognitive-lease.ts";
 import { CompassWorkStateStoreAdapter } from "../orchestrator/compass-work-state-store.ts";
-import { CompassGoalDecisionStoreAdapter } from "../orchestrator/compass-goal-controller.ts";
+import { CompassGoalDecisionStoreAdapter, hasOwnerMaterialGoal } from "../orchestrator/compass-goal-controller.ts";
+import { CompassApprovedNextWork, retiredMaterialGoals, type ApprovedNextWorkRecord, type VerifiedMaterialCompletion } from "../orchestrator/approved-next-work.ts";
 import { dirname, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { CompassStore } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "../orchestrator/compass-state-store.ts";
 import { goalWorkStateId } from "../orchestrator/work-state-integration.ts";
@@ -40,6 +42,7 @@ export class CognitiveService {
     const compass = new CompassStore(this.dbPath);
     try {
       const record = compass.getGoal();
+      const control = compass.getState();
       const goal = record ? compassGoalToLoopGoal(record) : null;
       const goalId = goal ? goalWorkStateId(goal) : null;
       const state = goalId ? await new CognitiveStateStore(this.options.stateRoot!, this.options.partition!).get(goalId) : null;
@@ -53,7 +56,7 @@ export class CognitiveService {
           try {
             const current = await loadCognitiveRuntimeWork(this.options, goalId, goal);
             if (current?.contractDigest !== state.execution_contract_digest) configurationBlocker = "作業の対象または成果物が変更されています。再計画が必要です。";
-            else if (current instanceof CognitivePublicResearchOutcomeCatalog && compass.getState().status === "goal_complete" && !await current.revalidateCompleted(state.attempts.filter(a => a.verified).map(a => a.actionId), (await new CompassWorkStateStoreAdapter(compass).get(goalId))?.verificationResults ?? [])) configurationBlocker = "公開情報または成果物の再検証に失敗しました。保存済みの成果物を保持して確認してください。";
+            else if (current instanceof CognitivePublicResearchOutcomeCatalog && control.status === "goal_complete" && !await current.revalidateCompleted(state.attempts.filter(a => a.verified).map(a => a.actionId), (await new CompassWorkStateStoreAdapter(compass).get(goalId))?.verificationResults ?? [])) configurationBlocker = "公開情報または成果物の再検証に失敗しました。保存済みの成果物を保持して確認してください。";
           } catch { configurationBlocker = "保存した作業条件を確認できません。ホストの作業設定を確認してください。"; }
         }
       }
@@ -62,7 +65,7 @@ export class CognitiveService {
           const saved = await this.materialStore().load(goalId, goal);
           if (saved) {
             materials = this.materialStore().summary(saved.receipt);
-            if (compass.getState().status === "goal_complete") {
+            if (control.status === "goal_complete") {
               const verifiedIds = (state?.attempts ?? []).filter(a => a.verified).map(a => a.actionId);
               for (const output of saved.receipt.manifest.outcomes) await this.materialStore().output(goalId, goal, output.id, verifiedIds);
             }
@@ -70,19 +73,38 @@ export class CognitiveService {
         }
         catch { configurationBlocker = "保存した材料のGoalまたは保存先を確認できません。再計画が必要です。"; }
       }
+      const materialArchives = this.options.materialIntake ? retiredMaterialGoals(control.active)
+        .filter(entry => entry.goalId !== goalId).reverse()
+        .map(({ goalId, record, retiredAt, material }) => ({ goalId, title: record.title, retiredAt,
+          outputs: material.outputs.map(({ id, format, criteria }) => ({ id, format, criteria })) })) : [];
+      let materialSuccessors: Array<Pick<ApprovedNextWorkRecord, "id" | "afterGoalId" | "targetGoalId" | "status" | "expiresAt">> | null = [];
+      if (this.options.materialIntake && goalId) {
+        try {
+          materialSuccessors = new CompassApprovedNextWork(compass).list(control.active)
+            .filter(entry => entry.afterGoalId === goalId || entry.targetGoalId === goalId)
+            .map(({ id, afterGoalId, targetGoalId, status, expiresAt }) => ({ id, afterGoalId, targetGoalId, status, expiresAt }));
+        } catch { materialSuccessors = null; }
+      }
+      const goalRefinementAvailable = Boolean(this.options.materialIntake && goal && goalId && !configurationBlocker && !goal.successCriteria.length && !state
+        && !(await new CompassWorkStateStoreAdapter(compass).get(goalId)) && !(await this.learning.hasGoalHistory(this.options.partition!, goalId))
+        && !control.decisions.some(v => v && typeof v === "object" && (v as {kind?:unknown}).kind === "goriq-cognitive-goal-refinement" && (v as {goalId?:unknown}).goalId === goalId));
+      const history = await this.history.summary(this.options.partition!);
+      const research = await this.learning.researchStatus(this.options.partition!);
+      // Do not present one Goal's materials alongside its successor's state.
+      if (!isDeepStrictEqual(record, compass.getGoal())) throw Error("現在のGoalが変わりました。状態を更新してください。");
       return { goalId, goalDigest: goal ? cognitiveDigest(goal) : null,
-        ownerMaterialGoal: !!goalId && new CompassGoalDecisionStoreAdapter(compass).isOwnerMaterialGoal(goalId),
+        ownerMaterialGoal: !!goalId && hasOwnerMaterialGoal(control.active, goalId),
         criteria: goal?.successCriteria.map((description, i) => ({ id: `criterion-${i + 1}`, description })) ?? [],
-        materialIntakeEnabled: Boolean(this.options.materialIntake), materials,
-        goalRefinementAvailable: Boolean(this.options.materialIntake && goal && goalId && !configurationBlocker && !goal.successCriteria.length && !state && !(await new CompassWorkStateStoreAdapter(compass).get(goalId)) && !(await this.learning.hasGoalHistory(this.options.partition!, goalId)) && !compass.getState().decisions.some(v => v && typeof v === "object" && (v as {kind?:unknown}).kind === "goriq-cognitive-goal-refinement" && (v as {goalId?:unknown}).goalId === goalId)),
-        historyImportEnabled: Boolean(this.options.historyImport), history: await this.history.summary(this.options.partition!),
-        goalTitle: goal?.title ?? null, busy: this.busy, goalComplete: !configurationBlocker && (!localConfigured || Boolean(state?.execution_contract_digest)) && compass.getState().status === "goal_complete",
+        materialIntakeEnabled: Boolean(this.options.materialIntake), materials, materialArchives, materialSuccessors,
+        goalRefinementAvailable,
+        historyImportEnabled: Boolean(this.options.historyImport), history,
+        goalTitle: goal?.title ?? null, busy: this.busy, goalComplete: !configurationBlocker && (!localConfigured || Boolean(state?.execution_contract_digest)) && control.status === "goal_complete",
         mode: configurationBlocker ? "DEGRADED" : state?.mode ?? "READY", attempts: state?.attempts.length ?? 0,
         nextAction: state?.next_action ?? null, blockers: [...(state?.blockers ?? []), ...(configurationBlocker ? [configurationBlocker] : [])],
         confidence: state?.confidence ?? null, updatedAt: state?.updated_at ?? null,
         externalAIEnabled: this.options.allowExternalAI === true,
         recentAttempts: state?.attempts.slice(-16).map(a => ({ id: a.id, actionId: a.actionId, verified: a.verified, success: a.success })) ?? [],
-        localActionsConfigured: localConfigured, research: await this.learning.researchStatus(this.options.partition!), metrics };
+        localActionsConfigured: localConfigured, research, metrics };
     } finally { compass.close(); }
   }
   /** Local callers may allocate the existing bounded runner's budget; HTTP keeps the default. */
@@ -192,17 +214,49 @@ export class CognitiveService {
       });
     } finally { compass.close(); if (release) await release(); this.busy = false; }
   }
+  /** Host-internal admission. Readback and the handoff share the execution lease. */
+  async withVerifiedMaterialCompletion(goalId: string, promote: (evidence: VerifiedMaterialCompletion) => ApprovedNextWorkRecord | null) {
+    if (!this.options.materialIntake || this.busy) return null;
+    await this.validateStateRoot();
+    const compass = new CompassStore(this.dbPath); let release: (() => Promise<void>) | undefined;
+    try {
+      release = await acquireCognitiveLease(`${this.dbPath}.cognitive-run.lock`);
+      const record = compass.getGoal();
+      if (!record || compass.getState().status !== "goal_complete"
+          || !new CompassGoalDecisionStoreAdapter(compass).isOwnerMaterialGoal(goalId)) return null;
+      const goal = compassGoalToLoopGoal(record);
+      if (goalWorkStateId(goal) !== goalId) return null;
+      const store = this.materialStore();
+      const bound = await store.load(goalId, goal);
+      const checkpoint = await new CognitiveStateStore(this.options.stateRoot!, this.options.partition!).get(goalId);
+      const workState = await new CompassWorkStateStoreAdapter(compass).get(goalId);
+      if (!bound || !checkpoint || !workState || workState.status !== "COMPLETED"
+          || checkpoint.goal_digest !== cognitiveDigest(goal) || checkpoint.execution_contract_digest !== bound.catalog.contractDigest
+          || checkpoint.pending_action || checkpoint.learning_outbox || checkpoint.blockers.length) return null;
+      const verifiedIds = checkpoint.attempts.filter(attempt => attempt.success && attempt.verified).map(attempt => attempt.actionId);
+      if (!bound.catalog.completionSatisfied(verifiedIds)) return null;
+      const { outputs } = store.summary(bound.receipt);
+      for (const output of outputs) await store.output(goalId, goal, output.id, verifiedIds);
+      return promote({ goal: record, workState, contractDigest: bound.catalog.contractDigest, outputs });
+    } finally { compass.close(); if (release) await release(); }
+  }
   async output(goalId: string, outputId: string) {
     await this.validateStateRoot();
     if (this.busy) throw Error("Cognitive cycle already running");
     const compass = new CompassStore(this.dbPath); let release: (() => Promise<void>) | undefined;
     try {
       release = await acquireCognitiveLease(`${this.dbPath}.cognitive-run.lock`);
-      const record = compass.getGoal(); if (!record) throw Error("Current Goal required");
-      const goal = compassGoalToLoopGoal(record); if (goalWorkStateId(goal) !== goalId) throw Error("Current Goal changed");
+      const current = compass.getGoal();
+      const currentGoal = current ? compassGoalToLoopGoal(current) : null;
+      const archived = currentGoal && goalWorkStateId(currentGoal) === goalId
+        ? [] : retiredMaterialGoals(compass.getState().active).filter(entry => entry.goalId === goalId);
+      if (archived.length > 1 || (archived[0] && !archived[0].material.outputs.some(output => output.id === outputId))) throw Error("Archived material output is unavailable");
+      const goal = archived[0] ? compassGoalToLoopGoal(archived[0].record) : currentGoal;
+      if (!goal || goalWorkStateId(goal) !== goalId) throw Error("Material Goal is unavailable");
       const state = await new CognitiveStateStore(this.options.stateRoot!, this.options.partition!).get(goalId);
       const contract = await loadCognitiveRuntimeWork(this.options, goalId, goal);
-      if (!state || state.goal_digest !== cognitiveDigest(goal) || !contract || state.execution_contract_digest !== contract.contractDigest) throw Error("Output must be independently verified first");
+      if (!state || state.goal_digest !== cognitiveDigest(goal) || !contract || state.execution_contract_digest !== contract.contractDigest
+          || (archived[0] && archived[0].material.contractDigest !== contract.contractDigest)) throw Error("Output must be independently verified first");
       return await this.materialStore().output(goalId, goal, outputId, state.attempts.filter(a => a.verified).map(a => a.actionId));
     } finally { compass.close(); if (release) await release(); }
   }

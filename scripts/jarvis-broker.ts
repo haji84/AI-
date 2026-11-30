@@ -165,8 +165,15 @@ async function drainApprovedNextWork(): Promise<void> {
     }
     if (activeGoalExecutions.size || shuttingDown) return;
     for (const pending of approvedNextWork.pending()) {
-      const promoted = approvedNextWork.promote(pending.id);
+      const materialIntakeEnabled = Boolean(cognitiveOptions.materialIntake);
+      const materialPredecessor = pending.status === "QUEUED" && goalDecisions.isOwnerMaterialGoal(pending.afterGoalId);
+      if (materialPredecessor && (!materialIntakeEnabled || compass.getState().status !== "goal_complete")) continue;
+      const promoted = materialPredecessor
+        ? await (await getCognitive()).withVerifiedMaterialCompletion(pending.afterGoalId, evidence =>
+            shuttingDown ? null : approvedNextWork.promote(pending.id, { materialIntakeEnabled, materialCompletion: evidence }))
+        : approvedNextWork.promote(pending.id, { materialIntakeEnabled });
       if (!promoted || shuttingDown) continue;
+      if (promoted.status === "STARTED") break;
       const localHost = address.family === "IPv6" ? "[::1]" : "127.0.0.1";
       try {
         // Re-enter the existing authenticated Owner intake. Requirement capture,
@@ -767,7 +774,9 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (method === "GET") return json(response, 200, await (await getCognitive()).status());
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });
-          return json(response, 200, await (await getCognitive()).continue(payload.goalId));
+          const outcome = await (await getCognitive()).continue(payload.goalId);
+          if (outcome.stopReason === "goal_complete") setImmediate(requestApprovedNextWorkDrain);
+          return json(response, 200, outcome);
         }
         return json(response, 405, { message: "Method not allowed" });
       } catch (error) { return json(response, 409, { message: error instanceof Error ? error.message : "Cognitive cycle unavailable" }); }
@@ -873,6 +882,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (Object.hasOwn(payload, "afterGoalId")) {
           if (typeof payload.text !== "string" || parseDailyDriverDeviceCommand(payload.text).kind !== "not-device") {
             return json(response, 409, { accepted: false, message: "次案件はGoalとして受け付けます。端末操作は既存の個別Gateを使用してください。" });
+          }
+          const materialRequest = isArtifactWorkRequest(payload.text);
+          if (payload.workKind === "owner-material" && !materialRequest) {
+            return json(response, 400, { accepted: false, message: "ExcelやWordなどにまとめる単発の資料作成を入力してください。" });
+          }
+          if (materialRequest && !cognitiveOptions.materialIntake) {
+            return json(response, 503, { accepted: false, message: "このホストでは材料の登録を利用できません。" });
           }
           const next = approvedNextWork.accept(payload);
           setImmediate(requestApprovedNextWorkDrain);

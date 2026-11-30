@@ -1,6 +1,9 @@
 "use client";
 import { useState } from "react";
-export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:{id:string;format:string;criteria:string[]}[]} | null };
+type MaterialOutput = { id: string; format: string; criteria: string[] };
+type MaterialArchive = { goalId: string; title: string; retiredAt: string; outputs: MaterialOutput[] };
+const materialFormatLabel: Record<string,string> = { text:"テキスト","workbook-json":"Excel","document-json":"Word" };
+export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:MaterialOutput[]} | null; materialArchives?:MaterialArchive[] };
 type Draft = { name:string;content:string;format:"text"|"workbook-json"|"document-json";criteria:string[] };
 export default function CognitiveMaterials({state,disabled,onSaved}:{state:MaterialSnapshot;disabled:boolean;onSaved:()=>Promise<unknown>}) {
  const [drafts,setDrafts]=useState<Draft[]>([]),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -27,19 +30,23 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
    setDrafts([]);setAck(false);setMessage("材料を保存しました。「現在のGoalを続ける」で作成と検証を進められます。");await onSaved();
   }catch(e){setMessage(e instanceof Error?e.message:"材料の状態を確認してください");}finally{setBusy(false);}
  }
- async function download(outputId:string){
+ async function download(goalId:string,outputId:string){
   setBusy(true);setMessage("");
   try{
-   const r=await fetch(`/api/jarvis/cognitive/materials?goalId=${encodeURIComponent(state.goalId!)}&outputId=${encodeURIComponent(outputId)}`,{cache:"no-store"});
-   if(!r.ok)throw Error((await r.json()).message||"成果物はまだ検証されていません");
+   const query=new URLSearchParams({goalId,outputId});
+   const r=await fetch(`/api/jarvis/cognitive/materials?${query}`,{cache:"no-store"});
+   if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||"検証済み成果物を取得できません");
    const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=r.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1]||"output.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage("検証済み成果物を取得しました");
   }catch(e){setMessage(e instanceof Error?e.message:"成果物を取得できません");}finally{setBusy(false);}
  }
- if(!state.materialIntakeEnabled)return null;
- return <section aria-label="ローカル作業の材料"><h3>材料から成果物を作る</h3>
+ const archives=state.materialArchives??[];
+ if(!state.materialIntakeEnabled&&!archives.length)return null;
+ const currentGoalId=state.goalId;
+ return <section aria-label="ローカル作業の材料">
+  {state.materialIntakeEnabled&&<><h3>材料から成果物を作る</h3>
   <p className="muted">材料の内容を保ったテキスト・Excel・Wordを作成します。内容の正しさや、未指定の作業の完了を保証する機能ではありません。</p>
   {!state.criteria.length?<p role="status">現在のGoalに完了条件がありません。先に仕事の完了条件を登録してください。</p>:null}
-  {state.materials?<div><p>このGoalの材料は登録済みです。変更せず再開できます。</p><ul>{state.materials.outputs.map(o=><li key={o.id}>{o.id}（{o.format}） <button className="button secondary" disabled={disabled||busy||state.busy} onClick={()=>void download(o.id)}>成果物を取得</button></li>)}</ul></div>:<>
+  {state.materials&&currentGoalId?<div><p>このGoalの材料は登録済みです。変更せず再開できます。</p><ul>{state.materials.outputs.map(o=><li key={o.id}>{o.id}（{o.format}） <button className="button secondary" type="button" disabled={disabled||busy||state.busy} onClick={()=>void download(currentGoalId,o.id)}>成果物を取得</button></li>)}</ul></div>:<>
    <label>材料を選ぶ（UTF-8、1件64KiBまで）<input type="file" style={{maxWidth:"100%"}} multiple accept=".txt,.md,.csv,.json" disabled={disabled||busy||!state.goalId||!state.criteria.length} onChange={e=>void selectFiles(e.target.files)}/></label>
    <p className="muted">Excel用JSON: cells配列にsheet・cell・value。Word用JSON: titleとsections。通常のExcel・Word・PDFファイルの読込は未対応です。</p>
    {drafts.map((draft,i)=><fieldset key={i} className="jarvis-task-form" style={{gridTemplateColumns:"minmax(0,1fr)",minWidth:0}} disabled={disabled||busy}><legend>{draft.name}</legend>
@@ -48,7 +55,15 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
    </fieldset>)}
    {drafts.length>0&&<label style={{display:"block"}}><input type="checkbox" checked={ack} disabled={busy||disabled} onChange={e=>setAck(e.target.checked)}/>選んだ完了条件は、材料を保持したこの成果物の作成・検証で確認できます。</label>}
    <button className="button secondary" disabled={disabled||busy||state.busy||!ack||!drafts.length||drafts.some(d=>!d.criteria.length)} onClick={()=>void submit()}>材料と完了条件を登録</button>
-  </>}
+  </>}</>}
+  {archives.length>0&&<section aria-label="過去の検証済み成果物">
+   <h3>過去の検証済み成果物</h3>
+   {archives.map(archive=><div key={archive.goalId}>
+    <h4>{archive.title}</h4>
+    <p className="muted">切替日時 <time dateTime={archive.retiredAt}>{new Date(archive.retiredAt).toLocaleString("ja-JP")}</time></p>
+    <ul>{archive.outputs.map(o=><li key={o.id}>{o.id}（{materialFormatLabel[o.format]??o.format}） <button className="button secondary" type="button" disabled={busy} aria-label={`${archive.title}の${o.id}を取得`} onClick={()=>void download(archive.goalId,o.id)}>成果物を取得</button></li>)}</ul>
+   </div>)}
+  </section>}
   <p role="status" aria-live="polite">{message}</p>
  </section>;
 }

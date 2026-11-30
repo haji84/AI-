@@ -2,30 +2,173 @@
 import CognitiveGoalCriteria from "./CognitiveGoalCriteria";
 import CognitiveMaterials, { type MaterialSnapshot } from "./CognitiveMaterials";
 import CognitiveLearning, { type LearningSnapshot } from "./CognitiveLearning";
-import { useEffect, useState } from "react";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import "./requirements-panel.css";
+
+type Successor = {
+  id: string; afterGoalId: string; targetGoalId: string; expiresAt: string;
+  status: "QUEUED" | "PROMOTED" | "STARTED" | "HELD";
+};
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+
+const nextWorkErrors: Record<string, string> = {
+  NEXT_WORK_EXPIRED: "予約期限が過ぎています。入力を確認して予約し直してください。",
+  NEXT_WORK_PREDECESSOR_MISMATCH: "現在のGoalが変わりました。最新の状態を確認してください。",
+  NEXT_WORK_SAME_GOAL: "現在のGoalと同じ内容です。次の作業内容や完了条件を確認してください。",
+  NEXT_WORK_INVALID: "Issue番号、作業内容、完了条件を確認してください。作業内容の例「材料からWordの報告書を作成して」",
+  NEXT_WORK_MATERIAL_REQUEST_REQUIRED: "材料から成果物を1回作る依頼を入力してください。例「材料からWordの報告書を作成して」",
+  NEXT_WORK_STORAGE_REVIEW_REQUIRED: "予約を追加できる件数に達しました。保存済みの予約を確認してください。",
+  NEXT_WORK_STATE_INVALID: "予約の保存状態を確認できません。状態を更新してください。",
+  NEXT_WORK_IDEMPOTENCY_CONFLICT: "この予約とは異なる内容が記録されています。最新の状態を確認してください。",
+};
+
+function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, currentId: string | null | undefined) {
+  switch (row.status) {
+    case "STARTED": return row.targetGoalId === currentId ? "次の材料作業が現在のGoalになりました。" : "次のGoalへ切替中です。";
+    case "HELD": return "引き継ぎは保留中です。現在のGoalの状態を確認してください。";
+    case "PROMOTED": return "次のGoalへ切替中です。";
+    case "QUEUED":
+      if (Date.parse(row.expiresAt) <= now) return "予約は期限切れです。";
+      return goalComplete ? "予約済み · 次のGoalへの切替待ち" : "予約済み · 現在のGoalの検証完了待ち";
+  }
+}
+
+function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }:{
+  goalId: string; disabled: boolean; onAccepted: (row: Successor) => void; onCurrentChanged: () => void;
+}) {
+  const id = useId();
+  const [issue, setIssue] = useState("");
+  const [text, setText] = useState("");
+  const [criteria, setCriteria] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<{ fingerprint: string; idempotencyKey: string; expiresAt: string } | null>(null);
+  function reset() {
+    setIssue("");
+    setText("");
+    setCriteria("");
+  }
+  async function reserve() {
+    if (busy || disabled) return;
+    setError("");
+    const successCriteria = criteria.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!successCriteria.length || successCriteria.length > 16 || new Set(successCriteria).size !== successCriteria.length || successCriteria.some(line => line.length > 500)) {
+      setError("完了条件を1行に1件、重複なしで入力してください。最大16件、1件500文字です。");
+      return;
+    }
+    const input = {
+      afterGoalId: goalId, taskScopeId: `issue:${issue}`, text: text.trim(),
+      goalContract: { successCriteria, constraints: [] }, workKind: "owner-material",
+    };
+    const fingerprint = JSON.stringify(input);
+    if (pending.current?.fingerprint !== fingerprint) {
+      pending.current = { fingerprint, idempotencyKey: crypto.randomUUID(), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() };
+    }
+    const { idempotencyKey, expiresAt } = pending.current;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/jarvis/work", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(15000),
+        body: JSON.stringify({ ...input, idempotencyKey, expiresAt }),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) pending.current = null;
+        const rejected = response.status === 401 ? "オーナー認証が必要です。" :
+          response.status === 400 ? nextWorkErrors.NEXT_WORK_MATERIAL_REQUEST_REQUIRED :
+            response.status === 409 ? "予約できません。現在のGoalの状態を確認してください。" :
+              "予約の状態を確認できませんでした。同じ入力で再試行できます。";
+        setError(nextWorkErrors[result.message] ?? rejected);
+        if (result.message === "NEXT_WORK_PREDECESSOR_MISMATCH") onCurrentChanged();
+        return;
+      }
+      if (result.accepted !== true || result.action !== "QUEUED_SUCCESSOR" || result.afterGoalId !== goalId ||
+          typeof result.successorId !== "string" || typeof result.targetGoalId !== "string" ||
+          !["QUEUED", "PROMOTED", "STARTED", "HELD"].includes(result.status)) throw Error("Invalid reservation response");
+      onAccepted({ id: result.successorId, afterGoalId: goalId, targetGoalId: result.targetGoalId, expiresAt, status: result.status });
+      pending.current = null;
+      reset();
+    } catch {
+      setError("予約の状態を確認できませんでした。同じ入力で再試行できます。");
+    } finally { setBusy(false); }
+  }
+
+  return <form className="requirements-input jarvis-task-form" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}
+    onSubmit={event => { event.preventDefault(); void reserve(); }}>
+    <label htmlFor={id + "-issue"}>承認対象のIssue番号</label>
+    <input id={id + "-issue"} type="text" inputMode="numeric" pattern="[1-9][0-9]{0,9}" maxLength={10} required
+      value={issue} disabled={busy || disabled} onChange={event => setIssue(event.target.value)} />
+    <label htmlFor={id + "-request"}>次の作業内容</label>
+    <textarea id={id + "-request"} rows={2} maxLength={4000} required placeholder="例　材料からWordの報告書を作成して"
+      value={text} disabled={busy || disabled} onChange={event => setText(event.target.value)} />
+    <label htmlFor={id + "-criteria"}>完了条件（1行に1件）</label>
+    <textarea id={id + "-criteria"} rows={3} maxLength={8015} required
+      value={criteria} disabled={busy || disabled} onChange={event => setCriteria(event.target.value)} />
+    <p className="muted">この予約は送信から24時間有効です。現在のGoalの検証が終わるまで待機します。</p>
+    <button className="button secondary" type="submit" disabled={busy || disabled || !/^[1-9]\d{0,9}$/.test(issue) || !text.trim() || !criteria.trim()}>{busy ? "受付確認中…" : "このIssueの作業を予約"}</button>
+    {error && <p className="jarvis-alert" role="alert">{error}</p>}
+  </form>;
+}
+
 export default function CognitivePanel() {
   const [state, setState] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState("");
+  const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function refresh() {
+  const [receipt, setReceipt] = useState<Successor | null>(null);
+  const [lastCompletedGoal, setLastCompletedGoal] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const refreshSequence = useRef(0);
+  const refresh = useCallback(async (cancel?: AbortSignal) => {
+    const sequence = ++refreshSequence.current;
+    const timeout = AbortSignal.timeout(8000);
     try {
-      const r = await fetch("/api/jarvis/cognitive", { cache: "no-store" });
+      const r = await fetch("/api/jarvis/cognitive", { cache: "no-store", signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout });
       const b = await r.json();
+      if (cancel?.aborted || sequence !== refreshSequence.current) return false;
       if (!r.ok) throw Error(b.message || "認知状態を取得できません");
-      setState(b); return true;
-    } catch (e) { setMessage(e instanceof Error ? e.message : "認知状態を取得できません"); return false; }
+      setState(b); setRefreshError(""); return true;
+    } catch (e) {
+      if (!cancel?.aborted && sequence === refreshSequence.current) setRefreshError(e instanceof Error ? e.message : "認知状態を取得できません");
+      return false;
+    } finally {
+      if (!cancel?.aborted && sequence === refreshSequence.current) setNow(Date.now());
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    return () => controller.abort();
+  }, [refresh]);
+
+  const currentId = state?.goalId;
+  const successors = state?.materialSuccessors ?? [];
+  const relatedReceipt = receipt && (receipt.afterGoalId === currentId || receipt.targetGoalId === currentId) ? receipt : null;
+  const rows = relatedReceipt && !successors.some(row => row.id === relatedReceipt.id) ? [...successors, relatedReceipt] : successors;
+  const awaitingPromotion = rows.some(row => (row.status === "PROMOTED" && Date.parse(row.expiresAt) > now)
+    || (row.status === "STARTED" && row.targetGoalId !== currentId));
+  const awaitingQueue = rows.some(row => row.status === "QUEUED" && Date.parse(row.expiresAt) > now);
+  const justFinished = state?.goalComplete || lastCompletedGoal === currentId;
+  const pollDelay = awaitingPromotion || (awaitingQueue && justFinished && !state?.blockers.length) ? 4000 : awaitingQueue ? 30000 : 0;
+  useEffect(() => {
+    if (!pollDelay) return;
+    const controller = new AbortController();
+    const refreshStatus = setInterval(() => void refresh(controller.signal), pollDelay);
+    return () => { clearInterval(refreshStatus); controller.abort(); };
+  }, [pollDelay, refresh]);
+
+  function reserveAccepted(row: Successor) {
+    setReceipt(row);
+    setMessage("次の材料作業の予約を受け付けました。");
+    void refresh();
   }
-  useEffect(() => { let active = true; void fetch("/api/jarvis/cognitive", { cache: "no-store" }).then(async r => {
-    const b = await r.json(); if (!active) return;
-    if (r.ok) setState(b); else setMessage(b.message || "認知状態を取得できません");
-  }).catch(() => { if (active) setMessage("認知状態を取得できません"); }); return () => { active = false; }; }, []);
   async function continueGoal() {
     if (!state?.goalId || state.goalComplete || busy) return;
     setBusy(true); setMessage("ローカルの記憶・候補・検証結果を確認しています…");
     try {
       const r = await fetch("/api/jarvis/cognitive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goalId: state.goalId }) });
       const b = await r.json(); if (!r.ok) throw Error(b.message || "処理を開始できません");
+      if (b.stopReason === "goal_complete") setLastCompletedGoal(state.goalId);
       setMessage(b.stopReason === "goal_complete" ? "完了条件を検証しました" : b.stopReason === "approval_required" ? "この操作には承認が必要です" : "今回の処理を保存しました。次の作業と不足条件を確認できます。");
       await refresh();
     } catch (e) { setMessage(e instanceof Error ? e.message : "状態を確認してください。自動では再送しません。"); }
@@ -44,7 +187,20 @@ export default function CognitivePanel() {
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
     <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
+    {state && ((state.ownerMaterialGoal && state.materialIntakeEnabled && currentId) || rows.length > 0) && <section aria-label="次の材料作業">
+      <h3>{state.ownerMaterialGoal && state.materialIntakeEnabled ? "次の材料作業を予約" : "予約した次の材料作業"}</h3>
+      {rows.length > 0 && <ul aria-live="polite">{rows.map(row => <li key={row.id}>
+        {nextWorkStatus(row, now, state.goalComplete, currentId)}{" "}
+        <small>予約期限 <time dateTime={row.expiresAt}>{new Date(row.expiresAt).toLocaleString("ja-JP")}</time></small>
+      </li>)}</ul>}
+      {state.materialSuccessors === null && <p role="status">予約の保存状態を取得できません。状態を更新してください。</p>}
+      {state.ownerMaterialGoal && state.materialIntakeEnabled && currentId &&
+        !rows.some(row => row.afterGoalId === currentId && (row.status === "PROMOTED" || (row.status === "QUEUED" && Date.parse(row.expiresAt) > now))) &&
+        <NextMaterialWorkForm key={currentId} goalId={currentId} disabled={busy || state.materialSuccessors === null}
+          onAccepted={reserveAccepted} onCurrentChanged={() => { setMessage(nextWorkErrors.NEXT_WORK_PREDECESSOR_MISMATCH); void refresh(); }} />}
+    </section>}
     {state && <CognitiveLearning key={`learning:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     <p role="status" aria-live="polite">{message}</p>
+    {refreshError && <p className="jarvis-alert" role="alert">{refreshError}</p>}
   </section>;
 }

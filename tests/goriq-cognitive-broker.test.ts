@@ -4,7 +4,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { randomBytes, createHash } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CompassStore } from "../src/compass/store.ts";
@@ -101,6 +102,66 @@ for (const contractMode of ["steps", "outcomes", "intake"] as const) test("authe
    assert.equal(readback.goalAuthority.kind,"CURRENT_COMPASS_GOAL");
    assert.equal(readback.run.phase,"COMPLETED");
    assert.equal(readback.progress.value,1);
+   const archivedUrl = endpoint + "/materials?goalId=" + goalId + "&outputId=output-1";
+   const updateStatus = (value: string) => {
+    const store = new CompassStore(dbPath);
+    try { store.updateState({status:value}); } finally { store.close(); }
+   };
+   const queuedInput = {afterGoalId:goalId,taskScopeId:"issue:1944",text:"次の会議記録をExcelにまとめて",
+    goalContract:{successCriteria:["Output contains 99"],constraints:[]},idempotencyKey:"material-followup",
+    expiresAt:new Date(Date.now()+60_000).toISOString(),workKind:"owner-material"};
+   const wrongKind = await submitWork({...queuedInput,text:"通知の機能を実装して"});
+   assert.equal(wrongKind.status,400);
+   assert.deepEqual((await status()).materialSuccessors,[]);
+   updateStatus("PAUSED");
+   const queued = await submitWork(queuedInput);
+   assert.equal(queued.status,202);
+   const successor = await queued.json();
+   assert.equal(successor.status,"QUEUED");
+   assert.equal((await status()).goalId,goalId);
+   assert.equal((await send({goalId})).status,200);
+   const materialRoots = await readdir(join(dataRoot,"goriq-materials"));
+   assert.equal(materialRoots.length,1);
+   const outputPath = join(dataRoot,"goriq-materials",materialRoots[0]!,"output-1.txt");
+   const verifiedBytes = await readFile(outputPath);
+   await writeFile(outputPath,"changed after verification");
+   updateStatus("goal_complete");
+   assert.equal((await submitWork(queuedInput)).status,202);
+   assert.equal((await fetch(archivedUrl,{headers:ownerHeaders})).status,409);
+   assert.equal((await status()).goalId,goalId);
+   await writeFile(outputPath,verifiedBytes);
+   assert.equal((await submitWork(queuedInput)).status,202);
+   let next = await status();
+   const deadline = Date.now()+8_000;
+   while (next.goalId !== successor.targetGoalId && Date.now()<deadline) {
+    await delay(50);
+    next = await status();
+   }
+   assert.equal(next.goalId,successor.targetGoalId,"verified material predecessor must admit the approved successor");
+   assert.equal(next.ownerMaterialGoal,true);
+   assert.equal(next.attempts,0);
+   assert.equal(next.materials,null);
+   assert.equal(next.materialSuccessors.find((r:{id:string})=>r.id===successor.successorId)?.status,"STARTED");
+   assert.deepEqual(next.materialArchives.map((r:{goalId:string})=>r.goalId),[goalId]);
+   assert.equal((await fetch(archivedUrl)).status,401);
+   assert.equal((await send({goalId})).status,409,"a retired Goal does not regain execution authority");
+   const material = await fetch(endpoint+"/materials",{method:"POST",headers:ownerHeaders,body:JSON.stringify({
+    goalId:next.goalId,goalDigest:next.goalDigest,materials:[{format:"text",content:"99",criteria:["criterion-1"]}],mappingAcknowledged:true
+   })});
+   assert.equal(material.status,200);
+   const nextRun = await send({goalId:next.goalId});
+   assert.equal(nextRun.status,200);
+   assert.equal((await nextRun.json()).stopReason,"goal_complete");
+   await stop();await launch();
+   const previousFile = await fetch(archivedUrl,{headers:ownerHeaders});
+   const currentFile = await fetch(endpoint+"/materials?goalId="+next.goalId+"&outputId=output-1",{headers:ownerHeaders});
+   assert.equal(previousFile.status,200);
+   assert.equal(currentFile.status,200);
+   assert.deepEqual(Buffer.from((await previousFile.json()).contentBase64,"base64"),verifiedBytes);
+   assert.equal(Buffer.from((await currentFile.json()).contentBase64,"base64").toString(),"99");
+   await writeFile(outputPath,"changed after archival");
+   assert.equal((await fetch(archivedUrl,{headers:ownerHeaders})).status,409);
+   assert.equal((await status()).goalId,next.goalId);
   }
  }finally{await stop();await rm(dir,{recursive:true,force:true});}
 });
