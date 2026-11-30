@@ -843,7 +843,12 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           if (!view) return json(response, 400, { message: "状態の取得条件が不正です" });
           const status = await (await getCognitive()).status(view);
           const wait = status.goalId && localResearchWaitControlAvailable() ? publicResearchWaitView(compass, status.goalId) : null;
-          return json(response, 200, wait ? { ...status, publicResearchWait: wait, workInProgress: !wait.paused && !status.blockers.length } : status);
+          const executionHold = status.goalId ? expiredTrackedRepairHoldForGoalId(status.goalId) : null;
+          return json(response, 200, {
+            ...status,
+            ...(wait ? { publicResearchWait: wait, workInProgress: !wait.paused && !status.blockers.length } : {}),
+            ...(executionHold ? { executionHold } : {}),
+          });
         }
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });

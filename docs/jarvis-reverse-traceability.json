@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "6561c7cb94e20e9ce851f0d9872331f7a3bdc5cc292b79cf9dfd623a53f3a06a",
+      "sha256": "ca1b47c85d34fdb7b500661c7bf8bb0b503ca1ba48b4a6d2d997744ae16728eb",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "e4ab74b8b67fc11eb69aa56aaa344e502ba448b7ce04622145796692e02d67f2",
+      "sha256": "53ebf06e0507e9eb9bfafa571127b225cb2448f85f8fce3c2a26f9f6f0b0e9d3",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
