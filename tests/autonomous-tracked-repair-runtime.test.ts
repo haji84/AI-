@@ -206,8 +206,16 @@ for (const boundary of ["Broker", "executor"] as const) test(`an elapsed tracked
     assert.equal(status?.status, 200, stderr);
     return await status!.json() as { run:typeof run; executionHold?:{reason:string;expiresAt:string}; jobReadback:{jobs:Array<{jobId:string;phase:string}>} };
   };
+  const inspectCognitive = async () => {
+    const response = await fetch(`${url}/cognitive?view=progress`, { headers, signal:AbortSignal.timeout(5000) });
+    assert.equal(response.status, 200, stderr);
+    const status = await response.json();
+    assert.equal(status.goalId, goalId);
+    return status.executionHold;
+  };
   start();
   assert.equal((await inspect()).executionHold, undefined);
+  assert.equal(await inspectCognitive(), undefined);
   writeFileSync(boundary === "Broker" ? clockExpired : expireInExecutor, "fixture clock is at the pinned expiry");
   const receipt = await fixtureReceipt({ ...f, goalId }, f.manifest.verifier.receiptFile);
   setStatus("READY");
@@ -220,6 +228,7 @@ for (const boundary of ["Broker", "executor"] as const) test(`an elapsed tracked
   const expectedHold = { reason:"TRACKED_REPAIR_SCOPE_EXPIRED", expiresAt:f.manifest.sequence.expiresAt };
   const halted = await inspect();
   assert.deepEqual(halted.executionHold, expectedHold);
+  assert.deepEqual(await inspectCognitive(), expectedHold);
   if (boundary === "Broker") assert.deepEqual(halted.run, run);
   else {
     assert.equal(halted.run.phase,"RUNNING");
@@ -231,6 +240,7 @@ for (const boundary of ["Broker", "executor"] as const) test(`an elapsed tracked
   const body = await inspect();
   assert.deepEqual(body.run, halted.run);
   assert.deepEqual(body.executionHold, expectedHold);
+  assert.deepEqual(await inspectCognitive(), expectedHold);
   assert.equal(body.jobReadback.jobs[0]?.jobId, job?.jobId);
   assert.equal(body.jobReadback.jobs[0]?.phase, "VERIFYING");
   assert.equal((await fetch(`${url}/work/${goalId}`)).status, 401);

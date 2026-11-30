@@ -13,7 +13,16 @@ type Successor = {
 };
 type WorkKind = "owner-material" | "owner-public-research";
 type StatusView = "live" | "progress";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; publicResearchWait?: PublicResearchWaitView; workInProgress?: boolean; publicResearchSnapshotOnly?: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type Snapshot = MaterialSnapshot & LearningSnapshot & {
+  goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean;
+  goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string;
+  attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean;
+  materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null;
+  publicResearchSuccessors?: Successor[] | null; publicResearchWait?: PublicResearchWaitView;
+  workInProgress?: boolean; publicResearchSnapshotOnly?: boolean;
+  executionHold?: { reason: "TRACKED_REPAIR_SCOPE_EXPIRED"; expiresAt: string };
+  metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null };
+};
 
 const workNames: Record<WorkKind, string> = { "owner-material": "材料作業", "owner-public-research": "公開調査" };
 const refreshResearchChoice = "refresh";
@@ -234,12 +243,25 @@ export default function CognitivePanel({ onCurrentGoal }: { onCurrentGoal: (goal
     setReceipt({ row, workKind });
     setMessage(`次の${workNames[workKind]}の予約を受け付けました。`);
   }
+  const approvalExpired = !state?.goalComplete && state?.executionHold?.reason === "TRACKED_REPAIR_SCOPE_EXPIRED";
+  const continueDisabled = busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable
+    || state?.publicResearchWait?.paused || !state?.goalId || (state.ownerMaterialGoal && !state.materials) || approvalExpired;
   async function continueGoal() {
-    if (!state?.goalId || state.goalComplete || state.publicResearchWait?.paused || busy) return;
+    if (!state?.goalId || continueDisabled) return;
     setBusy(true); setMessage("ローカルの記憶・候補・検証結果を確認しています…");
     try {
       const r = await fetch("/api/jarvis/cognitive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goalId: state.goalId }) });
-      const b = await r.json(); if (!r.ok) throw Error(b.message || "処理を開始できません");
+      const b = await r.json();
+      if (!r.ok) {
+        if (r.status === 409 && b.code === "TRACKED_REPAIR_SCOPE_EXPIRED" && typeof b.expiresAt === "string") {
+          // Keep the confirmed hold even if an earlier status request finishes later.
+          refreshSequence.current++;
+          setState(previous => previous?.goalId === state.goalId
+            ? { ...previous, executionHold: { reason: "TRACKED_REPAIR_SCOPE_EXPIRED", expiresAt: b.expiresAt } }
+            : previous);
+        }
+        throw Error(b.message || "処理を開始できません");
+      }
       if (b.stopReason === "goal_complete") setLastCompletedGoal(state.goalId);
       setMessage(b.stopReason === "goal_complete" ? "完了条件を検証しました" : b.stopReason === "approval_required" ? "この操作には承認が必要です" : "今回の処理を保存しました。次の作業と不足条件を確認できます。");
       await refresh();
@@ -270,14 +292,14 @@ export default function CognitivePanel({ onCurrentGoal }: { onCurrentGoal: (goal
     <div className="jarvis-screen-heading compact"><div><p className="eyebrow">COGNITIVE CORE</p><h2>考える・試す・学ぶ</h2>
       <p className="muted">{state?.goalTitle || "現在のGoalはありません"}</p></div>
       <button className="button secondary" disabled={busy} onClick={() => void refresh()}>状態を更新</button></div>
-    <dl><dt>動作状態</dt><dd>{state?.goalComplete ? (state.publicResearchSnapshotOnly ? "保存済みの検証結果" : "完了条件を検証済み") : state?.mode === "DEGRADED" ? "利用できるローカル機能で継続" : state?.mode ?? "取得中"}</dd>
+    <dl><dt>動作状態</dt><dd>{approvalExpired ? "実行承認の期限切れ" : state?.goalComplete ? (state.publicResearchSnapshotOnly ? "保存済みの検証結果" : "完了条件を検証済み") : state?.mode === "DEGRADED" ? "利用できるローカル機能で継続" : state?.mode ?? "取得中"}</dd>
       <dt>外部AIなしの完了率</dt><dd>{rate === null || rate === undefined ? "未計測" : Math.round(rate * 100) + "%"}{state ? "（対象 " + state.metrics.goals + " Goal）" : ""}</dd>
-      <dt>次の作業</dt><dd>{state?.nextAction ?? "受付待ち"}</dd></dl>
+      <dt>次の作業</dt><dd>{approvalExpired ? "再開には新しい承認が必要です。" : state?.nextAction ?? "受付待ち"}</dd></dl>
     {state?.blockers.length ? <p className="jarvis-alert">{state.blockers.join(" / ")}</p> : null}
     {state && !state.localActionsConfigured && <p className="muted">現在は状態確認が利用できます。ファイル処理には対象・成果物・検証条件を設定した作業が必要です。</p>}
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
-    <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || state?.publicResearchWait?.paused || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
+    <button className="button" disabled={continueDisabled} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
     {researchWait && <div>
       <p role="status">{researchWait.paused ? "公開調査の取得待ちは一時停止中です。" : <>次の取得 <time dateTime={researchWait.retryAt}>{new Date(researchWait.retryAt).toLocaleString("ja-JP")}</time></>}</p>
       <button className="button secondary" type="button" disabled={busy || state?.busy} onClick={() => void controlResearchWait()}>
