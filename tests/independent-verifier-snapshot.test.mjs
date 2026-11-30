@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { generateKeyPairSync, createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, dirname, resolve, delimiter } from "node:path";
+import { basename, join, dirname, resolve, delimiter } from "node:path";
 import { attestLocalCandidate } from "../scripts/jarvis-independent-artifact-attestation.mjs";
 import { runIndependentVerifier } from "../scripts/jarvis-independent-check-runner.mjs";
 import { prepareOfflineVerifierWorkspace } from "../scripts/jarvis-verifier-offline-workspace.mjs";
@@ -72,12 +72,14 @@ function fixture(t) {
       const close = (status, signal = null) => {
         child.stdout.end();child.stderr.end();child.emit("close",status,signal);
       };
-      child.kill=signal=>{globalThis.queueMicrotask(()=>close(null,signal));return true;};child.unref=()=>{};
+      let closeOnKill = true;
+      child.kill=signal=>{if (closeOnKill) globalThis.queueMicrotask(()=>close(null,signal));return true;};child.unref=()=>{};
       globalThis.queueMicrotask(()=>{
         let output = {};
         if(args[0]==="run"){
           assert.ok(args.includes("--network=none"));
           output = effect(args) ?? {};
+          closeOnKill = output.closeOnKill !== false;
           if (output.hang) return;
           child.stdout.write(output.stdout ?? "fixture stdout");
           child.stderr.write(output.stderr ?? "");
@@ -88,7 +90,12 @@ function fixture(t) {
     });
     syncBuiltinESMExports();
   };
-  return { root, candidate, runner, req, docker, calls };
+  const freshRunner = () => {
+    const workspace = fs.mkdtempSync(join(root, "retry-runner-"));
+    git(repo, "worktree", "add", "--detach", workspace, baseRevision);
+    return workspace;
+  };
+  return { root, candidate, runner, req, docker, calls, freshRunner };
 }
 
 test("ignored candidate Docker executable cannot fabricate six successful checks", async t => {
@@ -224,14 +231,96 @@ test("offline bundle refusal is retained as an inconclusive signed check with no
   assert.match(script, /offline-workspace\.mjs \|\| exit 125; cd \/tmp\/verify \|\| exit 125;/);
   assert.equal(result.verified, false);
   assert.deepEqual(result.checks.map(check => [check.check, check.status]), [["unit", "inconclusive"]]);
-  const receipt = JSON.parse(fs.readFileSync(f.req.receiptFile, "utf8"));
-  const logBytes = fs.readFileSync(join(f.req.receiptFile + ".logs", "unit.json"));
+  const receipt = JSON.parse(fs.readFileSync(result.receiptPath, "utf8"));
+  const logBytes = fs.readFileSync(join(result.receiptPath + ".logs", "unit.json"));
   assert.equal(receipt.payload.checks[0].outputDigest, createHash("sha256").update(logBytes).digest("hex"));
   assert.match(JSON.parse(logBytes).stderr, /VERIFIER_OFFLINE_DEPENDENCIES_MISSING/);
-  assert.equal(fs.existsSync(join(f.req.receiptFile + ".logs", "build.json")), false);
+  assert.equal(fs.existsSync(join(result.receiptPath + ".logs", "build.json")), false);
 });
 
 const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
+
+test("confirmed interruption archives the partial receipt and permits a complete result for the same request", async t => {
+  const f = fixture(t), originalTimer = globalThis.setTimeout;
+  const requiredChecks = ["lint", "typecheck", "unit", "integration", "security", "build"];
+  const request = { ...f.req, requiredChecks };
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) =>
+    originalTimer(callback, ms === approvedTimeouts.unit ? 1 : ms, ...args));
+  let started = 0;
+  f.docker(() => ++started === 3 ? { hang: true } : { status: 0 });
+
+  const interrupted = await runIndependentVerifier(request);
+  assert.equal(interrupted.verified, false);
+  assert.deepEqual(interrupted.checks.map(({ check, status }) => [check, status]),
+    [["lint", "passed"], ["typecheck", "passed"], ["unit", "inconclusive"]]);
+  assert.equal(fs.existsSync(request.receiptFile), false, "an interruption must not occupy the canonical receipt");
+  assert.equal(fs.existsSync(request.receiptFile + ".logs"), false);
+  assert.equal(fs.realpathSync(dirname(dirname(interrupted.receiptPath))), fs.realpathSync(f.root));
+  assert.equal(interrupted.receiptPath, join(dirname(interrupted.receiptPath), "receipt.json"));
+  const partialBytes = fs.readFileSync(interrupted.receiptPath);
+  const partial = JSON.parse(partialBytes);
+  assert.match(partial.signatureBase64, /^[A-Za-z0-9+/]{86}==$/);
+  const partialLogs = interrupted.receiptPath + ".logs";
+  for (const { check, outputDigest } of partial.payload.checks) {
+    const bytes = fs.readFileSync(join(partialLogs, check + ".json"));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), outputDigest);
+  }
+  const unit = JSON.parse(fs.readFileSync(join(partialLogs, "unit.json")));
+  assert.equal(unit.closeObserved, true);
+  assert.equal(unit.cleanup.confirmed, true);
+  assert.equal(unit.errorCode, "ETIMEDOUT");
+  assert.equal(fs.existsSync(join(partialLogs, "integration.json")), false);
+
+  const retried = await runIndependentVerifier({ ...request, verifierWorkspace: f.freshRunner() });
+  assert.equal(retried.verified, true);
+  assert.equal(fs.realpathSync(retried.receiptPath), fs.realpathSync(request.receiptFile));
+  assert.deepEqual(retried.checks.map(({ check, status }) => [check, status]), requiredChecks.map(check => [check, "passed"]));
+  assert.equal(started, 3 + requiredChecks.length);
+  assert.deepEqual(fs.readFileSync(interrupted.receiptPath), partialBytes);
+  const complete = JSON.parse(fs.readFileSync(request.receiptFile)).payload;
+  for (const key of ["goalId", "jobId", "changeSetId", "baseRevision", "sourceRevision", "artifactDigest"]) {
+    assert.equal(complete[key], request[key]);
+    assert.equal(complete[key], partial.payload[key]);
+  }
+});
+
+test("failed diagnostic receipt write keeps the original logs and reservation", async t => {
+  const f = fixture(t), originalWrite = fs.writeFileSync;
+  const canonicalLogs = f.req.receiptFile + ".logs";
+  const logFile = join(canonicalLogs, "unit.json");
+  f.docker(() => ({ status: 125, stderr: "fixture execution unavailable" }));
+  let diagnosticPath;
+  const write = t.mock.method(fs, "writeFileSync", (path, ...args) => {
+    if (typeof path === "string" && basename(path) === "receipt.json"
+      && basename(dirname(path)).startsWith("verifier-incomplete-")) {
+      diagnosticPath = path;
+      throw Object.assign(new Error("fixture diagnostic write failed"), { code: "ENOSPC" });
+    }
+    return originalWrite(path, ...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(() => runIndependentVerifier(f.req), { code: "ENOSPC" });
+  } finally {
+    write.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.ok(diagnosticPath, "the injected error must occur during diagnostic receipt publication");
+  assert.equal(fs.existsSync(diagnosticPath), false);
+  assert.equal(fs.existsSync(f.req.receiptFile), false);
+  assert.equal(fs.existsSync(diagnosticPath + ".logs"), false);
+  const savedLog = fs.readFileSync(logFile);
+  const log = JSON.parse(savedLog);
+  assert.equal(log.closeObserved, true);
+  assert.equal(log.cleanup.confirmed, true);
+  assert.equal(log.exit, 125);
+  assert.equal(log.stderr, "fixture execution unavailable");
+
+  await assert.rejects(() => runIndependentVerifier({ ...f.req, verifierWorkspace: f.freshRunner() }), { code: "EEXIST" });
+  assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
+  assert.deepEqual(fs.readFileSync(logFile), savedLog);
+  assert.equal(fs.existsSync(f.req.receiptFile), false);
+});
 
 test("completed unit and integration failures retain all six independently signed check results", async t => {
   const f = fixture(t), requiredChecks = ["lint", "typecheck", "unit", "integration", "security", "build"];
@@ -239,6 +328,7 @@ test("completed unit and integration failures retain all six independently signe
   f.docker(() => { const check = requiredChecks[checksStarted++]; return { status: ["unit", "integration"].includes(check) ? 1 : 0, stdout: `check:${check}` }; });
   const result = await runIndependentVerifier({ ...f.req, requiredChecks });
   assert.equal(result.verified, false);
+  assert.equal(fs.realpathSync(result.receiptPath), fs.realpathSync(f.req.receiptFile));
   assert.equal(checksStarted, 6);
   assert.deepEqual(result.checks.map(check => [check.check, check.status]), requiredChecks.map(check => [check, ["unit", "integration"].includes(check) ? "failed" : "passed"]));
   const receipt = JSON.parse(fs.readFileSync(f.req.receiptFile, "utf8"));
@@ -266,7 +356,7 @@ for (const exit of [125, 126, 127, 137]) {
     assert.deepEqual(result.checks.map(check => [check.check, check.status]), [["unit", "inconclusive"]]);
     assert.equal(result.verified, false);
     assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
-    assert.equal(fs.existsSync(join(f.req.receiptFile + ".logs", "build.json")), false);
+    assert.equal(fs.existsSync(join(result.receiptPath + ".logs", "build.json")), false);
   });
 }
 
@@ -282,7 +372,7 @@ for (const check of ["unit", "integration"]) {
     const result = await runIndependentVerifier({ ...f.req, requiredChecks: [check, "build"] });
     assert.ok(observed.includes(approvedTimeout));
     assert.deepEqual(result.checks.map(item => [item.check, item.status]), [[check, "inconclusive"]]);
-    const log = JSON.parse(fs.readFileSync(join(f.req.receiptFile + ".logs", check + ".json")));
+    const log = JSON.parse(fs.readFileSync(join(result.receiptPath + ".logs", check + ".json")));
     assert.equal(log.errorCode, "ETIMEDOUT");
     assert.equal(log.timeoutMs, approvedTimeout);
     assert.equal(log.cleanup.confirmed, true);
@@ -297,6 +387,24 @@ test("a completed failed check cannot continue when container cleanup is unconfi
   const log = JSON.parse(fs.readFileSync(join(f.req.receiptFile + ".logs", "unit.json")));
   assert.equal(log.errorCode, "VERIFIER_CONTAINER_CLEANUP_UNCONFIRMED");
   assert.equal(log.cleanup.confirmed, false);
+  assert.equal(log.closeObserved, true);
+  assert.equal(fs.realpathSync(result.receiptPath), fs.realpathSync(f.req.receiptFile));
+  await assert.rejects(() => runIndependentVerifier({ ...f.req, verifierWorkspace: f.freshRunner() }), /VERIFIER_RECEIPT_MUST_BE_NEW/);
+  assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
+});
+
+test("an interruption without process close keeps the canonical reservation and refuses retry", async t => {
+  const f = fixture(t), originalTimer = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) =>
+    originalTimer(callback, [approvedTimeouts.unit, 1_000].includes(ms) ? 1 : ms, ...args));
+  f.docker(() => ({ hang: true, closeOnKill: false }));
+  const result = await runIndependentVerifier(f.req);
+  assert.deepEqual(result.checks.map(check => [check.check, check.status]), [["unit", "inconclusive"]]);
+  const log = JSON.parse(fs.readFileSync(join(f.req.receiptFile + ".logs", "unit.json")));
+  assert.equal(log.closeObserved, false);
+  assert.equal(log.cleanup.confirmed, false);
+  assert.equal(fs.realpathSync(result.receiptPath), fs.realpathSync(f.req.receiptFile));
+  await assert.rejects(() => runIndependentVerifier({ ...f.req, verifierWorkspace: f.freshRunner() }), /VERIFIER_RECEIPT_MUST_BE_NEW/);
   assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
 });
 

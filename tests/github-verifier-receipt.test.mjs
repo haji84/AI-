@@ -14,6 +14,7 @@ import { canonicalLocalVerifierPayload } from "../src/orchestrator/signed-local-
 
 const checks = ["lint", "typecheck", "unit", "integration", "security", "build"];
 const legacyRunnerSha = "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd";
+const previousRunnerSha = "6a54591f25b15fcbea1cbfa75b15cb042d1cc4db242929005e7fb2479cf16711";
 const runnerBytes = Buffer.from(readFileSync(new URL("../scripts/jarvis-independent-check-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
 const legacyTimeouts = { lint: 180_000, typecheck: 180_000, unit: 300_000, integration: 300_000, security: 180_000, build: 180_000 };
 const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
@@ -79,10 +80,13 @@ test("complete CI audit refuses missing, inconclusive, infrastructure, timeout, 
 test("reviewed runner bytes select exact time limits for current and historical signed evidence", () => {
   const historical = rawFixture(legacyTimeouts), current = rawFixture();
   const legacy = live.verifierTimeoutsForRunner(legacyRunnerSha);
+  const previous = live.verifierTimeoutsForRunner(previousRunnerSha);
   const approved = live.verifierTimeoutsForRunner(hash(runnerBytes));
   assert.deepEqual(legacy, legacyTimeouts);
+  assert.deepEqual(previous, approvedTimeouts);
   assert.deepEqual(approved, approvedTimeouts);
   assert.doesNotThrow(() => live.auditCompleteLiveVerifierEvidence(historical.input(), legacy));
+  assert.doesNotThrow(() => live.auditCompleteLiveVerifierEvidence(current.input(), previous));
   assert.doesNotThrow(() => live.auditCompleteLiveVerifierEvidence(current.input(), approved));
   assert.throws(() => live.auditCompleteLiveVerifierEvidence(historical.input(), approved), /LIVE_LOG_EXECUTION_UNCONFIRMED/);
   assert.throws(() => live.auditCompleteLiveVerifierEvidence(current.input(), legacy), /LIVE_LOG_EXECUTION_UNCONFIRMED/);
