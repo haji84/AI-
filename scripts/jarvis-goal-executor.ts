@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { PublicResearchExecutionHold } from "../src/gai/cognitive-public-research-outcomes.ts";
 import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
-import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
+import { CompassGoalDecisionStoreAdapter, ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassGoalExecutionAdapter, PUBLIC_RESEARCH_RETRY_REASON, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 import { RECEIPT_WAKE_DEFERRED_EXIT_CODE } from "../src/orchestrator/goal-verifier-receipt-wake.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
@@ -27,7 +27,7 @@ import { localOllamaFixtureTestPath, runLocalTddVerification } from "../src/orch
 import { readSignedLocalVerifierReceipt } from "../src/orchestrator/signed-local-verifier-receipt.ts";
 import { createRuntimeDevelopmentVerifier } from "../src/orchestrator/runtime-development-verifier.ts";
 import { HttpDevelopmentReleaseCapability } from "../src/orchestrator/http-development-release-capability.ts";
-import { createTaskCompletionAuthorization, normalizeTaskCompletionAuthorization } from "../src/orchestrator/task-authorization.ts";
+import { normalizeTaskCompletionAuthorization, type TaskCompletionAuthorization } from "../src/orchestrator/task-authorization.ts";
 import { buildRepositoryDevelopmentContext } from "../src/orchestrator/repository-development-context.ts";
 import { createSequencedResidentRuntime } from "../src/orchestrator/sequenced-resident-runtime.ts";
 import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
@@ -85,17 +85,22 @@ function executorDecision(goalId: string): GoalControllerDecision {
 
 function configuredDevelopmentRuntime(compassPath: string, context: unknown[], persistence?: ResidentPersistence): DevelopmentRuntimeOptions | undefined {
   const contextText = JSON.stringify(context);
+  const taskScopeId = process.env.GORIQ_SELF_DEVELOPMENT_TASK_SCOPE_ID?.trim()
+    || `goal:${createHash("sha256").update(requiredEnv("JARVIS_GOAL_EXECUTION_GOAL_ID")).digest("hex").slice(0, 24)}`;
+  const configuredAuthorization = process.env.GORIQ_SELF_DEVELOPMENT_TASK_AUTHORIZATION_JSON;
   const goalStore = new CompassStore(compassPath);
   let persistedGoalText = "";
   let persistedGoal: Goal | undefined;
-  let persistedOwnerCommand: string | undefined;
+  let persistedAuthorization: TaskCompletionAuthorization | undefined;
   try {
     const record = goalStore.getGoal();
     if (record) {
       const goal = compassGoalToLoopGoal(record);
       persistedGoal = goal;
       persistedGoalText = [goal.title, goal.description ?? "", ...goal.successCriteria].join("\n");
-      persistedOwnerCommand = goal.description?.trim() || goal.title;
+      if (!configuredAuthorization) {
+        persistedAuthorization = new CompassGoalDecisionStoreAdapter(goalStore).taskCompletionAuthorizationForGoal(record, context, taskScopeId);
+      }
     }
   } finally {
     goalStore.close();
@@ -145,20 +150,9 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
   const inferredFiles = contextText.match(/(?:src|tests|scripts|docs|apps)\/[A-Za-z0-9_./-]+/g) ?? [];
   const executionScope = resolveResidentDevelopmentScope(process.env, process.cwd(), configuredFiles, inferredFiles);
   const targetFiles = executionScope.targetFiles;
-  const taskScopeId = process.env.GORIQ_SELF_DEVELOPMENT_TASK_SCOPE_ID?.trim()
-    || `goal:${createHash("sha256").update(requiredEnv("JARVIS_GOAL_EXECUTION_GOAL_ID")).digest("hex").slice(0, 24)}`;
-  const ownerCommand = [...context].reverse().flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
-    const value = item as { source?: unknown; text?: unknown };
-    return typeof value.text === "string" && (value.source === "trusted-device-development-intake" || value.source === "owner-work-intake")
-      ? [value.text]
-      : [];
-  })[0] ?? persistedOwnerCommand;
-  const authorization = process.env.GORIQ_SELF_DEVELOPMENT_TASK_AUTHORIZATION_JSON
-    ? normalizeTaskCompletionAuthorization(JSON.parse(process.env.GORIQ_SELF_DEVELOPMENT_TASK_AUTHORIZATION_JSON))
-    : ownerCommand
-      ? createTaskCompletionAuthorization(ownerCommand, { scopeId: taskScopeId })
-      : undefined;
+  const authorization = configuredAuthorization
+    ? normalizeTaskCompletionAuthorization(JSON.parse(configuredAuthorization))
+    : persistedAuthorization;
   const repositoryRoot = executionScope.repositoryRoot;
   const baseRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim();
   const tracked = execFileSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
