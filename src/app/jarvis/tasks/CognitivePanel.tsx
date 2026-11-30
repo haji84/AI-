@@ -113,7 +113,7 @@ function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }
   </form>;
 }
 
-export default function CognitivePanel() {
+export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMaterialGoal: (goalId: string | null) => void }) {
   const [state, setState] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -143,6 +143,10 @@ export default function CognitivePanel() {
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
+  const materialGoalId = state ? (state.ownerMaterialGoal === true ? state.goalId : null) : refreshError ? null : undefined;
+  useEffect(() => {
+    if (materialGoalId !== undefined) onCurrentMaterialGoal(materialGoalId);
+  }, [materialGoalId, onCurrentMaterialGoal]);
 
   const currentId = state?.goalId;
   const successors = state?.materialSuccessors ?? [];

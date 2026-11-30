@@ -43,6 +43,7 @@ export default function TaskBoard({ filter = "all" }: { filter?: "all" | "needs-
   const [state, setState] = useState<StatePayload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [currentMaterialGoalId, setCurrentMaterialGoalId] = useState<string | null>();
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -97,8 +98,8 @@ export default function TaskBoard({ filter = "all" }: { filter?: "all" | "needs-
       )}
 
       <RequirementsPanel />
-      <CognitivePanel />
-      <GoalBridgeStatus />
+      <CognitivePanel onCurrentMaterialGoal={setCurrentMaterialGoalId} />
+      <GoalBridgeStatus currentMaterialGoalId={currentMaterialGoalId} />
       <section className="jarvis-stats" aria-label="タスク集計">
         <article><span>Queue</span><strong>{state?.stats.queued ?? "-"}</strong></article>
         <article><span>実行中</span><strong>{state?.stats.running ?? "-"}</strong></article>
