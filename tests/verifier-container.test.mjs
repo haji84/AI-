@@ -151,6 +151,16 @@ test("spawn failure still reaches scoped cleanup and retains the failure code", 
   assert.equal(f.calls.length, 3);
 });
 
+test("the approved container deadline accepts 450 seconds and refuses any higher request", async t => {
+  const f = fixture(t);
+  await assert.rejects(runVerifierContainer(runArgs, { ...f.options, timeoutMs: 450_001 }),
+    /VERIFIER_CONTAINER_REQUEST_INVALID/);
+  assert.equal(f.calls.length, 0);
+  const result = await runVerifierContainer(runArgs, { ...f.options, timeoutMs: 450_000 });
+  assert.equal(result.status, 0);
+  assert.equal(result.cleanup.confirmed, true);
+});
+
 test("caller cannot replace the generated cleanup identity", async t => {
   const f = fixture(t);
   await assert.rejects(runVerifierContainer(["run", "--name=unrelated", "fixture"], f.options),

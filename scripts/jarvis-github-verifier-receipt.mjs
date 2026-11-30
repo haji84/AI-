@@ -11,8 +11,8 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
-import { auditCompleteLiveVerifierEvidence, boundaryProbe } from "./jarvis-verifier-live-ci.mjs";
-import { createTrustedVerifierSigner, verifierCheckTimeoutMs } from "./jarvis-independent-check-runner.mjs";
+import { auditCompleteLiveVerifierEvidence, boundaryProbe, verifierTimeoutsForRunner } from "./jarvis-verifier-live-ci.mjs";
+import { createTrustedVerifierSigner } from "./jarvis-independent-check-runner.mjs";
 import { validateTrackedTransferPacket } from "./jarvis-verifier-request-transfer.mjs";
 import { canonicalLocalVerifierPayload, validateSignedLocalVerifierReceipt } from "../src/orchestrator/signed-local-verifier-receipt.ts";
 import { createDevelopmentVerificationPlan } from "../src/orchestrator/development-verification-plan.ts";
@@ -277,16 +277,17 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
       "package.json": protectedHashes["package.json"], "pnpm-lock.yaml": protectedHashes["pnpm-lock.yaml"],
       Dockerfile: protectedHashes["tests/fixtures/verifier-image/Dockerfile"], "jarvis-verifier-offline-workspace.mjs": protectedHashes["scripts/jarvis-verifier-offline-workspace.mjs"],
     }), "GITHUB_VERIFIER_CI_MAPPING_INVALID");
+  const timeoutMsByCheck = verifierTimeoutsForRunner(protectedHashes["scripts/jarvis-independent-check-runner.mjs"]);
   assert.ok(environment.evidenceClass === "HOSTED_CONTAINER_CI" && environment.physicalAcceptanceVerified === false
     && environment.baseRevision === pins.candidateCommit && environment.githubRunId === String(pins.runId) && environment.node === "v24.19.0"
-    && stable(environment.limits) === stable({ timeoutMs: 180000, timeoutMsByCheck: Object.fromEntries(CHECKS.map(check => [check, verifierCheckTimeoutMs(check)])),
+    && stable(environment.limits) === stable({ timeoutMs: 180000, timeoutMsByCheck,
       memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 }), "GITHUB_VERIFIER_ENVIRONMENT_INVALID");
   const ciRequest = { ...ci, allowedUntracked: GENERATED }, publicKeyPem = files.get("public-key.pem").toString("utf8");
   assert.ok(hash(createPublicKey(publicKeyPem).export({ type: "spki", format: "der" })) !== hash(createPublicKey(pins.publicKeyPem).export({ type: "spki", format: "der" }))
     && ["goalId", "jobId", "changeSetId", "builderId"].every(field => packet.request[field] !== ci[field])
     && pins.verifierId !== ci.verifierId, "GITHUB_VERIFIER_PRINCIPAL_REUSE");
   const audited = auditCompleteLiveVerifierEvidence({ request: ciRequest, publicKeyPem, expectedImage: image.image, expectedFileHashes: fileHashes,
-    boundaryMarker: marker, receiptBytes: files.get("receipt.json"), logs: new Map(CHECKS.map(check => [check, files.get(`checks/${check}.json`)])) });
+    boundaryMarker: marker, receiptBytes: files.get("receipt.json"), logs: new Map(CHECKS.map(check => [check, files.get(`checks/${check}.json`)])) }, timeoutMsByCheck);
   const conclusion = audited.passed ? "success" : "failure";
   assert.ok(result.status === (audited.passed ? "PASSED" : "FAILED") && result.baseRevision === pins.candidateCommit && result.image === image.image
     && result.physicalAcceptanceVerified === false && result.fixtureCleanupConfirmed === true && !result.cleanupErrors

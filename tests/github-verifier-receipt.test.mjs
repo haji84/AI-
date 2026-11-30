@@ -12,12 +12,16 @@ import * as live from "../scripts/jarvis-verifier-live-ci.mjs";
 import { canonicalLocalVerifierPayload } from "../src/orchestrator/signed-local-verifier-receipt.ts";
 
 const checks = ["lint", "typecheck", "unit", "integration", "security", "build"];
+const legacyRunnerSha = "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd";
+const runnerBytes = readFileSync(new URL("../scripts/jarvis-independent-check-runner.mjs", import.meta.url));
+const legacyTimeouts = { lint: 180_000, typecheck: 180_000, unit: 300_000, integration: 300_000, security: 180_000, build: 180_000 };
+const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
 const commands = [["lint"], ["exec", "tsc", "--noEmit"], ["test"], ["test"], ["test:p8-security"], ["build", "--webpack"]];
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 
 // Fixture signatures and process records below are synthetic software-test
 // data. They are never evidence of hosted execution or a provisioned signer.
-function rawFixture() {
+function rawFixture(timeoutMsByCheck = approvedTimeouts) {
   const key = generateKeyPairSync("ed25519"), at = new Date().toISOString();
   const request = { goalId: "ci-goal-fixture", jobId: "ci-job-fixture", changeSetId: "ci-change-fixture",
     builderId: "ci-untrusted-container", verifierId: "ci-host-signer", baseRevision: "a".repeat(40),
@@ -30,7 +34,7 @@ function rawFixture() {
   const expectedFileHashes = { "docs/live-result.txt": "e".repeat(64) }, logs = new Map();
   for (const [i, check] of checks.entries()) {
     const bytes = Buffer.from(JSON.stringify({ sourceRevision: request.sourceRevision, fileHashes: expectedFileHashes,
-      command: "pnpm", args: commands[i], timeoutMs: ["unit", "integration"].includes(check) ? 300000 : 180000,
+      command: "pnpm", args: commands[i], timeoutMs: timeoutMsByCheck[check],
       executionProfile: check === "build" ? "next-webpack-v1" : null, containerImage: expectedImage,
       exit: check === "lint" ? 1 : 0, signal: null, stdout: ["unit", "integration"].includes(check) ? boundaryMarker : "fixture output", stderr: "",
       errorCode: null, runErrorCode: null, closeObserved: true, cleanup: { attempted: true, confirmed: true,
@@ -71,6 +75,19 @@ test("complete CI audit refuses missing, inconclusive, infrastructure, timeout, 
   }
 });
 
+test("reviewed runner bytes select exact time limits for current and historical signed evidence", () => {
+  const historical = rawFixture(legacyTimeouts), current = rawFixture();
+  const legacy = live.verifierTimeoutsForRunner(legacyRunnerSha);
+  const approved = live.verifierTimeoutsForRunner(hash(runnerBytes));
+  assert.deepEqual(legacy, legacyTimeouts);
+  assert.deepEqual(approved, approvedTimeouts);
+  assert.doesNotThrow(() => live.auditCompleteLiveVerifierEvidence(historical.input(), legacy));
+  assert.doesNotThrow(() => live.auditCompleteLiveVerifierEvidence(current.input(), approved));
+  assert.throws(() => live.auditCompleteLiveVerifierEvidence(historical.input(), approved), /LIVE_LOG_EXECUTION_UNCONFIRMED/);
+  assert.throws(() => live.auditCompleteLiveVerifierEvidence(current.input(), legacy), /LIVE_LOG_EXECUTION_UNCONFIRMED/);
+  assert.throws(() => live.verifierTimeoutsForRunner("0".repeat(64)), /GITHUB_VERIFIER_TIMEOUT_POLICY_UNKNOWN/);
+});
+
 test("legacy PASS-only auditor retains its original serialized output contract", t => {
   const f = rawFixture(), root = mkdtempSync(join(tmpdir(), "github-verifier-legacy-")), receiptFile = join(root, "receipt.json");
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -104,12 +121,12 @@ function zip(files) {
   end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...entries, directory, end]);
 }
-function githubFixture() {
+function githubFixture({ runner = runnerBytes } = {}) {
   const base = "1".repeat(40), published = "2".repeat(40), baseTree = "3".repeat(40), candidateTree = "4".repeat(40);
   const at = Date.now(), iso = delta => new Date(at + delta).toISOString();
   const original = Buffer.from("export const value = 1;\n"), changed = Buffer.from("export const value = 2;\n");
   const probe = Buffer.from("// owner-frozen normal profile probe, fixture only\n");
-  const before = new Map(protectedPaths.map(path => [path, Buffer.from(`reviewed:${path}\n`)])); before.set("src/value.ts", original);
+  const before = new Map(protectedPaths.map(path => [path, Buffer.from(`reviewed:${path}\n`)])); before.set("scripts/jarvis-independent-check-runner.mjs", runner); before.set("src/value.ts", original);
   const after = new Map(before); after.set("src/value.ts", changed); after.set("tests/frozen-probe.test.mjs", probe);
   const edits = [{ path: "src/value.ts", beforeSha256: hash(original), afterSha256: hash(changed) }];
   const manifest = [["src/value.ts", hash(original), hash(changed)], ["tests/frozen-probe.test.mjs", null, hash(probe)]];
@@ -147,7 +164,7 @@ function githubFixture() {
     ["package.json", "package.json"], ["pnpm-lock.yaml", "pnpm-lock.yaml"], ["Dockerfile", "tests/fixtures/verifier-image/Dockerfile"],
     ["jarvis-verifier-offline-workspace.mjs", "scripts/jarvis-verifier-offline-workspace.mjs"]].map(([name, path]) => [name, hash(before.get(path))])) });
   put("environment.json", { evidenceClass: "HOSTED_CONTAINER_CI", physicalAcceptanceVerified: false, baseRevision: published,
-    githubRunId: "200", node: "v24.19.0", limits: { timeoutMs: 180000, timeoutMsByCheck: Object.fromEntries(checks.map(check => [check, ["unit", "integration"].includes(check) ? 300000 : 180000])),
+    githubRunId: "200", node: "v24.19.0", limits: { timeoutMs: 180000, timeoutMsByCheck: approvedTimeouts,
       memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 } });
   put("result.json", { status: "FAILED", physicalAcceptanceVerified: false, baseRevision: published, image,
     error: "LIVE_CHECK_NOT_PASSED", fixtureCleanupConfirmed: true });
@@ -217,6 +234,13 @@ test("authenticated raw GitHub evidence maps distinct CI identity to a NEW actua
     assert.equal(envelope.physicalAcceptanceVerified, false);
   }
   assert.ok(f.calls.includes("/repos/haji84/AI-/actions/artifacts/400/zip"));
+});
+
+test("unreviewed verifier runner bytes cannot authorize signing", async () => {
+  const api = await adapter(), f = githubFixture({ runner: Buffer.from("unreviewed runner profile") });
+  await assert.rejects(() => api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+    provider: api.createGitHubVerifierProvider({ transport: f.transport }), signerTransport: f.signerTransport }), /GITHUB_VERIFIER_TIMEOUT_POLICY_UNKNOWN/);
+  assert.equal(f.signCalls(), 0);
 });
 
 test("request pins, immutable tree, workflow, run, artifact and raw-log mismatches never reach the signer", async () => {
