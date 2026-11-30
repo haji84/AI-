@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { CompassStore, GoalRecord, StateRecord } from "../compass/store.ts";
-import { hasOwnerMaterialGoal, recordApprovedMaterialSuccessor } from "./compass-goal-controller.ts";
+import { matchesPublicResearchRequest, type PreparedPublicResearchIntake } from "../gai/cognitive-public-research-outcomes.ts";
+import { hasOwnerMaterialGoal, ownerPublicResearchDigest, recordApprovedMaterialSuccessor, recordApprovedPublicResearchSuccessor } from "./compass-goal-controller.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
-import { normalizeIntake, type GoalContractSeed, type NormalizedIntake } from "./goal-controller-runtime.ts";
+import { normalizeIntake, publicResearchIntakeDigest, type GoalContractSeed, type NormalizedIntake } from "./goal-controller-runtime.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
 import { isArtifactWorkRequest } from "./owner-conversation.ts";
 import type { WorkState } from "./work-state.ts";
@@ -16,7 +17,7 @@ const idValid=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9:_-]{1,128}$/.test(v
 const seed=(request:NormalizedIntake)=>({title:request.text.slice(0,120),description:request.text,
  successCriteria:request.goalContract!.successCriteria,constraints:request.goalContract!.constraints??[]});
 const seedId=(input:ReturnType<typeof seed>)=>goalWorkStateId(input);
-export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract:GoalContractSeed;idempotencyKey?:string;expiresAt:string;workKind?:"owner-material";}
+export interface ApprovedNextWorkInput {afterGoalId:string;taskScopeId:string;text:string;goalContract?:GoalContractSeed;idempotencyKey?:string;expiresAt:string;workKind?:"owner-material"|"owner-public-research";}
 export interface ApprovedNextWorkRecord {id:string;afterGoalId:string;targetGoalId:string;taskScopeId:string;expiresAt:string;createdAt:string;request:NormalizedIntake;requestDigest:string;status:"QUEUED"|"PROMOTED"|"STARTED"|"HELD";holdReason?:"OWNER_INTAKE_REQUIRES_CLARIFICATION"|"INTAKE_RECONCILIATION_REQUIRED"|"TARGET_GOAL_ALREADY_EXISTS";}
 interface Envelope {kind:typeof KIND;version:typeof VERSION;records:ApprovedNextWorkRecord[];}
 interface MaterialOutput { id: string; format: string; criteria: string[] }
@@ -25,11 +26,16 @@ export interface VerifiedMaterialCompletion extends MaterialArchiveEvidence {
   goal: GoalRecord;
   workState: WorkState;
 }
-interface RetiredMaterialGoal {
+interface RetiredGoal {
   goalId: string;
   record: GoalRecord;
   retiredAt: string;
-  material: MaterialArchiveEvidence;
+}
+export interface PublicResearchOutput { id: string; format: "csv" | "md"; filename: string }
+interface PublicResearchArchiveEvidence { contractDigest: string; outputs: PublicResearchOutput[] }
+export interface VerifiedPublicResearchCompletion extends PublicResearchArchiveEvidence {
+  goal: GoalRecord;
+  workState: WorkState;
 }
 
 function materialArchiveEvidence(value: unknown): value is MaterialArchiveEvidence {
@@ -42,15 +48,32 @@ function materialArchiveEvidence(value: unknown): value is MaterialArchiveEviden
     && new Set(value.outputs.map(output => output.id)).size === value.outputs.length;
 }
 
-export function retiredMaterialGoals(active: unknown[]): RetiredMaterialGoal[] {
-  return active.filter((entry): entry is RetiredMaterialGoal =>
-    object(entry) && entry.kind === "gai-retired-goal" && entry.version === 1
+function retiredGoal(entry: unknown): entry is RetiredGoal & Record<string, unknown> {
+  return object(entry) && entry.kind === "gai-retired-goal" && entry.version === 1
     && typeof entry.goalId === "string" && /^goal-[a-f0-9]{16}$/.test(entry.goalId)
     && typeof entry.retiredAt === "string" && Number.isFinite(Date.parse(entry.retiredAt))
     && object(entry.record) && typeof entry.record.title === "string" && typeof entry.record.description === "string"
     && Array.isArray(entry.record.successCriteria) && Array.isArray(entry.record.constraints)
-    && currentId(entry.record as unknown as GoalRecord) === entry.goalId
-    && materialArchiveEvidence(entry.material));
+    && currentId(entry.record as unknown as GoalRecord) === entry.goalId;
+}
+
+export function retiredMaterialGoals(active: unknown[]) {
+  return active.filter((entry): entry is RetiredGoal & { material: MaterialArchiveEvidence } =>
+    retiredGoal(entry) && materialArchiveEvidence(entry.material));
+}
+
+function publicResearchArchiveEvidence(value: unknown): value is PublicResearchArchiveEvidence {
+  return object(value) && typeof value.contractDigest === "string" && /^[a-f0-9]{64}$/.test(value.contractDigest)
+    && Array.isArray(value.outputs) && value.outputs.length >= 2 && value.outputs.length <= 16 && value.outputs.length % 2 === 0
+    && value.outputs.every(output => object(output) && (output.format === "csv" || output.format === "md")
+      && typeof output.id === "string" && /^research-[1-8]-(csv|md)$/.test(output.id) && output.id.endsWith("-" + output.format)
+      && typeof output.filename === "string" && /^[A-Za-z0-9_-]{1,80}\.(csv|md)$/.test(output.filename) && output.filename.endsWith("." + output.format))
+    && new Set(value.outputs.map(output => output.id)).size === value.outputs.length;
+}
+
+export function retiredPublicResearchGoals(active: unknown[]) {
+  return active.filter((entry): entry is RetiredGoal & { publicResearch: PublicResearchArchiveEvidence } =>
+    retiredGoal(entry) && publicResearchArchiveEvidence(entry.publicResearch));
 }
 function binding(row:ApprovedNextWorkRecord){return hash({afterGoalId:row.afterGoalId,targetGoalId:row.targetGoalId,taskScopeId:row.taskScopeId,expiresAt:row.expiresAt,request:row.request});}
 function envelope(active:unknown[]):Envelope {
@@ -97,7 +120,7 @@ function stopped(state:StateRecord,id:string):boolean {
  return state.status!==null&&!["COMPLETED","IN_PROGRESS","RUNNING","ACTIVE","VERIFYING","goal_complete"].includes(state.status)
   ||state.blockers.length>0||canonicalRequirementBlockers(state.active,id).length>0;
 }
-function completed(goal:GoalRecord,state:StateRecord,id:string,materialCompletion?:VerifiedMaterialCompletion):boolean {
+function completed(goal:GoalRecord,state:StateRecord,id:string,options:PromotionOptions):boolean {
  if(currentId(goal)!==id||stopped(state,id))return false;
  const work=state.active.filter(v=>object(v)&&v.kind==="gai-work-state"&&v.goalId===id);
  const runs=state.active.filter(v=>object(v)&&v.kind==="jarvis-work-runs");
@@ -108,10 +131,19 @@ function completed(goal:GoalRecord,state:StateRecord,id:string,materialCompletio
  if(!ws||ws.goalId!==id||ws.objective!==(goal.description.trim()||goal.title)||JSON.stringify(ws.constraints)!==JSON.stringify(goal.constraints)||ws.status!=="COMPLETED"
   ||!Array.isArray(ws.definitionOfDone)||!ws.definitionOfDone.length||!Array.isArray(ws.verificationResults)
   ||!Array.isArray(ws.blockers)||ws.blockers.length||!Array.isArray(ws.childWorkItems)||ws.childWorkItems.some(x=>x.status!=="COMPLETED"))return false;
- if(hasOwnerMaterialGoal(state.active,id)) {
-  if(state.status!=="goal_complete"||rr.length||!materialCompletion||!materialArchiveEvidence(materialCompletion)
-   ||!isDeepStrictEqual(goal,materialCompletion.goal)||!isDeepStrictEqual(ws,materialCompletion.workState))return false;
- } else if(materialCompletion||rr.length!==1||rr[0]!.phase!=="COMPLETED"||!Array.isArray(rr[0]!.blockers)||rr[0]!.blockers.length>0)return false;
+ const { materialCompletion, publicResearchCompletion } = options;
+ const publicResearchDigest = ownerPublicResearchDigest(state.active, id);
+ if (hasOwnerMaterialGoal(state.active, id)) {
+  if (state.status !== "goal_complete" || rr.length || !materialCompletion || publicResearchCompletion || !materialArchiveEvidence(materialCompletion)
+    || !isDeepStrictEqual(goal, materialCompletion.goal) || !isDeepStrictEqual(ws, materialCompletion.workState)) return false;
+ } else {
+  if (materialCompletion || rr.length !== 1 || rr[0]!.phase !== "COMPLETED" || !Array.isArray(rr[0]!.blockers) || rr[0]!.blockers.length > 0) return false;
+  if (publicResearchDigest) {
+   if (state.status !== "goal_complete" || !publicResearchCompletion || !publicResearchArchiveEvidence(publicResearchCompletion)
+     || publicResearchCompletion.contractDigest !== publicResearchDigest || !isDeepStrictEqual(goal, publicResearchCompletion.goal)
+     || !isDeepStrictEqual(ws, publicResearchCompletion.workState)) return false;
+  } else if (publicResearchCompletion) return false;
+ }
  const criteria=goal.successCriteria;
  if(!criteria.length||ws.definitionOfDone.length!==criteria.length||ws.definitionOfDone.some((c,i)=>c.id!==`criterion-${i+1}`||c.description!==criteria[i]||c.required!==true))return false;
  const resultIds=new Set<string>(),criterionIds=new Set(ws.definitionOfDone.map(c=>c.id));
@@ -124,6 +156,13 @@ function completed(goal:GoalRecord,state:StateRecord,id:string,materialCompletio
  return ws.definitionOfDone.every(c=>ws.verificationResults.some(r=>r.itemId===c.id&&r.passed===true&&!r.waived&&proof(r.evidence)));
 }
 
+interface PromotionOptions {
+  materialIntakeEnabled?: boolean;
+  materialCompletion?: VerifiedMaterialCompletion;
+  publicResearchCompletion?: VerifiedPublicResearchCompletion;
+  publicResearchTarget?: PreparedPublicResearchIntake;
+}
+
 /** Trusted Owner-admin integration only. Persisted context/model proposals do
  * not call accept(). Queue expiry bounds adoption; later execution retains the
  * normal task authorization, verification and non-bypassable Human Gates. */
@@ -132,17 +171,27 @@ export class CompassApprovedNextWork {
  constructor(compass:CompassStore,now:()=>Date=()=>new Date()){this.compass=compass;this.now=now;}
  list(active=this.compass.getState().active){return envelope(active).records;}
  pending(){const now=this.now().getTime(),goal=this.compass.getGoal();return this.list().filter(r=>r.status==="PROMOTED"&&targetMatches(goal,r)||r.status==="QUEUED"&&Date.parse(r.expiresAt)>now&&r.afterGoalId===currentId(goal));}
- accept(raw:unknown):ApprovedNextWorkRecord {
+ accept(raw:unknown, prepared?: PreparedPublicResearchIntake):ApprovedNextWorkRecord {
   if(!object(raw))throw Error("NEXT_WORK_INVALID");
   const input=raw as unknown as ApprovedNextWorkInput;
+  const research = input.workKind === "owner-public-research" ? prepared : undefined;
   if(Object.keys(input).some(k=>!["afterGoalId","taskScopeId","text","goalContract","idempotencyKey","expiresAt","workKind"].includes(k))
    ||!idValid(input.afterGoalId)||typeof input.taskScopeId!=="string"||!/^issue:[1-9]\d{0,9}$/.test(input.taskScopeId)
-   ||typeof input.text!=="string"||!input.text.trim()||input.text.length>4000||!input.goalContract
+   ||typeof input.text!=="string"||!input.text.trim()||input.text.length>4000||(!input.goalContract && !research)
    ||input.idempotencyKey!==undefined&&(typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||input.idempotencyKey.length>256)
    ||typeof input.expiresAt!=="string"||!Number.isFinite(Date.parse(input.expiresAt))||new Date(input.expiresAt).toISOString()!==input.expiresAt)throw Error("NEXT_WORK_INVALID");
-  if(input.workKind!==undefined&&(input.workKind!=="owner-material"||!isArtifactWorkRequest(input.text)))throw Error("NEXT_WORK_MATERIAL_REQUEST_REQUIRED");
-  const now=this.now(),normalized=normalizeIntake({source:"jarvis",text:input.text,goalContract:input.goalContract,idempotencyKey:input.idempotencyKey,
-   sourceContext:{taskScopeId:input.taskScopeId,afterGoalId:input.afterGoalId,...(input.workKind==="owner-material"?{ownerMaterialIntake:true}:{})}});
+  if (input.workKind === "owner-public-research") {
+   if (!research || input.goalContract !== undefined || !isArtifactWorkRequest(input.text) || !matchesPublicResearchRequest(research.goal.description, input.text)
+     || !/^[a-f0-9]{64}$/.test(research.contractDigest)
+     || research.goalId !== goalWorkStateId(research.goal)) throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
+  } else if (input.workKind !== undefined && (input.workKind !== "owner-material" || !isArtifactWorkRequest(input.text))) {
+   throw Error("NEXT_WORK_MATERIAL_REQUEST_REQUIRED");
+  }
+  const now = this.now(), normalized = normalizeIntake({ source: "jarvis", text: research?.goal.description ?? input.text,
+   goalContract: research?.goal ?? input.goalContract, idempotencyKey: input.idempotencyKey,
+   sourceContext: { taskScopeId: input.taskScopeId, afterGoalId: input.afterGoalId,
+    ...(research ? { ownerPublicResearchContractDigest: research.contractDigest } : input.workKind === "owner-material" ? { ownerMaterialIntake: true } : {}) } });
+  if (research && research.goalId !== seedId(seed(normalized))) throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
   const id=hash(normalized.idempotencyKey),request={...normalized,id:"next-work-"+id,idempotencyKey:"next-work:"+id};
   const row:ApprovedNextWorkRecord={id,afterGoalId:input.afterGoalId,targetGoalId:seedId(seed(request)),taskScopeId:input.taskScopeId,expiresAt:input.expiresAt,createdAt:now.toISOString(),request,requestDigest:"",status:"QUEUED"};row.requestDigest=binding(row);
   let accepted=row;
@@ -151,29 +200,37 @@ export class CompassApprovedNextWork {
    if(Date.parse(row.expiresAt)<=now.getTime())throw Error("NEXT_WORK_EXPIRED");
    if(Date.parse(row.expiresAt)>now.getTime()+7*24*3600000)throw Error("NEXT_WORK_INVALID");
    if(row.afterGoalId!==currentId(this.compass.getGoal()))throw Error("NEXT_WORK_PREDECESSOR_MISMATCH");
+   if (research && !ownerPublicResearchDigest(active, row.afterGoalId)) throw Error("NEXT_WORK_PUBLIC_RESEARCH_PREDECESSOR_REQUIRED");
    if(row.targetGoalId===row.afterGoalId)throw Error("NEXT_WORK_SAME_GOAL");
    if(targetAlreadyExists(active,row.targetGoalId))throw Error("NEXT_WORK_TARGET_ALREADY_EXISTS");
+   if (research && e.records.some(record => record.afterGoalId === row.afterGoalId && record.status === "QUEUED"
+     && Date.parse(record.expiresAt) > now.getTime())) throw Error("NEXT_WORK_PUBLIC_RESEARCH_ALREADY_RESERVED");
    if(e.records.length>=128||e.records.filter(r=>r.status!=="STARTED"&&Date.parse(r.expiresAt)>now.getTime()).length>=16)throw Error("NEXT_WORK_STORAGE_REVIEW_REQUIRED");
    return replace(active,{...e,records:[...e.records,row]});
   });return structuredClone(accepted);
  }
- promote(id:string,options:{materialIntakeEnabled?:boolean;materialCompletion?:VerifiedMaterialCompletion}={}):ApprovedNextWorkRecord|null {
+ promote(id:string,options:PromotionOptions={}):ApprovedNextWorkRecord|null {
   let result:ApprovedNextWorkRecord|null=null;
   let conflictingTarget=false;
   this.compass.promoteGoal((goal,state)=>{const e=envelope(state.active),row=e.records.find(r=>r.id===id);if(!goal||!row||stopped(state,currentId(goal)!))return null;
    if(row.status!=="QUEUED"){if(targetMatches(goal,row)&&row.status!=="HELD")result=row;return null;}
-   const materialTarget=row.request.sourceContext.ownerMaterialIntake===true||isArtifactWorkRequest(row.request.text);
+   const research = publicResearchIntakeDigest(row.request);
+   const materialTarget = !research && (row.request.sourceContext.ownerMaterialIntake === true || isArtifactWorkRequest(row.request.text));
    if(currentId(goal)!==row.afterGoalId||Date.parse(row.expiresAt)<=this.now().getTime())return null;
    // Existing Goal identities cannot inherit historical verification/cached work.
    if(targetAlreadyExists(state.active,row.targetGoalId)){conflictingTarget=true;return null;}
-   if((materialTarget&&!options.materialIntakeEnabled)||!completed(goal,state,row.afterGoalId,options.materialCompletion))return null;
-   const target=seed(row.request);
+   const target = seed(row.request), prepared = options.publicResearchTarget;
+   if (research && (!prepared || prepared.goalId !== row.targetGoalId || prepared.contractDigest !== research || !isDeepStrictEqual(prepared.goal, target))) return null;
+   if ((materialTarget && !options.materialIntakeEnabled) || !completed(goal, state, row.afterGoalId, options)) return null;
    result={...row,status:materialTarget?"STARTED":"PROMOTED"};
    let active=replace(state.active,{...e,records:e.records.map(r=>r.id===id?result!:r)});
-   const evidence=options.materialCompletion;
+   const material = options.materialCompletion, publicResearch = options.publicResearchCompletion;
    active.push({kind:"gai-retired-goal",version:1,goalId:row.afterGoalId,record:goal,successorGoalId:row.targetGoalId,handoffId:row.id,retiredAt:this.now().toISOString(),
-    ...(evidence?{material:{contractDigest:evidence.contractDigest,outputs:evidence.outputs}}:{})});
-   if(materialTarget)active=recordApprovedMaterialSuccessor(active,row.request,{goal:target,goalId:row.targetGoalId,workState:null});
+    ...(material ? { material: { contractDigest: material.contractDigest, outputs: material.outputs } } : {}),
+    ...(publicResearch ? { publicResearch: { contractDigest: publicResearch.contractDigest, outputs: publicResearch.outputs } } : {})});
+   const destination = { goal: target, goalId: row.targetGoalId, workState: null };
+   if (materialTarget) active = recordApprovedMaterialSuccessor(active, row.request, destination);
+   if (research) active = recordApprovedPublicResearchSuccessor(active, row.request, destination);
    if(Date.parse(row.expiresAt)<=this.now().getTime()){result=null;return null;}
    return {goal:target,active};
   });

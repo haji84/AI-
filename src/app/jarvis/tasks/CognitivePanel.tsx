@@ -10,9 +10,15 @@ type Successor = {
   status: "QUEUED" | "PROMOTED" | "STARTED" | "HELD";
   holdReason?: string;
 };
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type WorkKind = "owner-material" | "owner-public-research";
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+
+const workNames: Record<WorkKind, string> = { "owner-material": "材料作業", "owner-public-research": "公開調査" };
+const researchRequestRequired = "承認済みの調査依頼を選んでください。候補が変わった場合は状態を更新してください。";
+const researchTargetExists = "同じ公開調査の案件が保存済みです。利用できる別の調査を選んでください。";
 
 const nextWorkErrors: Record<string, string> = {
+  NEXT_WORK_PUBLIC_RESEARCH_ALREADY_RESERVED: "この調査には次の作業が予約済みです。状態を更新してください。",
   NEXT_WORK_EXPIRED: "予約期限が過ぎています。入力を確認して予約し直してください。",
   NEXT_WORK_PREDECESSOR_MISMATCH: "現在のGoalが変わりました。最新の状態を確認してください。",
   NEXT_WORK_SAME_GOAL: "現在のGoalと同じ内容です。次の作業内容や完了条件を確認してください。",
@@ -24,11 +30,12 @@ const nextWorkErrors: Record<string, string> = {
   NEXT_WORK_IDEMPOTENCY_CONFLICT: "この予約とは異なる内容が記録されています。最新の状態を確認してください。",
 };
 
-function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, currentId: string | null | undefined) {
+function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, currentId: string | null | undefined, workKind: WorkKind) {
   switch (row.status) {
-    case "STARTED": return row.targetGoalId === currentId ? "次の材料作業が現在のGoalになりました。" : "次のGoalへ切替中です。";
-    case "HELD": return row.holdReason === "TARGET_GOAL_ALREADY_EXISTS"
-      ? nextWorkErrors.NEXT_WORK_TARGET_ALREADY_EXISTS : "引き継ぎは保留中です。現在のGoalの状態を確認してください。";
+    case "STARTED": return row.targetGoalId === currentId ? `次の${workNames[workKind]}が現在のGoalになりました。` : "次のGoalへ切替中です。";
+    case "HELD":
+      if (row.holdReason !== "TARGET_GOAL_ALREADY_EXISTS") return "引き継ぎは保留中です。現在のGoalの状態を確認してください。";
+      return workKind === "owner-material" ? nextWorkErrors.NEXT_WORK_TARGET_ALREADY_EXISTS : researchTargetExists;
     case "PROMOTED": return "次のGoalへ切替中です。";
     case "QUEUED":
       if (Date.parse(row.expiresAt) <= now) return "予約は期限切れです。";
@@ -36,8 +43,8 @@ function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, curr
   }
 }
 
-function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }:{
-  goalId: string; disabled: boolean; onAccepted: (row: Successor) => void; onCurrentChanged: () => void;
+function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurrentChanged }:{
+  goalId: string; workKind: WorkKind; presets?: string[]; disabled: boolean; onAccepted: (row: Successor) => void; onCurrentChanged: () => void;
 }) {
   const id = useId();
   const [issue, setIssue] = useState("");
@@ -46,6 +53,8 @@ function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef<{ fingerprint: string; idempotencyKey: string; expiresAt: string } | null>(null);
+  const research = workKind === "owner-public-research";
+  const requestAvailable = presets?.includes(text) ?? false;
   function reset() {
     setIssue("");
     setText("");
@@ -55,13 +64,17 @@ function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }
     if (busy || disabled) return;
     setError("");
     const successCriteria = criteria.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (!successCriteria.length || successCriteria.length > 16 || new Set(successCriteria).size !== successCriteria.length || successCriteria.some(line => line.length > 500)) {
+    if (research && !requestAvailable) {
+      setError(researchRequestRequired);
+      return;
+    }
+    if (!research && (!successCriteria.length || successCriteria.length > 16 || new Set(successCriteria).size !== successCriteria.length || successCriteria.some(line => line.length > 500))) {
       setError("完了条件を1行に1件、重複なしで入力してください。最大16件、1件500文字です。");
       return;
     }
     const input = {
-      afterGoalId: goalId, taskScopeId: `issue:${issue}`, text: text.trim(),
-      goalContract: { successCriteria, constraints: [] }, workKind: "owner-material",
+      afterGoalId: goalId, taskScopeId: `issue:${issue}`, workKind, text: research ? text : text.trim(),
+      ...(research ? {} : { goalContract: { successCriteria, constraints: [] } }),
     };
     const fingerprint = JSON.stringify(input);
     if (pending.current?.fingerprint !== fingerprint) {
@@ -78,10 +91,12 @@ function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500) pending.current = null;
         const rejected = response.status === 401 ? "オーナー認証が必要です。" :
-          response.status === 400 ? nextWorkErrors.NEXT_WORK_MATERIAL_REQUEST_REQUIRED :
+          response.status === 400 ? research ? researchRequestRequired : nextWorkErrors.NEXT_WORK_MATERIAL_REQUEST_REQUIRED :
             response.status === 409 ? "予約できません。現在のGoalの状態を確認してください。" :
               "予約の状態を確認できませんでした。同じ入力で再試行できます。";
-        setError(nextWorkErrors[result.message] ?? rejected);
+        setError(research && result.message === "NEXT_WORK_INVALID" ? researchRequestRequired :
+          research && result.message === "NEXT_WORK_TARGET_ALREADY_EXISTS" ? researchTargetExists :
+            nextWorkErrors[result.message] ?? rejected);
         if (result.message === "NEXT_WORK_PREDECESSOR_MISMATCH") onCurrentChanged();
         return;
       }
@@ -101,14 +116,23 @@ function NextMaterialWorkForm({ goalId, disabled, onAccepted, onCurrentChanged }
     <label htmlFor={id + "-issue"}>承認対象のIssue番号</label>
     <input id={id + "-issue"} type="text" inputMode="numeric" pattern="[1-9][0-9]{0,9}" maxLength={10} required
       value={issue} disabled={busy || disabled} onChange={event => setIssue(event.target.value)} />
-    <label htmlFor={id + "-request"}>次の作業内容</label>
-    <textarea id={id + "-request"} rows={2} maxLength={4000} required placeholder="例　材料からWordの報告書を作成して"
-      value={text} disabled={busy || disabled} onChange={event => setText(event.target.value)} />
-    <label htmlFor={id + "-criteria"}>完了条件（1行に1件）</label>
-    <textarea id={id + "-criteria"} rows={3} maxLength={8015} required
-      value={criteria} disabled={busy || disabled} onChange={event => setCriteria(event.target.value)} />
+    {research ? <>
+      <label htmlFor={id + "-request"}>承認済みの調査依頼</label>
+      <select id={id + "-request"} value={requestAvailable ? text : ""} required disabled={busy || disabled}
+        onChange={event => setText(event.target.value)}>
+        <option value="">調査依頼を選ぶ</option>
+        {presets?.map(request => <option key={request} value={request}>{request}</option>)}
+      </select>
+    </> : <>
+      <label htmlFor={id + "-request"}>次の作業内容</label>
+      <textarea id={id + "-request"} rows={2} maxLength={4000} required placeholder="例　材料からWordの報告書を作成して"
+        value={text} disabled={busy || disabled} onChange={event => setText(event.target.value)} />
+      <label htmlFor={id + "-criteria"}>完了条件（1行に1件）</label>
+      <textarea id={id + "-criteria"} rows={3} maxLength={8015} required
+        value={criteria} disabled={busy || disabled} onChange={event => setCriteria(event.target.value)} />
+    </>}
     <p className="muted">この予約は送信から24時間有効です。現在のGoalの検証が終わるまで待機します。</p>
-    <button className="button secondary" type="submit" disabled={busy || disabled || !/^[1-9]\d{0,9}$/.test(issue) || !text.trim() || !criteria.trim()}>{busy ? "受付確認中…" : "このIssueの作業を予約"}</button>
+    <button className="button secondary" type="submit" disabled={busy || disabled || !/^[1-9]\d{0,9}$/.test(issue) || (research ? !requestAvailable : !text.trim() || !criteria.trim())}>{busy ? "受付確認中…" : "このIssueの作業を予約"}</button>
     {error && <p className="jarvis-alert" role="alert">{error}</p>}
   </form>;
 }
@@ -118,7 +142,7 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
   const [message, setMessage] = useState("");
   const [refreshError, setRefreshError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [receipt, setReceipt] = useState<Successor | null>(null);
+  const [receipt, setReceipt] = useState<{ row: Successor; workKind: WorkKind } | null>(null);
   const [lastCompletedGoal, setLastCompletedGoal] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const refreshSequence = useRef(0);
@@ -149,9 +173,19 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
   }, [materialGoalId, onCurrentMaterialGoal]);
 
   const currentId = state?.goalId;
-  const successors = state?.materialSuccessors ?? [];
-  const relatedReceipt = receipt && (receipt.afterGoalId === currentId || receipt.targetGoalId === currentId) ? receipt : null;
-  const rows = relatedReceipt && !successors.some(row => row.id === relatedReceipt.id) ? [...successors, relatedReceipt] : successors;
+  const workTypes = [
+    { workKind: "owner-material", enabled: state?.ownerMaterialGoal && state.materialIntakeEnabled, successors: state?.materialSuccessors, presets: undefined },
+    { workKind: "owner-public-research", enabled: state?.ownerPublicResearchGoal === true, successors: state?.publicResearchSuccessors, presets: state?.publicResearchRequests ?? [] },
+  ] as const;
+  const relatedReceipt = receipt && (receipt.row.afterGoalId === currentId || receipt.row.targetGoalId === currentId) ? receipt : null;
+  const reservations = workTypes.map(type => {
+    const rows = type.successors ?? [];
+    return {
+      ...type,
+      rows: relatedReceipt?.workKind === type.workKind && !rows.some(row => row.id === relatedReceipt.row.id) ? [...rows, relatedReceipt.row] : rows,
+    };
+  });
+  const rows = reservations.flatMap(type => type.rows);
   const awaitingPromotion = rows.some(row => (row.status === "PROMOTED" && Date.parse(row.expiresAt) > now)
     || (row.status === "STARTED" && row.targetGoalId !== currentId));
   const awaitingQueue = rows.some(row => row.status === "QUEUED" && Date.parse(row.expiresAt) > now);
@@ -164,9 +198,9 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     return () => { clearInterval(refreshStatus); controller.abort(); };
   }, [pollDelay, refresh]);
 
-  function reserveAccepted(row: Successor) {
-    setReceipt(row);
-    setMessage("次の材料作業の予約を受け付けました。");
+  function reserveAccepted(row: Successor, workKind: WorkKind) {
+    setReceipt({ row, workKind });
+    setMessage(`次の${workNames[workKind]}の予約を受け付けました。`);
     void refresh();
   }
   async function continueGoal() {
@@ -194,18 +228,25 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
     <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
-    {state && ((state.ownerMaterialGoal && state.materialIntakeEnabled && currentId) || rows.length > 0) && <section aria-label="次の材料作業">
-      <h3>{state.ownerMaterialGoal && state.materialIntakeEnabled ? "次の材料作業を予約" : "予約した次の材料作業"}</h3>
-      {rows.length > 0 && <ul aria-live="polite">{rows.map(row => <li key={row.id}>
-        {nextWorkStatus(row, now, state.goalComplete, currentId)}{" "}
-        <small>予約期限 <time dateTime={row.expiresAt}>{new Date(row.expiresAt).toLocaleString("ja-JP")}</time></small>
-      </li>)}</ul>}
-      {state.materialSuccessors === null && <p role="status">予約の保存状態を取得できません。状態を更新してください。</p>}
-      {state.ownerMaterialGoal && state.materialIntakeEnabled && currentId &&
-        !rows.some(row => row.afterGoalId === currentId && (row.status === "PROMOTED" || (row.status === "QUEUED" && Date.parse(row.expiresAt) > now))) &&
-        <NextMaterialWorkForm key={currentId} goalId={currentId} disabled={busy || state.materialSuccessors === null}
-          onAccepted={reserveAccepted} onCurrentChanged={() => { setMessage(nextWorkErrors.NEXT_WORK_PREDECESSOR_MISMATCH); void refresh(); }} />}
-    </section>}
+    {state && reservations.map(({ workKind, enabled, successors, presets, rows }) => {
+      if (!(enabled && currentId) && rows.length === 0) return null;
+      const name = workNames[workKind];
+      const canReserve = enabled &&
+        !rows.some(row => row.afterGoalId === currentId && (row.status === "PROMOTED" || (row.status === "QUEUED" && Date.parse(row.expiresAt) > now)));
+      return <section key={workKind} aria-label={`次の${name}`}>
+        <h3>{enabled ? `次の${name}を予約` : `予約した次の${name}`}</h3>
+        {rows.length > 0 && <ul aria-live="polite">{rows.map(row => <li key={row.id}>
+          {nextWorkStatus(row, now, state.goalComplete, currentId, workKind)}{" "}
+          <small>予約期限 <time dateTime={row.expiresAt}>{new Date(row.expiresAt).toLocaleString("ja-JP")}</time></small>
+        </li>)}</ul>}
+        {successors === null && <p role="status">予約の保存状態を取得できません。状態を更新してください。</p>}
+        {currentId && canReserve && (presets?.length === 0
+          ? successors !== null && <p className="muted">予約できる承認済みの公開調査はありません。</p>
+          : <NextWorkForm key={currentId} goalId={currentId} workKind={workKind} presets={presets} disabled={busy || successors === null}
+              onAccepted={row => reserveAccepted(row, workKind)}
+              onCurrentChanged={() => { setMessage(nextWorkErrors.NEXT_WORK_PREDECESSOR_MISMATCH); void refresh(); }} />)}
+      </section>;
+    })}
     {state && <CognitiveLearning key={`learning:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     <p role="status" aria-live="polite">{message}</p>
     {refreshError && <p className="jarvis-alert" role="alert">{refreshError}</p>}

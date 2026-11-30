@@ -117,6 +117,17 @@ export function recordApprovedMaterialSuccessor(active: unknown[], intake: Norma
   return next.active;
 }
 
+/** Called inside the existing owner-approved Compass promotion transaction. */
+export function recordApprovedPublicResearchSuccessor(active: unknown[], intake: NormalizedIntake, goal: ActiveGoal): unknown[] {
+  const expected = publicResearchIntakeDigest(intake);
+  if (!expected) throw Error("PUBLIC_RESEARCH_SUCCESSOR_OWNER_CONTRACT_REQUIRED");
+  const decision = decisionFromResolution({ kind: "NEW_GOAL", intent: "GOAL", goal, reason: OWNER_PUBLIC_RESEARCH_GOAL_REASON, intake });
+  const next = recordDecision(active, decision, goal.goalId);
+  if (next.decision.resolution.reason !== OWNER_PUBLIC_RESEARCH_GOAL_REASON ||
+    publicResearchIntakeDigest(next.decision.resolution.intake) !== expected) throw Error("PUBLIC_RESEARCH_SUCCESSOR_INTAKE_CONFLICT");
+  return queueAcceptedWorkRun(next.active, goal.goalId);
+}
+
 function isContextEnvelope(value: unknown): value is ContextEnvelope {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;

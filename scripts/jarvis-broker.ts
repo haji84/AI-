@@ -44,13 +44,13 @@ import { remoteDeviceInventory } from "../src/jarvis/remote-device-inventory.ts"
 import { PendingEnrollment } from "../src/jarvis/pending-enrollment.ts";
 import { CompassStore } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
-import { GoalControllerRuntime, OwnerMaterialGoalConflict, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
+import { GoalControllerRuntime, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
 import type { DevelopmentJob } from "../src/orchestrator/development-job.ts";
 import { residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
-import { CompassApprovedNextWork, approvedNextRuntimeReady } from "../src/orchestrator/approved-next-work.ts";
+import { CompassApprovedNextWork, approvedNextRuntimeReady, type VerifiedPublicResearchCompletion } from "../src/orchestrator/approved-next-work.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassGoalExecutionContextStore } from "../src/orchestrator/compass-goal-execution-context-store.ts";
 import { workRunProgress } from "../src/orchestrator/work-run-state.ts";
@@ -114,6 +114,12 @@ function getCognitive(): Promise<CognitiveService> {
     .then(({ CognitiveService }) => new CognitiveService(compassPath, cognitiveOptions))
     .catch(() => { throw Error("Cognitive cycle unavailable"); });
 }
+async function admittedPublicResearch(text: string) {
+  const options = cognitiveOptions.publicResearch;
+  if (!options) return null;
+  const { prepareCognitivePublicResearchIntake } = await import("../src/gai/cognitive-public-research-outcomes.ts");
+  return prepareCognitivePublicResearchIntake(options, text);
+}
 const ownerRequirements = new OwnerRequirementIntake(compass);
 const specificationPublisher = createSpecificationPublisher({root:fileURLToPath(new URL("../",import.meta.url)),intake:ownerRequirements,token:process.env.GITHUB_TOKEN});
 const goalWorkStates = new CompassWorkStateStoreAdapter(compass);
@@ -167,13 +173,36 @@ async function drainApprovedNextWork(): Promise<void> {
     for (const pending of approvedNextWork.pending()) {
       const materialIntakeEnabled = Boolean(cognitiveOptions.materialIntake);
       const materialPredecessor = pending.status === "QUEUED" && goalDecisions.isOwnerMaterialGoal(pending.afterGoalId);
-      if (materialPredecessor && (!materialIntakeEnabled || compass.getState().status !== "goal_complete")) continue;
-      const promoted = materialPredecessor
-        ? await (await getCognitive()).withVerifiedMaterialCompletion(pending.afterGoalId, evidence =>
-            shuttingDown ? null : approvedNextWork.promote(pending.id, { materialIntakeEnabled, materialCompletion: evidence }))
-        : approvedNextWork.promote(pending.id, { materialIntakeEnabled });
+      const researchPredecessor = pending.status === "QUEUED" && Boolean(goalDecisions.getOwnerPublicResearchDigest(pending.afterGoalId));
+      const researchTarget = publicResearchIntakeDigest(pending.request);
+      if ((materialPredecessor || researchPredecessor) && compass.getState().status !== "goal_complete") continue;
+      if (materialPredecessor && !materialIntakeEnabled) continue;
+      if ((researchTarget || researchPredecessor) && (!cognitiveOptions.publicResearch || residentGoalScheduling.kind !== "compass")) continue;
+      async function promoteResearch(evidence?: VerifiedPublicResearchCompletion) {
+        const target = researchTarget ? await admittedPublicResearch(pending.request.text) : undefined;
+        if (shuttingDown || (researchTarget && !target)) return null;
+        return approvedNextWork.promote(pending.id, { materialIntakeEnabled, publicResearchCompletion: evidence,
+          publicResearchTarget: target ?? undefined });
+      }
+      const promoted = researchPredecessor
+        ? await (await getCognitive()).withVerifiedPublicResearchCompletion(pending.afterGoalId, promoteResearch)
+        : materialPredecessor
+          ? await (await getCognitive()).withVerifiedMaterialCompletion(pending.afterGoalId, evidence =>
+              shuttingDown ? null : approvedNextWork.promote(pending.id, { materialIntakeEnabled, materialCompletion: evidence }))
+          : await promoteResearch();
       if (!promoted || shuttingDown) continue;
       if (promoted.status === "STARTED") break;
+      if (researchTarget) {
+        // Promotion already stored the accepted Goal, intake receipt and queued Work Run atomically.
+        const active = (await new CompassGoalRegistryAdapter(compass).listActive()).find(item => item.goalId === promoted.targetGoalId);
+        if (active && goalDecisions.getOwnerPublicResearchDigest(active.goalId) === researchTarget
+          && scheduleGoalExecution({ action: "CONTINUE_GOAL", goalId: active.goalId,
+            resolution: { kind: "EXISTING_GOAL", intent: "GOAL", goal: active, reason: "approved_public_research_successor", intake: promoted.request } },
+           [{ source: "approved-owner-public-research-successor", taskScopeId: promoted.taskScopeId, text: promoted.request.text }])) {
+          approvedNextWork.started(promoted.id, active.goalId);
+        }
+        break;
+      }
       const localHost = address.family === "IPv6" ? "[::1]" : "127.0.0.1";
       try {
         // Re-enter the existing authenticated Owner intake. Requirement capture,
@@ -881,6 +910,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (body.length > 64_000) return json(response, 413, { message: "work input too large" });
         if (Object.hasOwn(payload, "afterGoalId")) {
           const materialReservation = payload.workKind === "owner-material";
+          const researchReservation = payload.workKind === "owner-public-research";
           if (typeof payload.text !== "string" || (!materialReservation && parseDailyDriverDeviceCommand(payload.text).kind !== "not-device")) {
             return json(response, 409, { accepted: false, message: "次案件はGoalとして受け付けます。端末操作は既存の個別Gateを使用してください。" });
           }
@@ -888,10 +918,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           if (materialReservation && !materialRequest) {
             return json(response, 400, { accepted: false, message: "ExcelやWordなどにまとめる単発の資料作成を入力してください。" });
           }
-          if (materialRequest && !cognitiveOptions.materialIntake) {
+          if (materialRequest && !researchReservation && !cognitiveOptions.materialIntake) {
             return json(response, 503, { accepted: false, message: "このホストでは材料の登録を利用できません。" });
           }
-          const next = approvedNextWork.accept(payload);
+          const research = researchReservation && materialRequest && residentGoalScheduling.kind === "compass" && !shuttingDown
+            ? await admittedPublicResearch(payload.text) : null;
+          if (researchReservation && !research) return json(response, 409, { accepted: false, message: "NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED" });
+          const next = approvedNextWork.accept(payload, research ?? undefined);
           setImmediate(requestApprovedNextWorkDrain);
           return json(response, 202, { accepted: true, action: "QUEUED_SUCCESSOR", successorId: next.id,
             targetGoalId: next.targetGoalId, afterGoalId: next.afterGoalId, executionScheduled: false, status: next.status });
@@ -975,8 +1008,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
         const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
-        const research = artifactRequest && cognitiveOptions.publicResearch
-          ? await (await import("../src/gai/cognitive-public-research-outcomes.ts")).prepareCognitivePublicResearchIntake(cognitiveOptions.publicResearch, text) : null;
+        const research = artifactRequest ? await admittedPublicResearch(text) : null;
         if (research && (payload.goalContract !== undefined || residentGoalScheduling.kind !== "compass"
           || shuttingDown || compass.getState().status === "PAUSED")) {
           return json(response, 409, { accepted: false, message: "登録済みの調査条件と現在の実行状態を確認してください。" });

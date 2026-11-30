@@ -422,9 +422,18 @@ export class CognitivePublicResearchOutcomeCatalog {
 }
 
 type HostResearchConfiguration = CognitivePublicResearchOptions & { manifestPath: string; dataRoot: string };
+export interface PreparedPublicResearchIntake {
+  goal: Goal & { description: string };
+  goalId: string;
+  contractDigest: string;
+}
 
 function requestKey(request: string): string {
   return request.normalize("NFKC").trim().replace(/[。.]$/, "");
+}
+
+export function matchesPublicResearchRequest(request: string, input: string): boolean {
+  return requestKey(request) === requestKey(input);
 }
 
 function presetGoal(manifest: Record<string, unknown>): Goal & { description: string } {
@@ -449,7 +458,7 @@ function presetGoal(manifest: Record<string, unknown>): Goal & { description: st
 async function readHostResearchManifest(path: string) {
   const bytes = await boundedRead(path, 65_536);
   const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  shape(value, ["version", "goalId", "goalDigest", "request", "successCriteria", "constraints", "sources", "outcomes"]);
+  shape(value, ["version", "goalId", "goalDigest", "request", "successCriteria", "constraints", "sources", "outcomes", "presets"]);
   return value;
 }
 
@@ -470,19 +479,58 @@ async function catalogFromHostManifest(manifest: Record<string, unknown>, root: 
   return catalog;
 }
 
+function registeredPresets(manifest: Record<string, unknown>) {
+  if (manifest.version === 2) return [{ manifest, goal: presetGoal(manifest) }];
+  if (manifest.version !== 3) return [];
+  shape(manifest, ["version", "presets"]);
+  if (!Array.isArray(manifest.presets) || !manifest.presets.length || manifest.presets.length > 8) throw Error("Invalid public research presets");
+  const requests = new Set<string>(), paths = new Set<string>();
+  return manifest.presets.map(preset => {
+    shape(preset, ["request", "successCriteria", "constraints", "sources", "outcomes"]);
+    const bound = { version: 2, ...preset };
+    const goal = presetGoal(bound), key = requestKey(goal.description);
+    if (requests.has(key)) throw Error("Duplicate public research request");
+    requests.add(key);
+    if (!Array.isArray(preset.outcomes) || !preset.outcomes.length || preset.outcomes.length > 8) throw Error("Invalid public research outputs");
+    for (const output of preset.outcomes) {
+      shape(output, ["id", "sourceId", "fields", "csvPath", "memoPath", "criteria", "publishedAtField"]);
+      for (const name of [output.csvPath, output.memoPath]) {
+        const location = path(name).normalize("NFC").toLowerCase();
+        if ([...paths].some(seen => seen === location || seen.startsWith(location + "/") || location.startsWith(seen + "/"))) {
+          throw Error("Public research output paths overlap");
+        }
+        paths.add(location);
+      }
+    }
+    return { manifest: bound, goal };
+  });
+}
+
 /** Match the host's one-sentence request before persisting a Goal. No source is acquired at intake. */
-export async function prepareCognitivePublicResearchIntake(config: HostResearchConfiguration, input: string) {
-  const manifest = await readHostResearchManifest(config.manifestPath);
-  if (manifest.version !== 2) return null;
-  const goal = presetGoal(manifest);
-  if (requestKey(goal.description) !== requestKey(input)) return null;
-  const goalId = goalWorkStateId(goal);
-  const catalog = await catalogFromHostManifest(manifest, config.dataRoot, goalId, goal, config);
+export async function prepareCognitivePublicResearchIntake(config: HostResearchConfiguration, input: string): Promise<PreparedPublicResearchIntake | null> {
+  const presets = registeredPresets(await readHostResearchManifest(config.manifestPath));
+  const selected = presets.find(({ goal }) => matchesPublicResearchRequest(goal.description, input));
+  if (!selected) return null;
+  const { goal } = selected, goalId = goalWorkStateId(goal);
+  const catalog = await catalogFromHostManifest(selected.manifest, config.dataRoot, goalId, goal, config);
   return { goal, goalId, contractDigest: catalog.contractDigest };
+}
+
+export async function configuredPublicResearchRequests(config: HostResearchConfiguration) {
+  const presets = registeredPresets(await readHostResearchManifest(config.manifestPath));
+  return Promise.all(presets.map(async ({ manifest, goal }) => {
+    const goalId = goalWorkStateId(goal);
+    await catalogFromHostManifest(manifest, config.dataRoot, goalId, goal, config);
+    return { goalId, request: goal.description };
+  }));
 }
 
 /** Only an existing host-configured path is accepted; models/HTTP never choose
  * the manifest, source policy, data root, or transport implementation. */
 export async function loadCognitivePublicResearchOutcomes(manifestPath: string, root: string, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}) {
-  return catalogFromHostManifest(await readHostResearchManifest(manifestPath), root, goalId, goal, options);
+  const manifest = await readHostResearchManifest(manifestPath);
+  if (manifest.version !== 3) return catalogFromHostManifest(manifest, root, goalId, goal, options);
+  const selected = registeredPresets(manifest).find(preset => goalWorkStateId(preset.goal) === goalId);
+  if (!selected) throw Error("Invalid research Goal or scope");
+  return catalogFromHostManifest(selected.manifest, root, goalId, goal, options);
 }

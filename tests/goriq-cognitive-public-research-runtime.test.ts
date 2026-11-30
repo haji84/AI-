@@ -369,3 +369,82 @@ test("a failed public acquisition retains its canonical WorkState outcome withou
   await assert.rejects(readFile(join(f.dataRoot, "release.csv")), { code: "ENOENT" });
  } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+
+test("two admitted research presets support an approved successor and immutable readback of the first Goal", async () => {
+ const f = await fixture();
+ const { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } = await import("../src/orchestrator/compass-goal-controller.ts");
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { CompassApprovedNextWork } = await import("../src/orchestrator/approved-next-work.ts");
+ const { GoalControllerRuntime } = await import("../src/orchestrator/goal-controller-runtime.ts");
+ const { prepareCognitivePublicResearchIntake } = await import("../src/gai/cognitive-public-research-outcomes.ts");
+ const dbPath = join(f.root, "successor.db"), db = new CompassStore(dbPath);
+ try {
+  const research = f.options.publicResearch!;
+  const first = {
+   request: "公式の一件目を調べて、版をCSVにまとめてください。",
+   successCriteria: ["公式の版と公開日時を照合できる"], constraints: ["承認済みの公開元を読む"],
+   sources: f.manifest.sources, outcomes: [{ ...f.manifest.outcomes[0], criteria: ["criterion-1"] }],
+  };
+  const second = { ...first, request: "公式の二件目を調べて、版をCSVにまとめてください。",
+   outcomes: [{ ...first.outcomes[0], csvPath: "second.csv", memoPath: "second.md" }] };
+  await writeFile(f.manifestPath, JSON.stringify({ version: 2, ...first }));
+  const original = await prepareCognitivePublicResearchIntake(research, first.request);
+  assert.ok(original);
+  await writeFile(f.manifestPath, JSON.stringify({ version: 3, presets: [first, { ...second, outcomes: first.outcomes }] }));
+  await assert.rejects(prepareCognitivePublicResearchIntake(research, first.request), /paths overlap/);
+  await writeFile(f.manifestPath, JSON.stringify({ version: 3, presets: [first, { ...second,
+   outcomes: [{ ...second.outcomes[0], csvPath: "release.csv/second.csv" }] }] }));
+  await assert.rejects(prepareCognitivePublicResearchIntake(research, second.request), /paths overlap/);
+  await writeFile(f.manifestPath, JSON.stringify({ version: 3, presets: [first, { ...second, request: first.request.slice(0, -1) }] }));
+  await assert.rejects(prepareCognitivePublicResearchIntake(research, first.request), /Duplicate public research request/);
+  await writeFile(f.manifestPath, JSON.stringify({ version: 3, presets: [first, second] }));
+  const initial = await prepareCognitivePublicResearchIntake(research, first.request);
+  const following = await prepareCognitivePublicResearchIntake(research, second.request);
+  assert.equal(initial?.contractDigest, original.contractDigest);
+  assert.ok(initial && following);
+  const decisions = new CompassGoalDecisionStoreAdapter(db), runs = new CompassWorkRunStore(db);
+  const controller = new GoalControllerRuntime({ registry: new CompassGoalRegistryAdapter(db), decisionStore: decisions });
+  const accepted = await controller.handle({ source: "jarvis", text: first.request, goalContract: initial.goal,
+   sourceContext: { ownerPublicResearchContractDigest: initial.contractDigest } });
+  assert.equal(accepted.goalId, initial.goalId);
+  const service = new CognitiveService(dbPath, { ...f.options, brain: undefined });
+  const successors = new CompassApprovedNextWork(db);
+  const request = { afterGoalId: initial.goalId, taskScopeId: "issue:1944", text: second.request,
+   workKind: "owner-public-research", idempotencyKey: "fixture-second-research", expiresAt: new Date(Date.now()+60_000).toISOString() };
+  assert.throws(() => successors.accept({ ...request, text: first.request }, following), /NOT_ADMITTED/);
+  assert.throws(() => successors.accept({ ...request, goalContract: initial.goal }, following), /NOT_ADMITTED/);
+  const reservation = successors.accept(request, following);
+  assert.equal(reservation.status, "QUEUED");
+  assert.equal(successors.accept(request, following).id, reservation.id);
+  assert.throws(() => successors.accept({ ...request, idempotencyKey: "duplicate-research" }, following), /ALREADY_RESERVED/);
+  assert.equal(await service.withVerifiedPublicResearchCompletion(initial.goalId, evidence => successors.promote(reservation.id,
+   { publicResearchCompletion: evidence, publicResearchTarget: following })), null, "an unfinished predecessor cannot be retired");
+  assert.equal((await service.continue(initial.goalId)).stopReason, "goal_complete");
+  const run = await runs.getByGoal(initial.goalId);
+  assert.ok(run);
+  await runs.put({ ...run, phase: "COMPLETED" });
+  const saved = (await service.output(initial.goalId, "research-1-csv")).bytes;
+  db.updateState({ status: "PAUSED" });
+  assert.equal(await service.withVerifiedPublicResearchCompletion(initial.goalId, evidence => successors.promote(reservation.id,
+   { publicResearchCompletion: evidence, publicResearchTarget: following })), null, "an owner pause prevents promotion");
+  db.updateState({ status: "goal_complete" });
+  assert.equal(await service.withVerifiedPublicResearchCompletion(initial.goalId, evidence => successors.promote(reservation.id,
+   { publicResearchCompletion: evidence, publicResearchTarget: { ...following, contractDigest: "a".repeat(64) } })), null, "changed target scope must remain held");
+  const promotion = await service.withVerifiedPublicResearchCompletion(initial.goalId, evidence => successors.promote(reservation.id,
+   { publicResearchCompletion: evidence, publicResearchTarget: following }));
+  assert.equal(promotion?.targetGoalId, following.goalId);
+  assert.equal((await runs.getByGoal(following.goalId))?.phase, "QUEUED");
+  assert.equal(decisions.getOwnerPublicResearchDigest(following.goalId), following.contractDigest);
+  const beforeDownload = f.counts().fetches;
+  assert.deepEqual((await service.output(initial.goalId, "research-1-csv")).bytes, saved);
+  assert.equal(f.counts().fetches, beforeDownload, "archive download has no network dependency");
+  assert.equal((await service.status()).publicResearchArchives?.[0]?.goalId, initial.goalId);
+  assert.equal((await service.continue(following.goalId)).stopReason, "goal_complete");
+  assert.equal((await service.output(following.goalId, "research-1-csv")).filename, "second.csv");
+  assert.deepEqual((await service.output(initial.goalId, "research-1-csv")).bytes, saved);
+  await writeFile(join(f.dataRoot, "release.md"), "modified after retirement");
+  await assert.rejects(service.output(initial.goalId, "research-1-csv"), /changed/);
+  assert.equal((await service.output(following.goalId, "research-1-csv")).filename, "second.csv");
+ } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+});
