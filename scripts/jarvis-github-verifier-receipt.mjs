@@ -29,7 +29,11 @@ const PROTECTED = [WORKFLOW, "scripts/jarvis-verifier-live-ci.mjs", "scripts/jar
 const GENERATED = ["docs/verifier-live-result.txt", "tests/verifier-ci-boundary-probe.test.mjs"];
 const RAW_FILES = ["environment.json", "image.json", "runner-result.json", "public-key.pem", "receipt.json", "result.json", ...CHECKS.map(check => `checks/${check}.json`)];
 const ZIP_LIMIT = 64 * 1024 * 1024, LOG_LIMIT = 16 * 1024 * 1024;
-const RETAINED = new Map([["github-artifact.zip", ZIP_LIMIT], ["github-upload-job.log", 8 * 1024 * 1024], ["github-provenance.json", 16384]]);
+const JOB_LOG_LIMIT = 8 * 1024 * 1024, JOB_LOG_ARCHIVE_LIMIT = 16 * 1024 * 1024;
+const JOB_LOG_ENTRY = /^\d{1,3}_independent-verifier-container\.txt$/;
+const JOB_LOG_ESCAPE = "GITHUB_VERIFIER_JOB_LOG_TERMINAL_ESCAPE";
+const GH_ESCAPE_REFUSAL = Buffer.from("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n");
+const RETAINED = new Map([["github-artifact.zip", ZIP_LIMIT], ["github-upload-job.log", JOB_LOG_LIMIT], ["github-provenance.json", 16384]]);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -56,7 +60,13 @@ function ghTransport(path, { maxBytes }) {
       env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_DEBUG: "", GH_PAGER: "cat", PAGER: "cat" },
       stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch { throw Error("GITHUB_VERIFIER_AUTHENTICATED_READ_FAILED"); }
+  } catch (error) {
+    // Match gh's exact terminal guard diagnostic. Authentication failures,
+    // network errors and exhausted process bounds stop the authenticated read.
+    if (path.startsWith(`${API}/actions/jobs/`) && path.endsWith("/logs") && error?.status === 1
+      && error.signal === null && Buffer.isBuffer(error.stderr) && error.stderr.equals(GH_ESCAPE_REFUSAL)) throw Error(JOB_LOG_ESCAPE);
+    throw Error("GITHUB_VERIFIER_AUTHENTICATED_READ_FAILED");
+  }
 }
 
 /** Injection is code-only, like the existing trusted signer transport. A
@@ -75,15 +85,15 @@ export function createGitHubVerifierProvider({ transport = ghTransport } = {}) {
 
 /** Bounded in-memory ZIP decode only. All names/types/ranges are checked
  * before decompression; nothing is extracted or executed on the host. */
-export function readGitHubVerifierArchive(bytes) {
-  assert.ok(Buffer.isBuffer(bytes) && bytes.length >= 22 && bytes.length <= ZIP_LIMIT, "GITHUB_VERIFIER_ARCHIVE_BOUND");
+function readGitHubZipEntries(bytes, { maxBytes, maxEntries, entryLimit }) {
+  assert.ok(Buffer.isBuffer(bytes) && bytes.length >= 22 && bytes.length <= maxBytes, "GITHUB_VERIFIER_ARCHIVE_BOUND");
   let end = -1;
   for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 65557); at--) {
     if (bytes.readUInt32LE(at) === 0x06054b50 && at + 22 + bytes.readUInt16LE(at + 20) === bytes.length) { end = at; break; }
   }
   assert.ok(end >= 0 && bytes.readUInt16LE(end + 4) === 0 && bytes.readUInt16LE(end + 6) === 0, "GITHUB_VERIFIER_ARCHIVE_INVALID");
   const count = bytes.readUInt16LE(end + 10), start = bytes.readUInt32LE(end + 16);
-  assert.ok(count > 0 && count <= 24 && count === bytes.readUInt16LE(end + 8)
+  assert.ok(count > 0 && count <= maxEntries && count === bytes.readUInt16LE(end + 8)
     && start + bytes.readUInt32LE(end + 12) === end, "GITHUB_VERIFIER_ARCHIVE_INVALID");
   let cursor = start, total = 0; const entries = [], seen = new Set();
   for (let index = 0; index < count; index++) {
@@ -93,11 +103,11 @@ export function readGitHubVerifierArchive(bytes) {
     const next = cursor + 46 + length + bytes.readUInt16LE(cursor + 30) + bytes.readUInt16LE(cursor + 32);
     assert.ok(next <= end, "GITHUB_VERIFIER_ARCHIVE_INVALID");
     const encoded = bytes.subarray(cursor + 46, cursor + 46 + length), name = encoded.toString("utf8"), mode = bytes.readUInt32LE(cursor + 38) >>> 16;
-    assert.ok(Buffer.from(name).equals(encoded) && !seen.has(name) && (RAW_FILES.includes(name) || name === "setup-error.log" || name === "checks/")
+    const maximum = entryLimit(name);
+    assert.ok(Buffer.from(name).equals(encoded) && !seen.has(name) && maximum !== null
       && (mode & 0xf000) !== 0xa000 && !(flags & ~0x080e) && [0, 8].includes(method), "GITHUB_VERIFIER_ARCHIVE_PATH_INVALID");
     seen.add(name);
-    const maximum = name.startsWith("checks/") ? LOG_LIMIT : name === "receipt.json" ? 24576 : name === "public-key.pem" ? 8192 : 1024 * 1024;
-    assert.ok(size <= maximum && (name !== "checks/" || size === 0), "GITHUB_VERIFIER_ARCHIVE_BOUND");
+    assert.ok(size <= maximum, "GITHUB_VERIFIER_ARCHIVE_BOUND");
     total += size; assert.ok(total <= 104 * 1024 * 1024, "GITHUB_VERIFIER_ARCHIVE_BOUND");
     const local = bytes.readUInt32LE(cursor + 42);
     assert.ok(local + 30 <= start && bytes.readUInt32LE(local) === 0x04034b50
@@ -105,19 +115,57 @@ export function readGitHubVerifierArchive(bytes) {
     const localLength = bytes.readUInt16LE(local + 26), from = local + 30 + localLength + bytes.readUInt16LE(local + 28), to = from + compressed;
     assert.ok(localLength === length && bytes.subarray(local + 30, local + 30 + localLength).equals(encoded) && from <= to && to <= start
       && ((flags & 8) || bytes.readUInt32LE(local + 14) === crc && bytes.readUInt32LE(local + 18) === compressed && bytes.readUInt32LE(local + 22) === size), "GITHUB_VERIFIER_ARCHIVE_INVALID");
-    entries.push({ name, local, from, to, method, crc, size, maximum }); cursor = next;
+    entries.push({ name, local, from, to, method, crc, size }); cursor = next;
   }
   assert.equal(cursor, end, "GITHUB_VERIFIER_ARCHIVE_INVALID");
   const ranges = [...entries].sort((a, b) => a.local - b.local);
   assert.ok(ranges.every((entry, index) => !index || entry.local >= ranges[index - 1].to), "GITHUB_VERIFIER_ARCHIVE_INVALID");
+  return entries;
+}
+
+function readGitHubZipEntry(bytes, entry) {
+  const compressed = bytes.subarray(entry.from, entry.to);
+  const expanded = entry.method === 0 ? compressed : inflateRawSync(compressed, { maxOutputLength: entry.size + 1 });
+  assert.ok(expanded.length === entry.size && crc32(expanded) === entry.crc, "GITHUB_VERIFIER_ARCHIVE_CRC_INVALID");
+  return Buffer.from(expanded);
+}
+
+export function readGitHubVerifierArchive(bytes) {
+  const entries = readGitHubZipEntries(bytes, { maxBytes: ZIP_LIMIT, maxEntries: 24, entryLimit(name) {
+    if (name === "checks/") return 0;
+    if (!RAW_FILES.includes(name) && name !== "setup-error.log") return null;
+    return name.startsWith("checks/") ? LOG_LIMIT : name === "receipt.json" ? 24576 : name === "public-key.pem" ? 8192 : 1024 * 1024;
+  } });
   const files = new Map();
   for (const entry of entries) {
-    const compressed = bytes.subarray(entry.from, entry.to), expanded = entry.method === 0 ? compressed : inflateRawSync(compressed, { maxOutputLength: entry.maximum + 1 });
-    assert.ok(expanded.length === entry.size && crc32(expanded) === entry.crc, "GITHUB_VERIFIER_ARCHIVE_CRC_INVALID");
-    if (entry.name !== "checks/") files.set(entry.name, Buffer.from(expanded));
+    const expanded = readGitHubZipEntry(bytes, entry);
+    if (entry.name !== "checks/") files.set(entry.name, expanded);
   }
   assert.ok(RAW_FILES.every(name => files.has(name)), "GITHUB_VERIFIER_ARCHIVE_INCOMPLETE");
   return files;
+}
+
+export function readGitHubVerifierJobLogArchive(bytes) {
+  const entries = readGitHubZipEntries(bytes, { maxBytes: JOB_LOG_ARCHIVE_LIMIT, maxEntries: 256, entryLimit(name) {
+    if (/^[A-Za-z]:/.test(name) || /[\\\p{Cc}]/u.test(name)
+      || name.split("/").some(part => !part || part === "." || part === "..")) return null;
+    return JOB_LOG_ENTRY.test(name) ? JOB_LOG_LIMIT : LOG_LIMIT;
+  } });
+  const matches = entries.filter(entry => JOB_LOG_ENTRY.test(entry.name));
+  assert.equal(matches.length, 1, "GITHUB_VERIFIER_JOB_LOG_ARCHIVE_MATCH");
+  return readGitHubZipEntry(bytes, matches[0]);
+}
+
+async function readGitHubVerifierJobLog(api, pins) {
+  try {
+    return await api(`${API}/actions/jobs/${pins.jobId}/logs`, JOB_LOG_LIMIT);
+  } catch (error) {
+    if (error?.message !== JOB_LOG_ESCAPE) throw error;
+  }
+  // The documented attempt archive is binary. Only the unique verifier job's
+  // rollup is decoded, and the caller applies the original upload audit.
+  const archive = await api(`${API}/actions/runs/${pins.runId}/attempts/${pins.runAttempt}/logs`, JOB_LOG_ARCHIVE_LIMIT);
+  return readGitHubVerifierJobLogArchive(archive);
 }
 
 function validatePins(requestBytes, pins, now) {
@@ -152,7 +200,7 @@ function treeEntries(value, expectedSha) {
 }
 
 function auditUploadLog(bytes, pins, artifact) {
-  assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= 8 * 1024 * 1024, "GITHUB_VERIFIER_UPLOAD_LOG_BOUND");
+  assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= JOB_LOG_LIMIT, "GITHUB_VERIFIER_UPLOAD_LOG_BOUND");
   const text = bytes.toString("utf8"); assert.ok(Buffer.from(text).equals(bytes) && !text.includes("\0"), "GITHUB_VERIFIER_UPLOAD_LOG_INVALID");
   const lines = text.split(/\r?\n/).map(line => line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z /, ""));
   const groups = [];
@@ -223,7 +271,7 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
       && merge.parents[1].sha === pins.candidateCommit && merge.tree?.sha === commit.tree.sha, "GITHUB_VERIFIER_PR_MERGE_MISMATCH");
     pullRequestMerge = { commit: merge.sha, parents: merge.parents.map(parent => parent.sha), tree: merge.tree.sha };
   }
-  const jobLog = await api(`${API}/actions/jobs/${pins.jobId}/logs`, 8 * 1024 * 1024);
+  const jobLog = await readGitHubVerifierJobLog(api, pins);
   auditUploadLog(jobLog, pins, artifact);
   const [baseTree, publishedTree] = await Promise.all([json(`/git/trees/${base.tree.sha}?recursive=1`), json(`/git/trees/${commit.tree.sha}?recursive=1`)]);
   const original = treeEntries(baseTree, base.tree.sha), published = treeEntries(publishedTree, commit.tree.sha), requested = new Map(packet.files.map(file => [file.path, file]));

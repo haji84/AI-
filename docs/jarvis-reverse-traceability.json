@@ -1075,7 +1075,7 @@
     },
     {
       "path": "scripts/jarvis-github-verifier-receipt.mjs",
-      "sha256": "fe601499d97462472d96b24d56e0ff6e4ed3d1825f40cfc02ade98c758505505",
+      "sha256": "29101b781f83a57fcc612922393f6b8bac26cee2fe0a3614c4f9004fb45bc519",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
