@@ -144,7 +144,7 @@ function NextWorkForm({ goalId, workKind, presets, refreshRequest, disabled, onA
   </form>;
 }
 
-export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMaterialGoal: (goalId: string | null) => void }) {
+export default function CognitivePanel({ onCurrentGoal }: { onCurrentGoal: (goalId: string | null) => void }) {
   const [state, setState] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState("");
   const [refreshError, setRefreshError] = useState("");
@@ -180,10 +180,10 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
-  const materialGoalId = state ? (state.ownerMaterialGoal === true ? state.goalId : null) : refreshError ? null : undefined;
+  const selectedGoalId = state ? state.goalId : refreshError ? null : undefined;
   useEffect(() => {
-    if (materialGoalId !== undefined) onCurrentMaterialGoal(materialGoalId);
-  }, [materialGoalId, onCurrentMaterialGoal]);
+    if (selectedGoalId !== undefined) onCurrentGoal(selectedGoalId);
+  }, [selectedGoalId, onCurrentGoal]);
 
   const currentId = state?.goalId;
   const workTypes = [
