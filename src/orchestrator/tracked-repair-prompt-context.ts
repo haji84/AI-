@@ -1,6 +1,62 @@
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 export interface TrackedRepairPromptContext {version:1;paddingLines:number}
 interface Source {path:string;content:string}
 interface Slot {path:string;before:string}
+
+const syntaxParser = String.raw`
+import { readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+let compiler;
+try { compiler = createRequire(import.meta.url)(process.argv[1]); } catch {}
+const files = JSON.parse(readFileSync(0, "utf8"));
+for (const [index, file] of files.entries()) {
+  if (compiler) {
+    const parsed = compiler.createSourceFile(file.path, file.content, compiler.ScriptTarget.Latest);
+    const issue = parsed.parseDiagnostics.find(issue => Number.isSafeInteger(issue.start));
+    if (!issue) continue;
+    const { line, character } = parsed.getLineAndCharacterOfPosition(issue.start);
+    console.log(JSON.stringify({ index, code: issue.code, line: line + 1, column: character + 1 }));
+    break;
+  }
+  if (!/\.(ts|mts|cts)$/i.test(file.path)) continue;
+  try {
+    stripTypeScriptTypes(file.content, { mode: "transform" });
+  } catch (error) {
+    if (error?.code !== "ERR_INVALID_TYPESCRIPT_SYNTAX") continue;
+    console.log(JSON.stringify({ index, nodeOnly: true }));
+    break;
+  }
+}
+`;
+
+/** Only parse the caller's attested edit bytes. No candidate modules are loaded or executed. */
+export function describeRejectedSourceSyntax(sources: readonly Source[]): string {
+  const files = sources.filter(file => /^(src|scripts)\/[A-Za-z0-9_./-]+\.(ts|mts|cts|tsx|js|mjs|cjs|jsx)$/i.test(file.path)
+    && !file.path.split("/").some(part => !part || part === "." || part === "..")
+    && file.path.length <= 512 && Buffer.byteLength(file.content) <= 131_072);
+  if (!files.length || files.length > 8) return "";
+  const runtimeDirectory = dirname(fileURLToPath(import.meta.url));
+  const compilerPath = resolve(runtimeDirectory, "../../node_modules/typescript/lib/typescript.js");
+  const parsed = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", syntaxParser, compilerPath], {
+    cwd: runtimeDirectory, input: JSON.stringify(files), encoding: "utf8",
+    env: { NODE_ENV: "production", SystemRoot: process.env.SystemRoot ?? "" }, timeout: 3_000, maxBuffer: 4096, windowsHide: true,
+  });
+  if (parsed.error || parsed.status !== 0 || !parsed.stdout.trim()) return "";
+  try {
+    const { index, code, line, column, nodeOnly } = JSON.parse(parsed.stdout);
+    if (!Number.isSafeInteger(index) || !files[index]) return "";
+    const { path } = files[index];
+    if (nodeOnly === true) return "Host syntax diagnostic: " + path + " could not be parsed by Node's TypeScript parser.";
+    if (![code, line, column].every(value => Number.isSafeInteger(value) && value > 0)) return "";
+    const guidance = code === 1472 ? "Expected catch or finally after try." : "Check syntax at the reported location.";
+    return "Host syntax diagnostic: " + path + ":" + line + ":" + column + " TS" + code + " " + guidance;
+  } catch {
+    return "";
+  }
+}
 
 /** Host-pinned presentation only. Full source hashes, edit scope and prompt limits remain authoritative. */
 export function validateTrackedRepairPromptContext(value:unknown):asserts value is TrackedRepairPromptContext|undefined {

@@ -434,6 +434,45 @@ test("tracked recovery consumes a signed failure with optional evidence, creates
   assert.notEqual(second.change.changeSetId,first.change.changeSetId);
 });
 
+test("a signed syntax failure gives the restarted Builder a bounded diagnosis for the rejected source", async t => {
+  const f = recoveryFixture(t);
+  f.manifest.promptContext = {version: 1, paddingLines: 2};
+  f.repin();
+  const input = { goalId: f.goalId, goal: f.goal, context: [] };
+  const prompts: string[] = [];
+  let calls = 0;
+  const model: typeof fetch = async (url, options) => {
+    if (String(url).endsWith("/apply-template")) {
+      prompts.push(JSON.parse(String(options?.body)).messages[1].content);
+      return new Response(JSON.stringify({prompt: "<|im_start|>assistant\n"}));
+    }
+    const after = ++calls === 1 ? "(() => { try { return 41; } })()" : "42";
+    return new Response(JSON.stringify({model: "fixture-model", stop: true, truncated: false, stop_type: "eos",
+      content: JSON.stringify({edits: [{slot: 1, after}]})}));
+  };
+  const run = () => f.create({fetchImpl: model}).run(input);
+  await run();
+  const rejectedPath = join(f.workspace,"scripts/logic.mjs");
+  const rejected = readFileSync(rejectedPath);
+  const first = await fixtureReceipt(f, f.manifest.verifier.receiptFile, false, payload => {
+    payload.checks.find(check => check.check === "lint")!.status = "failed";
+    payload.checks.find(check => check.check === "typecheck")!.status = "failed";
+  });
+  await run();
+  assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase, "RECOVERING");
+  await run();
+  assert.equal(calls, 2);
+  assert.doesNotMatch(prompts[0]!, /Host syntax diagnostic/);
+  assert.match(prompts[1]!, /Host syntax diagnostic: scripts\/logic\.mjs:1:\d+ TS1472 Expected catch or finally after try\./);
+  assert.match(prompts[1]!, /REJECTED SOURCE scripts\/logic\.mjs/);
+  assert.deepEqual(readFileSync(rejectedPath), rejected);
+  assert.equal(readFileSync(f.manifest.verifier.receiptFile, "utf8"), first.bytes);
+  assert.equal(readFileSync(join(f.recoveryWorkspace,"scripts/logic.mjs"),"utf8"), "export const answer = 42;\n");
+  await fixtureReceipt(f, f.recoveryReceipt);
+  assert.equal((await run()).goalEvaluation?.achieved, true);
+  assert.equal(calls, 2);
+});
+
 test("tracked recovery watches each pinned receipt and refuses path aliases before inference",t=>{
   const f=recoveryFixture(t);
   assert.deepEqual(createResidentReceiptWakes(f.env,process.cwd()).map(w=>w.path),[f.manifest.verifier.receiptFile,f.recoveryReceipt]);

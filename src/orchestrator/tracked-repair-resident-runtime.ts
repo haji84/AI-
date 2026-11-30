@@ -19,7 +19,7 @@ import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-ru
 import { validateSignedLocalVerifierReceipt } from "./signed-local-verifier-receipt.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
 import { isDeepStrictEqual } from "node:util";
-import { renderTrackedRepairSources, validateTrackedRepairPromptContext, type TrackedRepairPromptContext } from "./tracked-repair-prompt-context.ts";
+import { describeRejectedSourceSyntax, renderTrackedRepairSources, validateTrackedRepairPromptContext, type TrackedRepairPromptContext } from "./tracked-repair-prompt-context.ts";
 
 const hash=(bytes:string|Buffer)=>createHash("sha256").update(bytes).digest("hex");
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -244,6 +244,7 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
   const recoveryContext=async(job:DevelopmentJob,attempt:number)=>{
     const history:Array<{changeSetId:string;sourceRevision:string;artifactDigest:string;receiptSha256:string;signature:string;strategyId:string;hypothesis:string}>=[];
     let previousFiles:Array<{path:string;content:string}>=[];
+    let previousSourceCheckFailed = false;
     for(let previous=1;previous<attempt;previous++){
       const failure=job.attempts[previous-1]!,change=await changes.get(candidateId(job.jobId,previous));
       const transition=job.history.find(t=>t.transitionId===job.jobId+":verification-failed:"+change?.changeSetId+":"+failure.signature);
@@ -265,8 +266,9 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
       history.push({changeSetId:change.changeSetId,sourceRevision:change.candidateRevision,artifactDigest:change.artifactDigest,
         receiptSha256:hash(bytes),signature:failure.signature,strategyId:failure.strategyId,hypothesis:failure.hypothesis});
       previousFiles=old.prepared.files.filter(f=>f.path!==bookkeepingPath);
+      previousSourceCheckFailed = evidence.some(check => (check.check === "lint" || check.check === "typecheck") && check.status === "failed");
     }
-    return {digest:hash(JSON.stringify(history)),previousFiles,prompt:history.length?"\nPreviously independently rejected attempts (check names and saved diagnosis; raw check output is not supplied):\n"+
+    return {digest:hash(JSON.stringify(history)),previousFiles,previousSourceCheckFailed,prompt:history.length?"\nPreviously independently rejected attempts (check names and saved diagnosis; raw check output is not supplied):\n"+
       JSON.stringify(history)+(m.promptContext?"\nSOURCE contains baseline excerpts; REJECTED SOURCE shows changed boundaries of the previous rejected candidate, with intervening lines possibly omitted. ":"\nThe SOURCE context is the previous rejected candidate. ")+"Edits still replace the original baseline SLOT text shown above. "+
       "\nUse the frozen regression and diagnosis to produce a different repair. Do not repeat rejected source bytes.\n":""};
   };
@@ -312,12 +314,14 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
           const objective="\nThe trusted frozen regression failed on the original baseline. Objective: "+item.objective+"\n";
           const regression="\nFrozen regression (read-only):\n"+probe.toString("utf8")+"\n";
           // Keep the actual source/slot nearest the response for focused profiles; fixtures are evidence, never edit targets.
-          const prompt=(m.promptContext?regression+"\nRegression fixtures above are read-only examples, not the source to replace. Repair ONLY the following SOURCE/SLOT.\n"+
+          const basePrompt=(m.promptContext?regression+"\nRegression fixtures above are read-only examples, not the source to replace. Repair ONLY the following SOURCE/SLOT.\n"+
             recovery.prompt+sourceContext+objective:sourceContext+objective+recovery.prompt+regression)+
             "Return ONLY JSON {\"edits\":[{\"slot\":1,\"after\":\"replacement text\"}]}. "+
             "Slots identify exact before strings; use each selected slot once. Each after value must be the complete replacement of its selected before text, including declarations and syntax. "+
             "No paths/commands/permissions/tests may be added. Preserve unselected source.";
-          if(Buffer.byteLength(prompt)>30000)throw Error("TRACKED_REPAIR_PROMPT_TOO_LARGE");
+          if(Buffer.byteLength(basePrompt)>30000)throw Error("TRACKED_REPAIR_PROMPT_TOO_LARGE");
+          const diagnostic = recovery.previousSourceCheckFailed ? describeRejectedSourceSyntax(recovery.previousFiles) : "";
+          const prompt = diagnostic && Buffer.byteLength(basePrompt + "\n" + diagnostic) <= 30_000 ? basePrompt + "\n" + diagnostic : basePrompt;
           const admit=input.resourceAdmission??withDevelopmentResourceAdmission;
           const observations:ModelObservation[]=[],ollama=m.model.provider==="ollama";
           // The server must reject a tag retargeted to a remote alias before
