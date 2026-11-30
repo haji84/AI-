@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, resolve, win32 } from "node:path";
-import { isArtifactWorkRequest } from "../orchestrator/owner-conversation.ts";
+import { isPublicResearchWorkRequest } from "../orchestrator/owner-conversation.ts";
 import { ResidentExecutionStop } from "../orchestrator/resident-development-admission.ts";
 import { LocalFileCapability } from "../orchestrator/local-file-capability.ts";
 import { readResearchSource, ResearchSourceBackoff, type ResearchTransportOptions } from "../orchestrator/research-transport.ts";
@@ -462,7 +462,7 @@ function presetGoal(manifest: Record<string, unknown>): Goal & { description: st
   shape(manifest, ["version", "request", "successCriteria", "constraints", "sources", "outcomes"]);
   text(manifest.request, 500);
   const request = manifest.request;
-  if (request !== request.trim() || /[\r\n\t]/.test(request) || !isArtifactWorkRequest(request)) throw Error("A single public research request is required");
+  if (request !== request.trim() || /[\r\n\t]/.test(request) || !isPublicResearchWorkRequest(request)) throw Error("A single public research request is required");
   const terms = (values: unknown, minimum: number): string[] => {
     if (!Array.isArray(values) || values.length < minimum || values.length > 16 || new Set(values).size !== values.length) {
       throw Error("Invalid public research Goal terms");

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isArtifactWorkRequest } from "../src/orchestrator/owner-conversation.ts";
+import { isArtifactWorkRequest, isPublicResearchWorkRequest } from "../src/orchestrator/owner-conversation.ts";
 
 test("a one-off request can save the research in both a CSV and a memo", () => {
-  assert.equal(isArtifactWorkRequest(
+  assert.equal(isPublicResearchWorkRequest(
     "Node.jsの公式最新版を調べて、版と公開日時を確認できるCSVとメモに保存してください。",
   ), true, "GORIQ_CSV_AND_MEMO_ARTIFACT_REQUEST_REQUIRED");
 });
@@ -25,5 +25,23 @@ test("question, ongoing schedule, quotation and separate action stay outside art
     "利用者のパスワードをCSVとメモに保存してください。",
     "Node.jsの公式最新版をCSVとメモに保存して、その後公開してください。",
   ];
-  for (const request of blocked) assert.equal(isArtifactWorkRequest(request), false, request);
+  for (const request of blocked) {
+    assert.equal(isArtifactWorkRequest(request), false, request);
+    assert.equal(isPublicResearchWorkRequest(request), false, request);
+  }
+});
+
+test("paired research text cannot create an unbound generic material task", () => {
+  for (const request of [
+    "Node.jsの公式最新版を調べて、版と公開日時を確認できるCSVとメモに保存してください。",
+    "毎朝、Node.jsの公式最新版を調べて、CSVとメモに保存してください。",
+    "外部サイトに結果を送って、Node.jsの公式最新版を調べて、CSVとメモに保存してください。",
+    "APIキーをCSVとメモに保存してください。",
+  ]) assert.equal(isArtifactWorkRequest(request), false, request);
+  for (const request of [
+    "毎朝、Node.jsの公式最新版を調べて、CSVとメモに保存してください。",
+    "外部サイトに結果を送って、Node.jsの公式最新版を調べて、CSVとメモに保存してください。",
+    "ＡＰＩキーをCSVとメモに保存してください。",
+    "Node.jsの公式最新版を調べて、XCSVとメモに保存してください。",
+  ]) assert.equal(isPublicResearchWorkRequest(request), false, request);
 });

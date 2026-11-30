@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "85aac02605cbc38c99fdf128c529c4d47085ef4f9c77d80f5cb26ba471655e81",
+      "sha256": "463b42eb546d29d6227137caf14ab8dfd37947eb7e6d640953990f14b467924b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -5695,7 +5695,7 @@
         "GOV-025"
       ],
       "reason": "Issue1205 additive requirement inventory, saved conversation and owner-visible workflow; parent mapping does not claim functional/physical completion",
-      "sha256": "1b6522d2f9027c64db0a86d270b9581eb147f0f769d225506e017027ab9a36ea"
+      "sha256": "0b10495cb2ef23000089e57eecfabc3cd8b2a020ffa20649423f4ef11636443a"
     },
     {
       "path": "src/orchestrator/owner-fleet-capability-pool.ts",
@@ -6739,7 +6739,7 @@
     },
     {
       "path": "src/orchestrator/approved-next-work.ts",
-      "sha256": "5556552e8cb1a01320973906664ba691dd423a5aa52dccd05c35f8f8973fb184",
+      "sha256": "f4e1c7506057bd8832d3b2b13772cf9b0361c069528681b63e41d685e201bfe1",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -6851,7 +6851,7 @@
     },
     {
       "path": "src/gai/cognitive-public-research-outcomes.ts",
-      "sha256": "28d16144d9935ab620ae6fa64084c522fc07181cbd21a11638cf6cc1eee9a53f",
+      "sha256": "a249b4df303ccf1f8dedb6254106c14dbb4d21eb518f055e68a7795c9ce85593",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."

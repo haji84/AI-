@@ -12,7 +12,7 @@ import { createSpecificationPublisher } from "./jarvis-spec-publisher.mjs";
 import { fileURLToPath } from "node:url";
 import { loadCanonicalBundle, prepareSpecificationProposal } from "./jarvis-owner-spec-sync.mjs";
 import { OwnerRequirementIntake, matchRequirementCandidates } from "../src/orchestrator/owner-requirement-intake.ts";
-import { isArtifactWorkRequest } from "../src/orchestrator/owner-conversation.ts";
+import { isArtifactWorkRequest, isPublicResearchWorkRequest } from "../src/orchestrator/owner-conversation.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
@@ -931,7 +931,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           if (materialRequest && !researchReservation && !cognitiveOptions.materialIntake) {
             return json(response, 503, { accepted: false, message: "このホストでは材料の登録を利用できません。" });
           }
-          const research = researchReservation && materialRequest && residentGoalScheduling.kind === "compass" && !shuttingDown
+          const research = researchReservation && isPublicResearchWorkRequest(payload.text) && residentGoalScheduling.kind === "compass" && !shuttingDown
             ? await admittedPublicResearch(payload.text, payload.refreshResearch === true ? payload.afterGoalId as string : undefined) : null;
           if (researchReservation && !research) return json(response, 409, { accepted: false, message: "NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED" });
           const next = approvedNextWork.accept(payload, research ?? undefined);
@@ -1018,7 +1018,8 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
         const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
-        let research = artifactRequest ? await admittedPublicResearch(text) : null;
+        const researchRequest = !prepared.input && (artifactRequest || isPublicResearchWorkRequest(text));
+        let research = researchRequest ? await admittedPublicResearch(text) : null;
         if (research && (payload.goalContract !== undefined || residentGoalScheduling.kind !== "compass"
           || shuttingDown || compass.getState().status === "PAUSED")) {
           return json(response, 409, { accepted: false, message: "登録済みの調査条件と現在の実行状態を確認してください。" });
@@ -1050,7 +1051,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           source: "jarvis",
           text: research?.goal.description ?? text,
           idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
-          goalHint: requestedGoalHint || (artifactRequest ? undefined : activeGoal?.goalId),
+          goalHint: requestedGoalHint || (artifactRequest || research ? undefined : activeGoal?.goalId),
           goalContract: research?.goal ?? goalContract,
           ...(research ? { sourceContext: { ownerPublicResearchContractDigest: research.contractDigest } }
             : artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
