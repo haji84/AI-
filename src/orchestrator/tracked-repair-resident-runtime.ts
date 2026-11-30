@@ -166,9 +166,12 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     if(!m.bookkeeping)return undefined;
     const original=readBoundedRuntimeFile(join(m.baselineWorkspace,bookkeepingPath),1048576);
     if(hash(original)!==m.bookkeeping.beforeSha256)throw Error("TRACKED_REPAIR_BOOKKEEPING_BEFORE_PIN_MISMATCH");
-    const document=JSON.parse(original.toString("utf8"));
+    const originalText=original.toString("utf8");
+    const document=JSON.parse(originalText);
     if(!document||!Array.isArray(document.surfaces))throw Error("TRACKED_REPAIR_BOOKKEEPING_ROWS_INVALID");
-    if(JSON.stringify(document,null,2)+"\n"!==original.toString("utf8"))throw Error("TRACKED_REPAIR_BOOKKEEPING_FORMAT_INVALID");
+    // Allow layout whitespace while still rejecting ambiguous data such as duplicate keys.
+    const compact=originalText.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, token=>token[0]==='"'?token:"");
+    if(compact!==JSON.stringify(document))throw Error("TRACKED_REPAIR_BOOKKEEPING_FORMAT_INVALID");
     for(const source of sourceFiles){
       const sourcePin=m.trackedFiles.find(f=>f.path===source.path);if(!sourcePin)throw Error("TRACKED_REPAIR_BOOKKEEPING_SOURCE_INVALID");
       const rows=document.surfaces.filter((row:{path?:unknown})=>row?.path===source.path);
@@ -306,6 +309,8 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
             const content=readBoundedRuntimeFile(join(workspace,f.path),131072).toString("utf8");
             if(hash(content)!==f.beforeSha256)throw Error("TRACKED_REPAIR_BEFORE_PIN_MISMATCH");return {path:f.path,content};
           });
+          // Check the pinned baseline rows before spending an allowed model attempt.
+          updateBookkeeping(files);
           const item=job.workItems.find(item=>item.id===workItemId);
           if(!item)throw Error("TRACKED_REPAIR_WORK_ITEM_UNKNOWN");
           // Reuse unchanged context once, even when a real source file nearly fills the prompt budget.

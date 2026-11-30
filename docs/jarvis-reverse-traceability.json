@@ -6715,7 +6715,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-resident-runtime.ts",
-      "sha256": "9cf89aa5e598c1cff95dc16a622ee4f25272b6b3adc31569f5df2ab91b193d03",
+      "sha256": "4ef60b03618bf0e2965b2a1ebddc83c4d4173705feb33132a82b8262d22bc942",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
