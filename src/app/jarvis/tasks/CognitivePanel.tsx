@@ -11,9 +11,10 @@ type Successor = {
   holdReason?: string;
 };
 type WorkKind = "owner-material" | "owner-public-research";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
 
 const workNames: Record<WorkKind, string> = { "owner-material": "材料作業", "owner-public-research": "公開調査" };
+const refreshResearchChoice = "refresh";
 const researchRequestRequired = "承認済みの調査依頼を選んでください。候補が変わった場合は状態を更新してください。";
 const researchTargetExists = "同じ公開調査の案件が保存済みです。利用できる別の調査を選んでください。";
 
@@ -43,8 +44,8 @@ function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, curr
   }
 }
 
-function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurrentChanged }:{
-  goalId: string; workKind: WorkKind; presets?: string[]; disabled: boolean; onAccepted: (row: Successor) => void; onCurrentChanged: () => void;
+function NextWorkForm({ goalId, workKind, presets, refreshRequest, disabled, onAccepted, onCurrentChanged }:{
+  goalId: string; workKind: WorkKind; presets?: string[]; refreshRequest?: string | null; disabled: boolean; onAccepted: (row: Successor) => void; onCurrentChanged: () => void;
 }) {
   const id = useId();
   const [issue, setIssue] = useState("");
@@ -54,7 +55,8 @@ function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurre
   const [error, setError] = useState("");
   const pending = useRef<{ fingerprint: string; idempotencyKey: string; expiresAt: string } | null>(null);
   const research = workKind === "owner-public-research";
-  const requestAvailable = presets?.includes(text) ?? false;
+  const refreshSelected = research && text === refreshResearchChoice && Boolean(refreshRequest);
+  const researchText = refreshSelected ? refreshRequest : presets?.find(request => "preset:" + request === text);
   function reset() {
     setIssue("");
     setText("");
@@ -64,7 +66,7 @@ function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurre
     if (busy || disabled) return;
     setError("");
     const successCriteria = criteria.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (research && !requestAvailable) {
+    if (research && !researchText) {
       setError(researchRequestRequired);
       return;
     }
@@ -73,7 +75,8 @@ function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurre
       return;
     }
     const input = {
-      afterGoalId: goalId, taskScopeId: `issue:${issue}`, workKind, text: research ? text : text.trim(),
+      afterGoalId: goalId, taskScopeId: `issue:${issue}`, workKind, text: research ? researchText : text.trim(),
+      ...(refreshSelected ? { refreshResearch: true } : {}),
       ...(research ? {} : { goalContract: { successCriteria, constraints: [] } }),
     };
     const fingerprint = JSON.stringify(input);
@@ -118,11 +121,13 @@ function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurre
       value={issue} disabled={busy || disabled} onChange={event => setIssue(event.target.value)} />
     {research ? <>
       <label htmlFor={id + "-request"}>承認済みの調査依頼</label>
-      <select id={id + "-request"} value={requestAvailable ? text : ""} required disabled={busy || disabled}
+      <select id={id + "-request"} value={researchText ? text : ""} required disabled={busy || disabled}
         onChange={event => setText(event.target.value)}>
         <option value="">調査依頼を選ぶ</option>
-        {presets?.map(request => <option key={request} value={request}>{request}</option>)}
+        {presets?.map(request => <option key={request} value={"preset:" + request}>{request}</option>)}
+        {refreshRequest && <option value={refreshResearchChoice}>同じ調査を更新</option>}
       </select>
+      {refreshSelected && <p className="muted">承認済みの公開元から最新の情報を取得し、前回の成果物も残します。</p>}
     </> : <>
       <label htmlFor={id + "-request"}>次の作業内容</label>
       <textarea id={id + "-request"} rows={2} maxLength={4000} required placeholder="例　材料からWordの報告書を作成して"
@@ -132,7 +137,7 @@ function NextWorkForm({ goalId, workKind, presets, disabled, onAccepted, onCurre
         value={criteria} disabled={busy || disabled} onChange={event => setCriteria(event.target.value)} />
     </>}
     <p className="muted">この予約は送信から24時間有効です。現在のGoalの検証が終わるまで待機します。</p>
-    <button className="button secondary" type="submit" disabled={busy || disabled || !/^[1-9]\d{0,9}$/.test(issue) || (research ? !requestAvailable : !text.trim() || !criteria.trim())}>{busy ? "受付確認中…" : "このIssueの作業を予約"}</button>
+    <button className="button secondary" type="submit" disabled={busy || disabled || !/^[1-9]\d{0,9}$/.test(issue) || (research ? !researchText : !text.trim() || !criteria.trim())}>{busy ? "受付確認中…" : "このIssueの作業を予約"}</button>
     {error && <p className="jarvis-alert" role="alert">{error}</p>}
   </form>;
 }
@@ -174,8 +179,8 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
 
   const currentId = state?.goalId;
   const workTypes = [
-    { workKind: "owner-material", enabled: state?.ownerMaterialGoal && state.materialIntakeEnabled, successors: state?.materialSuccessors, presets: undefined },
-    { workKind: "owner-public-research", enabled: state?.ownerPublicResearchGoal === true, successors: state?.publicResearchSuccessors, presets: state?.publicResearchRequests ?? [] },
+    { workKind: "owner-material", enabled: state?.ownerMaterialGoal && state.materialIntakeEnabled, successors: state?.materialSuccessors, presets: undefined, refreshRequest: undefined },
+    { workKind: "owner-public-research", enabled: state?.ownerPublicResearchGoal === true, successors: state?.publicResearchSuccessors, presets: state?.publicResearchRequests ?? [], refreshRequest: state?.publicResearchRefreshRequest },
   ] as const;
   const relatedReceipt = receipt && (receipt.row.afterGoalId === currentId || receipt.row.targetGoalId === currentId) ? receipt : null;
   const reservations = workTypes.map(type => {
@@ -228,7 +233,7 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
     <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
-    {state && reservations.map(({ workKind, enabled, successors, presets, rows }) => {
+    {state && reservations.map(({ workKind, enabled, successors, presets, refreshRequest, rows }) => {
       if (!(enabled && currentId) && rows.length === 0) return null;
       const name = workNames[workKind];
       const canReserve = enabled &&
@@ -240,9 +245,9 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
           <small>予約期限 <time dateTime={row.expiresAt}>{new Date(row.expiresAt).toLocaleString("ja-JP")}</time></small>
         </li>)}</ul>}
         {successors === null && <p role="status">予約の保存状態を取得できません。状態を更新してください。</p>}
-        {currentId && canReserve && (presets?.length === 0
+        {currentId && canReserve && (presets?.length === 0 && !refreshRequest
           ? successors !== null && <p className="muted">予約できる承認済みの公開調査はありません。</p>
-          : <NextWorkForm key={currentId} goalId={currentId} workKind={workKind} presets={presets} disabled={busy || successors === null}
+          : <NextWorkForm key={currentId} goalId={currentId} workKind={workKind} presets={presets} refreshRequest={refreshRequest} disabled={busy || successors === null}
               onAccepted={row => reserveAccepted(row, workKind)}
               onCurrentChanged={() => { setMessage(nextWorkErrors.NEXT_WORK_PREDECESSOR_MISMATCH); void refresh(); }} />)}
       </section>;
