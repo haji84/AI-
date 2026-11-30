@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CompassStore } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
-import { assertIntakeReplayMatches, decisionFromResolution, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON } from "./goal-controller-runtime.ts";
+import { assertIntakeReplayMatches, decisionFromResolution, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON, OWNER_PUBLIC_RESEARCH_GOAL_REASON, publicResearchIntakeDigest } from "./goal-controller-runtime.ts";
 import type {
   ActiveGoal,
   GoalControllerDecision,
@@ -10,6 +10,7 @@ import type {
   NormalizedIntake,
 } from "./goal-controller-runtime.ts";
 import type { SharedContextRecord, SharedContextStatus, SharedContextStore } from "./shared-context.ts";
+import { queueAcceptedWorkRun } from "./compass-work-run-store.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
 import type { WorkStateStore } from "./work-state.ts";
 
@@ -69,6 +70,17 @@ export function hasOwnerMaterialGoal(active: unknown[], goalId: string): boolean
   return Boolean(findMaterialOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId));
 }
 
+function findResearchOrigin(records: DecisionRecord[], goalId: string) {
+  return records.find(({ decision }) => decision.goalId === goalId
+    && decision.resolution.reason === OWNER_PUBLIC_RESEARCH_GOAL_REASON && decision.resolution.kind === "NEW_GOAL"
+    && publicResearchIntakeDigest(decision.resolution.intake));
+}
+
+export function ownerPublicResearchDigest(active: unknown[], goalId: string): string | null {
+  const original = findResearchOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId);
+  return original ? publicResearchIntakeDigest(original.decision.resolution.intake) : null;
+}
+
 function recordDecision(active: unknown[], decision: GoalControllerDecision, activeGoalId?: string): {
   active: unknown[]; decision: GoalControllerDecision;
 } {
@@ -85,9 +97,11 @@ function recordDecision(active: unknown[], decision: GoalControllerDecision, act
     keyDigest, decision: decisionForPersistence(decision, keyDigest), updatedAt: new Date().toISOString(),
   };
   const records = [...envelope.records, next].slice(-MAX_DECISIONS);
-  // Retain the active Goal's original material route when ordinary receipts roll over.
-  const materialOrigin = activeGoalId ? findMaterialOrigin(envelope.records, activeGoalId) : undefined;
-  if (materialOrigin && !records.includes(materialOrigin)) records.splice(0, 1, materialOrigin);
+  // Keep the active Goal's authorized intake route when ordinary receipts roll over.
+  const origin = activeGoalId
+    ? findMaterialOrigin(envelope.records, activeGoalId) ?? findResearchOrigin(envelope.records, activeGoalId)
+    : undefined;
+  if (origin && !records.includes(origin)) records.splice(0, 1, origin);
   return { active: [...active.filter(entry => !isDecisionEnvelope(entry)), { ...envelope, records }], decision };
 }
 
@@ -184,6 +198,10 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
     return hasOwnerMaterialGoal(this.compass.getState().active, goalId);
   }
 
+  getOwnerPublicResearchDigest(goalId: string): string | null {
+    return ownerPublicResearchDigest(this.compass.getState().active, goalId);
+  }
+
   async createGoalAndPut(
     registry: GoalRegistry,
     input: Parameters<GoalRegistry["create"]>[0],
@@ -201,9 +219,15 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
           && !findMaterialOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId)) {
         throw new OwnerMaterialGoalConflict(goalId);
       }
+      const researchDigest = decision.resolution.reason === OWNER_PUBLIC_RESEARCH_GOAL_REASON
+        ? publicResearchIntakeDigest(decision.resolution.intake) : null;
+      if (researchDigest) {
+        if (this.compass.getState().status === "PAUSED") throw Error("Public research intake is paused");
+        if (!created && ownerPublicResearchDigest(active, goalId) !== researchDigest) throw new OwnerMaterialGoalConflict(goalId);
+      }
       const next = recordDecision(active, decision, goalId);
       committed = next.decision;
-      return next.active;
+      return researchDigest ? queueAcceptedWorkRun(next.active, goalId) : next.active;
     });
     if (!committed) throw new Error("Goal intake decision was not committed");
     return committed;

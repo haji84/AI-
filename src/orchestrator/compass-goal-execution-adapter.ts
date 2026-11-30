@@ -5,7 +5,7 @@ import { PersistentWorldModel } from "../gai/world-model.ts";
 import { evaluationPlanDigest, type CognitiveEvaluationPlan } from "../gai/cognitive-evaluation.ts";
 import { loadCognitiveLocalOutcomes, CognitiveLocalOutcomeCatalog } from "../gai/cognitive-local-outcomes.ts";
 import { loadCognitiveLocalWork } from "../gai/cognitive-local-work.ts";
-import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog } from "../gai/cognitive-public-research-outcomes.ts";
+import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchContractUnavailable } from "../gai/cognitive-public-research-outcomes.ts";
 import type { ResearchTransportOptions } from "./research-transport.ts";
 import { resolve, dirname } from "node:path";
 import { CompassStore } from "../compass/store.ts";
@@ -30,7 +30,7 @@ import type { DefinitionOfDoneResult, WorkState } from "./work-state.ts";
 import type { CompletionSource } from './completion-execution.ts';
 import { acquireResidentExecutionWriter, isResidentExecutionWriter, ResidentExecutionStop, type ResidentDevelopmentRunInput, type ResidentExecutionWriter } from "./resident-development-admission.ts";
 import { CompassWorkRunStore } from "./compass-work-run-store.ts";
-import { CompassGoalDecisionStoreAdapter } from "./compass-goal-controller.ts";
+import { CompassGoalDecisionStoreAdapter, ownerPublicResearchDigest } from "./compass-goal-controller.ts";
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
@@ -57,6 +57,8 @@ function heldCognitiveCompletion(report: BoundedRunReport, evaluation: GoalEvalu
 export interface CognitiveRuntimeOptions {
   /** Explicit host opt-in; absent preserves the existing development execution path. */
   useCore?: boolean;
+  /** Internal handoff of the existing Broker executor writer. */
+  writer?: ResidentExecutionWriter;
   stateRoot?: string;
   partition?: CognitivePartition;
   environment?: string;
@@ -90,9 +92,9 @@ export interface DevelopmentRuntimeOptions {
 }
 
 /** Host-selected catalog shared by execution and read-only status validation. */
-export async function loadCognitiveRuntimeWork(options: CognitiveRuntimeOptions, goalId: string, goal: Goal) {
+export async function loadCognitiveRuntimeWork(options: CognitiveRuntimeOptions, goalId: string, goal: Goal, beforePublicResearchWork?: () => Promise<void>) {
   if ([options.localWork, options.localOutcomes, options.materialIntake, options.publicResearch].filter(Boolean).length > 1) throw Error("Choose one local work contract");
-  if (options.publicResearch) return loadCognitivePublicResearchOutcomes(options.publicResearch.manifestPath, options.publicResearch.dataRoot, goalId, goal, { sourcePolicyJson: options.publicResearch.sourcePolicyJson, transport: options.publicResearch.transport });
+  if (options.publicResearch) return loadCognitivePublicResearchOutcomes(options.publicResearch.manifestPath, options.publicResearch.dataRoot, goalId, goal, { sourcePolicyJson: options.publicResearch.sourcePolicyJson, transport: options.publicResearch.transport, beforeWork: beforePublicResearchWork });
   if (options.materialIntake) {
     if (!options.stateRoot || !options.partition) throw Error("Material intake state scope required");
     return (await new CognitiveMaterialIntake(options.stateRoot, options.materialIntake.dataRoot, options.partition).load(goalId, goal))?.catalog;
@@ -266,7 +268,14 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
     const leasePath = `${this.dbPath}.cognitive-run.lock`;
     let writer = this.developmentOptions?.writer;
     try {
-      if (this.cognitiveOptions.useCore === true) releaseLease = await acquireCognitiveLease(leasePath);
+      if (this.cognitiveOptions.useCore === true) {
+        if (this.cognitiveOptions.writer) {
+          if (this.developmentOptions || !isResidentExecutionWriter(this.cognitiveOptions.writer, goalId, leasePath)) {
+            throw Error("COGNITIVE_EXECUTION_WRITER_BINDING_INVALID");
+          }
+          this.cognitiveOptions.writer.assertHeld();
+        } else releaseLease = await acquireCognitiveLease(leasePath);
+      }
       if (this.developmentOptions) {
         if (writer) {
           if (!isResidentExecutionWriter(writer, goalId, leasePath)) throw Error("RESIDENT_EXECUTION_WRITER_BINDING_INVALID");
@@ -292,8 +301,15 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         }
         if (!goal.successCriteria.length) throw Error("作業を始める前に完了条件を登録してください。");
       }
-      // A stopped job never performs even read-only source revalidation.
-      if (this.cognitiveOptions.publicResearch && compass.getState().status === "PAUSED") return { cycles: [], stopReason: "paused" };
+      const researchDigest = ownerPublicResearchDigest(compass.getState().active, authoritativeGoalId);
+      if (researchDigest && (this.cognitiveOptions.useCore !== true || !this.cognitiveOptions.publicResearch || this.developmentOptions)) {
+        throw new PublicResearchContractUnavailable();
+      }
+      if (this.cognitiveOptions.publicResearch) {
+        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
+        if (hold) return { cycles: [], stopReason: hold.stopReason };
+        if (canonicalRequirementBlockers(compass.getState().active, authoritativeGoalId).length) return { cycles: [], stopReason: "blocked" };
+      }
 
       const contextSource: ContextSource = {
         name: "compass-state",
@@ -378,8 +394,23 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         const workState = await workStateStore.get(authoritativeGoalId);
         return workState ? { ...report, goalEvaluation: evaluateGoalFromWorkState(workState) } : report;
       }
-      const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot: this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive"), partition: this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" } }, authoritativeGoalId, goal);
+      const assertResearchActivity = this.cognitiveOptions.publicResearch ? async () => {
+        this.cognitiveOptions.writer?.assertHeld();
+        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
+        if (hold) throw new ResidentExecutionStop(hold.stopReason === "approval_required" ? "human_gate" : hold.stopReason, hold.blocker);
+        const control = compass.getState();
+        if (canonicalRequirementBlockers(control.active, authoritativeGoalId).length
+          || !isDeepStrictEqual(compass.getGoal(), record) || ownerPublicResearchDigest(control.active, authoritativeGoalId) !== researchDigest) {
+          throw new ResidentExecutionStop("blocked", "public_research_authority_changed");
+        }
+      } : undefined;
+      const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot: this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive"), partition: this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" } }, authoritativeGoalId, goal, assertResearchActivity)
+        .catch(error => { if (researchDigest) throw new PublicResearchContractUnavailable(); throw error; });
       if (ownerMaterialGoal && !localWork) throw Error("完了条件に対応する材料を登録してください。");
+      if (localWork instanceof CognitivePublicResearchOutcomeCatalog
+        && (localWork.requiresIntakeReceipt || researchDigest) && localWork.contractDigest !== researchDigest) {
+        throw new PublicResearchContractUnavailable();
+      }
       localWork?.register(registry);
       const verifier = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.verifier(createRuntimeDevelopmentVerifier(), Boolean(this.cognitiveOptions.evaluation)) : localWork?.verifier(createRuntimeDevelopmentVerifier()) ?? createRuntimeDevelopmentVerifier();
       const workStateStore = new CompassWorkStateStoreAdapter(compass);
@@ -473,6 +504,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         workStateStore,
         options: this.goalLoopOptions,
         deferCompletionWriteBack: true,
+        beforeExecution: assertResearchActivity,
       });
       const pending = await state.get(authoritativeGoalId);
       if (pending?.pending_action && localWork) {
@@ -535,6 +567,9 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         stopReason: report.stopReason === "goal_complete" ? "blocked" : report.stopReason,
         goalEvaluation: { ...evaluation, achieved: achieved && report.stopReason !== "goal_complete",
           blockers: [...evaluation.blockers, ...completionGaps], remainingGaps: [...evaluation.remainingGaps, ...completionGaps] } };
+    } catch (error) {
+      if (!(error instanceof ResidentExecutionStop)) throw error;
+      return { cycles: [], stopReason: error.mode === "paused" ? "paused" : error.mode === "human_gate" ? "approval_required" : "blocked" };
     } finally {
       compass.close();
       if (releaseLease) await releaseLease();

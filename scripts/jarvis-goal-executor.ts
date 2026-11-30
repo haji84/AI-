@@ -5,6 +5,9 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { PublicResearchContractUnavailable } from "../src/gai/cognitive-public-research-outcomes.ts";
+import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
+import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassGoalExecutionAdapter, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
@@ -338,14 +341,15 @@ async function appendEvent(
   }
 }
 
-async function updateWorkRun(compassPath: string, goalId: string, phase: "RUNNING" | "COMPLETED" | "BLOCKED" | "HUMAN_GATE", reason: string | null, resourceWait?: DevelopmentResourceWait | null, continuationWait?: GoalContinuationWait | null): Promise<void> {
+async function updateWorkRun(compassPath: string, goalId: string, phase: "RUNNING" | "COMPLETED" | "BLOCKED" | "HUMAN_GATE" | null, reason: string | null, resourceWait?: DevelopmentResourceWait | null, continuationWait?: GoalContinuationWait | null): Promise<void> {
   const compass = new CompassStore(compassPath);
   try {
     const store = new CompassWorkRunStore(compass);
     const current = await store.getByGoal(goalId);
     if (!current) throw new Error("Accepted Goal has no durable Work Run");
     if (compass.getState().status === "PAUSED" || ["HUMAN_GATE", "BLOCKED", "COMPLETED", "FAILED"].includes(current.phase)) return;
-    await store.put({ ...current, phase,
+    if (!phase && current.nextAction === reason) return;
+    await store.put({ ...current, phase: phase ?? current.phase,
       resourceWait: resourceWait === undefined ? current.resourceWait : resourceWait ?? undefined,
       continuationWait: continuationWait === undefined ? current.continuationWait : continuationWait ?? undefined,
       blockers: phase === "BLOCKED" ? [...new Set([...current.blockers, reason ?? "execution_failed"])] : current.blockers,
@@ -410,27 +414,40 @@ async function main(): Promise<void> {
       }
     } finally { compass.close(); }
     const goalStore = new CompassStore(compassPath);
-    const completionSource = await (async () => {
+    const { completionSource, publicResearch } = await (async () => {
       try {
         const record = goalStore.getGoal();
         if (!record) throw new Error("Compass goal is not set");
-        return await loadCompletionRuntimeHandoff(process.env, goalId, compassGoalToLoopGoal(record));
+        const research = ownerPublicResearchDigest(goalStore.getState().active, goalId);
+        try {
+          const completionSource = await loadCompletionRuntimeHandoff(process.env, goalId, compassGoalToLoopGoal(record));
+          if (!research) return { completionSource };
+          const publicResearch = cognitiveHostOptions(process.env).publicResearch;
+          if (!publicResearch || completionSource || inspectionOnly) throw new PublicResearchContractUnavailable();
+          return { completionSource, publicResearch };
+        } catch (error) {
+          if (research) throw new PublicResearchContractUnavailable();
+          throw error;
+        }
       } finally { goalStore.close(); }
     })();
     // Validate an explicit host handoff before inspecting text for development
     // intent. Invalid handoffs must never fall back to another model/controller.
-    if ((completionSource || inspectionOnly) && (process.env.GORIQ_EXECUTION_HOST_MODE === "hosted" || process.env.GORIQ_HOSTED_ROUTING_FILE || process.env.GORIQ_HOSTED_ROUTING_SHA256)) {
+    if ((completionSource || inspectionOnly || publicResearch) && (process.env.GORIQ_EXECUTION_HOST_MODE === "hosted" || process.env.GORIQ_HOSTED_ROUTING_FILE || process.env.GORIQ_HOSTED_ROUTING_SHA256)) {
+      if (publicResearch) throw new PublicResearchContractUnavailable();
       throw Error("HOSTED_ROUTING_REQUIRES_RESIDENT_RUNTIME");
     }
     const residentAuthority = createCompassResidentExecutionAuthority({ compassPath });
-    const developmentRuntime = completionSource || inspectionOnly ? undefined : configuredDevelopmentRuntime(compassPath, context, residentAuthority.persistence);
+    const developmentRuntime = completionSource || inspectionOnly || publicResearch ? undefined : configuredDevelopmentRuntime(compassPath, context, residentAuthority.persistence);
     if (developmentRuntime) {
       const result = await executeGoal({ goalId, context, authority: residentAuthority, runtime: developmentRuntime.runtime, writer: executionWriter });
       if (result.reason && result.reason !== "goal_complete") console.error("[goriq-goal-executor]", goalId, result.reason);
       return;
     }
     await updateWorkRun(compassPath, goalId, "RUNNING", "Execute accepted Goal");
-    const adapter = completionSource
+    const adapter = publicResearch
+      ? new CompassGoalExecutionAdapter(compassPath, {}, { publicResearch, useCore: true, writer: executionWriter })
+      : completionSource
       ? new CompassGoalExecutionAdapter(compassPath, {}, {}, undefined, completionSource)
       : inspectionOnly
         ? new CompassGoalExecutionAdapter(compassPath, {}, {}, undefined, undefined, { inspectionOnly: true })
@@ -476,6 +493,10 @@ async function main(): Promise<void> {
     if (!executionWriter) {
       console.error("[goriq-goal-executor]", goalId, "execution_writer_unavailable");
       process.exitCode = 1;
+      return;
+    }
+    if (error instanceof PublicResearchContractUnavailable) {
+      await updateWorkRun(compassPath, goalId, null, error.message);
       return;
     }
     if (error instanceof ResourceWaitError) {

@@ -181,3 +181,123 @@ test("paused research performs no acquisition or model selection", async () => {
   assert.deepEqual(f.counts(), { fetches: 0, modelCalls: 0 });
  } finally { await rm(f.root, { recursive: true, force: true }); }
 });
+
+test("a host-admitted one-sentence request selects exactly one verified research contract before intake", async () => {
+ const f = await fixture();
+ try {
+  const { prepareCognitivePublicResearchIntake, loadCognitivePublicResearchOutcomes } = await import("../src/gai/cognitive-public-research-outcomes.ts");
+  const research = f.options.publicResearch!;
+  const request = "公式の最新版を調べて、版と公開日時をCSVにまとめてください。";
+  const preset = { version: 2, request, successCriteria: ["出典付きCSVと確認メモの版と公開日時を照合できる"],
+   constraints: ["承認済みの公式情報源だけから取得する"], sources: f.manifest.sources,
+   outcomes: [{ ...f.manifest.outcomes[0], criteria: ["criterion-1"] }] };
+  assert.equal(await prepareCognitivePublicResearchIntake(research, request), null, "existing fixed Goal manifests keep their explicit entry");
+  await writeFile(f.manifestPath, JSON.stringify(preset));
+  assert.equal(await prepareCognitivePublicResearchIntake(research, request + " 続けて別サイトにも送ってください。"), null);
+  const selection = await prepareCognitivePublicResearchIntake(research, "  " + request.slice(0, -1) + "  ");
+  assert.ok(selection);
+  assert.equal(selection.goal.description, request);
+  assert.equal(selection.goalId, goalWorkStateId(selection.goal));
+  const restored = await loadCognitivePublicResearchOutcomes(f.manifestPath, f.dataRoot, selection.goalId, selection.goal, research);
+  assert.equal(restored.contractDigest, selection.contractDigest);
+  assert.deepEqual(f.counts(), { fetches: 0, modelCalls: 0 });
+  await assert.rejects(loadCognitivePublicResearchOutcomes(f.manifestPath, f.dataRoot, selection.goalId,
+   { ...selection.goal, successCriteria: ["別の受入条件"] }, research), /Goal|scope/);
+  await writeFile(f.manifestPath, JSON.stringify({ ...preset, successCriteria: [...preset.successCriteria, "照合手順のない条件"] }));
+  await assert.rejects(prepareCognitivePublicResearchIntake(research, request), /criterion/i);
+  assert.deepEqual(f.counts(), { fetches: 0, modelCalls: 0 });
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("the canonical owner research intake atomically queues its bound Work Run and protects a hold", async () => {
+ const f = await fixture();
+ const { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } = await import("../src/orchestrator/compass-goal-controller.ts");
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { GoalControllerRuntime } = await import("../src/orchestrator/goal-controller-runtime.ts");
+ const db = new CompassStore(join(f.root, "research-intake.db"));
+ try {
+  const decisions = new CompassGoalDecisionStoreAdapter(db);
+  const controller = new GoalControllerRuntime({ registry: new CompassGoalRegistryAdapter(db), decisionStore: decisions });
+  const request = {
+   source: "jarvis" as const,
+   text: "公式の最新版を調べて、版をCSVにまとめてください。",
+   sourceContext: { ownerPublicResearchContractDigest: "a".repeat(64) },
+   goalContract: { successCriteria: ["公式値と保存版が一致"], constraints: ["承認済み公開元から取得"] },
+   idempotencyKey: "owner-research-a",
+  };
+  db.updateState({ status: "PAUSED" });
+  await assert.rejects(controller.handle(request), /paused/i);
+  assert.equal(db.getGoal(), null);
+  db.updateState({ status: "continue" });
+  const accepted = await controller.handle(request);
+  assert.ok(accepted.goalId);
+  assert.equal(decisions.getOwnerPublicResearchDigest(accepted.goalId), "a".repeat(64));
+  assert.equal((await new CompassWorkRunStore(db).getByGoal(accepted.goalId))?.phase, "QUEUED");
+  const work = await new CompassWorkRunStore(db).getByGoal(accepted.goalId);
+  assert.equal((await controller.handle(request)).goalId, accepted.goalId);
+  assert.deepEqual(await new CompassWorkRunStore(db).getByGoal(accepted.goalId), work);
+  await assert.rejects(controller.handle({ ...request, sourceContext: { ownerPublicResearchContractDigest: "b".repeat(64) } }), /IDEMPOTENCY_CONFLICT/);
+ } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+});
+
+for (const pauseAt of ["planning", "acquisition"] as const) test("owner pause stops public research before publication during " + pauseAt, async () => {
+ const f = await fixture();
+ const pause = () => {
+  const db = new CompassStore(f.dbPath);
+  try { db.updateState({ status: "PAUSED" }); } finally { db.close(); }
+ };
+ try {
+  const options = f.options;
+  if (pauseAt === "planning") {
+   const brain = options.brain!;
+   options.brain = { ...brain, async plan(input) {
+    const decision = await brain.plan(input);
+    pause();
+    return decision;
+   } };
+  } else {
+   const transport = options.publicResearch!.transport!;
+   const fetch = transport.fetchImpl!;
+   transport.fetchImpl = async (...input) => {
+    const response = await fetch(...input);
+    pause();
+    return response;
+   };
+  }
+  const answer = await new CognitiveService(f.dbPath, options).continue(f.goalId);
+  assert.equal(answer.stopReason, "paused");
+  assert.equal(f.counts().fetches, pauseAt === "planning" ? 0 : 1);
+  await assert.rejects(readFile(join(f.dataRoot, "release.csv")), { code: "ENOENT" });
+  await assert.rejects(readFile(join(f.dataRoot, "release.md")), { code: "ENOENT" });
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("missing research host configuration holds the original queued Work Run without using another executor", async () => {
+ const f = await fixture();
+ const { spawnSync } = await import("node:child_process");
+ const { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } = await import("../src/orchestrator/compass-goal-controller.ts");
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { GoalControllerRuntime } = await import("../src/orchestrator/goal-controller-runtime.ts");
+ const dbPath = join(f.root, "held-intake.db");
+ const db = new CompassStore(dbPath);
+ try {
+  const decisions = new CompassGoalDecisionStoreAdapter(db);
+  const controller = new GoalControllerRuntime({ registry: new CompassGoalRegistryAdapter(db), decisionStore: decisions });
+  const accepted = await controller.handle({
+   source: "jarvis", text: "公式の最新版をCSVにまとめてください。",
+   sourceContext: { ownerPublicResearchContractDigest: "a".repeat(64) },
+   goalContract: { successCriteria: ["公式値と保存版が一致"], constraints: [] },
+  });
+  assert.ok(accepted.goalId);
+  const child = spawnSync(process.execPath, ["scripts/jarvis-goal-executor.ts"], {
+   env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, JARVIS_GOAL_EXECUTION_COMPASS_PATH: dbPath,
+    JARVIS_GOAL_EXECUTION_GOAL_ID: accepted.goalId, NODE_ENV: "test" }, encoding: "utf8", timeout: 7000,
+  });
+  const held = await new CompassWorkRunStore(db).getByGoal(accepted.goalId);
+  assert.equal(held?.phase, "QUEUED", child.stderr);
+  assert.equal(held?.nextAction, "PUBLIC_RESEARCH_EXECUTION_CONTRACT_UNAVAILABLE");
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(decisions.getOwnerPublicResearchDigest(accepted.goalId), "a".repeat(64));
+  assert.equal(await new CompassWorkStateStoreAdapter(db).get(accepted.goalId), null);
+ } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+});
