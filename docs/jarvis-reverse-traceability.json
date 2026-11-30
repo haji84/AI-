@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "f69c865fb1e68b7c51f9110a3681d3e031594937121a7957e24d5411ac506072",
+      "sha256": "85aac02605cbc38c99fdf128c529c4d47085ef4f9c77d80f5cb26ba471655e81",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "a7f7d478734082d1d4b9dbbb0263d1d3fb74048610890631431f047da25918fe",
+      "sha256": "c0d60fe23970e92394ba91a1af87d06d73840157bd9ea16d5767741e2e2cdc02",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -3140,7 +3140,7 @@
     },
     {
       "path": "src/gai/cognitive-service.ts",
-      "sha256": "b97571e98f5a630cf964ec749effb55d86dd837759870c2d0441c2b8c02ce119",
+      "sha256": "dc252525925630d73ad18adca27e855a2210dae6fa0036b8a066d25e35f6a73d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -4959,7 +4959,7 @@
     },
     {
       "path": "src/orchestrator/cognitive-proxy.ts",
-      "sha256": "7c2d48ab7ce026ce26fd1e782d75c7778f04719751ffa330c593af8b41197d38",
+      "sha256": "05c8c9fe6a910ab1e141daaaa6300b936a54143ceceeefee78cfe14d7b5b3294",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"

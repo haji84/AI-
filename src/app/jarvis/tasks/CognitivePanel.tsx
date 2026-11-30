@@ -11,7 +11,8 @@ type Successor = {
   holdReason?: string;
 };
 type WorkKind = "owner-material" | "owner-public-research";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type StatusView = "live" | "progress";
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; workInProgress?: boolean; publicResearchSnapshotOnly?: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
 
 const workNames: Record<WorkKind, string> = { "owner-material": "材料作業", "owner-public-research": "公開調査" };
 const refreshResearchChoice = "refresh";
@@ -151,11 +152,16 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
   const [lastCompletedGoal, setLastCompletedGoal] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const refreshSequence = useRef(0);
-  const refresh = useCallback(async (cancel?: AbortSignal) => {
+  const liveRefresh = useRef<number | null>(null);
+  const observedReceipt = useRef<typeof receipt>(null);
+  const refresh = useCallback(async (cancel?: AbortSignal, view: StatusView = "live") => {
+    if (view === "progress" && liveRefresh.current !== null) return false;
     const sequence = ++refreshSequence.current;
+    if (view === "live") liveRefresh.current = sequence;
     const timeout = AbortSignal.timeout(8000);
+    const path = view === "progress" ? "/api/jarvis/cognitive?view=progress" : "/api/jarvis/cognitive";
     try {
-      const r = await fetch("/api/jarvis/cognitive", { cache: "no-store", signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout });
+      const r = await fetch(path, { cache: "no-store", signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout });
       const b = await r.json();
       if (cancel?.aborted || sequence !== refreshSequence.current) return false;
       if (!r.ok) throw Error(b.message || "認知状態を取得できません");
@@ -164,6 +170,7 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
       if (!cancel?.aborted && sequence === refreshSequence.current) setRefreshError(e instanceof Error ? e.message : "認知状態を取得できません");
       return false;
     } finally {
+      if (liveRefresh.current === sequence) liveRefresh.current = null;
       if (!cancel?.aborted && sequence === refreshSequence.current) setNow(Date.now());
     }
   }, []);
@@ -191,22 +198,40 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     };
   });
   const rows = reservations.flatMap(type => type.rows);
-  const awaitingPromotion = rows.some(row => (row.status === "PROMOTED" && Date.parse(row.expiresAt) > now)
-    || (row.status === "STARTED" && row.targetGoalId !== currentId));
-  const awaitingQueue = rows.some(row => row.status === "QUEUED" && Date.parse(row.expiresAt) > now);
-  const justFinished = state?.goalComplete || lastCompletedGoal === currentId;
-  const pollDelay = awaitingPromotion || (awaitingQueue && justFinished && !state?.blockers.length) ? 4000 : awaitingQueue ? 30000 : 0;
+  const followingResult = state?.workInProgress === true && !state.goalComplete && !state.blockers.length;
+  const pollRows = rows.filter(row => Date.parse(row.expiresAt) > now
+    && (row.status === "QUEUED" || row.status === "PROMOTED"
+      || (row.status === "STARTED" && (row.targetGoalId !== currentId || followingResult))));
+  const justFinished = Boolean(state?.publicResearchRefreshRequest)
+    || ((state?.goalComplete || lastCompletedGoal === currentId) && !state?.blockers.length);
+  const pollDelay = !pollRows.length ? 0 : justFinished || pollRows.some(row => row.status !== "QUEUED") ? 4000 : 30000;
+  const pollUntil = Math.max(0, ...pollRows.map(row => Date.parse(row.expiresAt)));
   useEffect(() => {
-    if (!pollDelay) return;
+    const newReceipt = receipt !== null && observedReceipt.current !== receipt;
+    if (!pollDelay && !newReceipt) return;
     const controller = new AbortController();
-    const refreshStatus = setInterval(() => void refresh(controller.signal), pollDelay);
-    return () => { clearInterval(refreshStatus); controller.abort(); };
-  }, [pollDelay, refresh]);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = (delay: number) => { timer = setTimeout(poll, delay); };
+    async function poll() {
+      const checkReceipt = receipt !== null && observedReceipt.current !== receipt;
+      const remaining = pollUntil - Date.now();
+      if (!checkReceipt && remaining <= 0) {
+        setNow(Date.now());
+        return;
+      }
+      if (checkReceipt) observedReceipt.current = receipt;
+      await refresh(controller.signal, "progress");
+      if (pollDelay && !controller.signal.aborted) {
+        schedule(Math.max(0, Math.min(pollDelay, pollUntil - Date.now())));
+      }
+    }
+    schedule(newReceipt ? 0 : Math.max(0, Math.min(pollDelay, pollUntil - Date.now())));
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [pollDelay, pollUntil, receipt, refresh]);
 
   function reserveAccepted(row: Successor, workKind: WorkKind) {
     setReceipt({ row, workKind });
     setMessage(`次の${workNames[workKind]}の予約を受け付けました。`);
-    void refresh();
   }
   async function continueGoal() {
     if (!state?.goalId || state.goalComplete || busy) return;
@@ -225,7 +250,7 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     <div className="jarvis-screen-heading compact"><div><p className="eyebrow">COGNITIVE CORE</p><h2>考える・試す・学ぶ</h2>
       <p className="muted">{state?.goalTitle || "現在のGoalはありません"}</p></div>
       <button className="button secondary" disabled={busy} onClick={() => void refresh()}>状態を更新</button></div>
-    <dl><dt>動作状態</dt><dd>{state?.goalComplete ? "完了条件を検証済み" : state?.mode === "DEGRADED" ? "利用できるローカル機能で継続" : state?.mode ?? "取得中"}</dd>
+    <dl><dt>動作状態</dt><dd>{state?.goalComplete ? (state.publicResearchSnapshotOnly ? "保存済みの検証結果" : "完了条件を検証済み") : state?.mode === "DEGRADED" ? "利用できるローカル機能で継続" : state?.mode ?? "取得中"}</dd>
       <dt>外部AIなしの完了率</dt><dd>{rate === null || rate === undefined ? "未計測" : Math.round(rate * 100) + "%"}{state ? "（対象 " + state.metrics.goals + " Goal）" : ""}</dd>
       <dt>次の作業</dt><dd>{state?.nextAction ?? "受付待ち"}</dd></dl>
     {state?.blockers.length ? <p className="jarvis-alert">{state.blockers.join(" / ")}</p> : null}

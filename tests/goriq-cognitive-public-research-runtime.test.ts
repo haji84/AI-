@@ -87,6 +87,63 @@ test("completed research is revalidated and a changed artifact cannot inherit st
  } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
+test("automatic progress reads verify the saved edition without re-contacting its source", async () => {
+ const f = await fixture();
+ try {
+  const service = new CognitiveService(f.dbPath, f.options);
+  assert.equal((await service.continue(f.goalId)).stopReason, "goal_complete");
+  const reads = f.counts().fetches;
+  f.changeVersion();
+  for (let count = 0; count < 4; count++) {
+   const progress = await service.status("progress");
+   assert.equal(progress.goalComplete, true);
+   assert.equal(progress.publicResearchSnapshotOnly, true);
+   assert.equal(progress.publicResearchOutputs?.length, 2);
+  }
+  assert.equal(f.counts().fetches, reads, "automatic observations do not spend the source's request quota");
+  const current = await service.status();
+  assert.equal(current.goalComplete, false, "an explicit check still detects changed source values");
+  assert.equal(current.publicResearchSnapshotOnly, undefined);
+  assert.equal(f.counts().fetches, reads + 1);
+  await writeFile(join(f.dataRoot, "release.csv"), "changed after completion");
+  const damaged = await service.status("progress");
+  assert.equal(damaged.goalComplete, false);
+  assert.equal(damaged.publicResearchOutputs, undefined);
+  assert.equal(f.counts().fetches, reads + 1);
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("progress follows active Work Runs and respects the owner's pause and terminal states", async () => {
+ const f = await fixture();
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { createQueuedWorkRun } = await import("../src/orchestrator/work-run-state.ts");
+ const db = new CompassStore(f.dbPath);
+ try {
+  const service = new CognitiveService(f.dbPath, f.options);
+  const runs = new CompassWorkRunStore(db);
+  const queued = createQueuedWorkRun(f.goalId);
+  assert.equal((await service.status("progress")).workInProgress, false);
+  await runs.put(queued);
+  db.updateState({ status: "IN_PROGRESS" });
+  assert.equal((await service.status("progress")).workInProgress, true);
+  db.updateState({ status: "PAUSED" });
+  assert.equal((await service.status("progress")).workInProgress, false);
+  db.updateState({ status: "IN_PROGRESS" });
+  for (const phase of ["COMPLETED", "HUMAN_GATE", "BLOCKED", "FAILED"] as const) {
+   await runs.put({ ...queued, phase });
+   assert.equal((await service.status("progress")).workInProgress, false);
+  }
+  await runs.put(queued);
+  const { OwnerRequirementIntake } = await import("../src/orchestrator/owner-requirement-intake.ts");
+  const intake = new OwnerRequirementIntake(db);
+  intake.capture(intake.prepare("承認", "pending-requirement", { decision: "accept", statement: "確定した要件を仕様に反映する" }), f.goalId, []);
+  const waiting = await service.status("progress");
+  assert.equal(waiting.workInProgress, false);
+  assert.match(waiting.blockers.join(" "), /spec_sync_pending|要件.*仕様/);
+  assert.equal(f.counts().fetches, 0);
+ } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+});
+
 test("only the current completed research Goal can download its verified CSV and memo offline", async () => {
  const f = await fixture(); try {
   const service = new CognitiveService(f.dbPath, f.options);

@@ -6,7 +6,8 @@ import { CognitiveMaterialIntake } from "./cognitive-material-intake.ts";
 import { CognitiveHistoricalLearningStore } from "./cognitive-history.ts";
 import { acquireCognitiveLease } from "./cognitive-lease.ts";
 import { CompassWorkStateStoreAdapter } from "../orchestrator/compass-work-state-store.ts";
-import { CompassWorkRunStore } from "../orchestrator/compass-work-run-store.ts";
+import { CompassWorkRunStore, readStoredWorkRun } from "../orchestrator/compass-work-run-store.ts";
+import type { CognitiveStatusView } from "../orchestrator/cognitive-proxy.ts";
 import { canonicalRequirementBlockers } from "../orchestrator/owner-requirement-canonical.ts";
 import { evaluateGoalFromWorkState } from "../orchestrator/goal-evaluator.ts";
 import type { WorkState } from "../orchestrator/work-state.ts";
@@ -57,7 +58,7 @@ export class CognitiveService {
     return work?.goalId === goalId && work.status === "COMPLETED"
       && work.childWorkItems.every(item => item.status === "COMPLETED") && evaluateGoalFromWorkState(work).achieved ? work : null;
   }
-  async status() {
+  async status(view: CognitiveStatusView = "live") {
     await this.validateStateRoot();
     const compass = new CompassStore(this.dbPath);
     try {
@@ -86,7 +87,8 @@ export class CognitiveService {
                 publicResearchOutputs = await current.verifiedOutputs(verifiedIds, work.verificationResults);
                 publicResearchWork = work;
               }
-              if (control.status === "goal_complete" && (!work || !await current.revalidateCompleted(verifiedIds, work.verificationResults))) {
+              if (control.status === "goal_complete" && (!work ||
+                (view === "live" && !await current.revalidateCompleted(verifiedIds, work.verificationResults)))) {
                 configurationBlocker = "公開情報または成果物の再検証に失敗しました。保存済みの成果物を保持して確認してください。";
               }
             }
@@ -159,17 +161,25 @@ export class CognitiveService {
       if (!isDeepStrictEqual(record, compass.getGoal())) throw Error("現在のGoalが変わりました。状態を更新してください。");
       // A verified edition can be refreshed even when the current source values have changed.
       const publicResearchRefreshRequest = control.status === "goal_complete" && publicResearchOutputs?.length ? activeResearchRequest ?? null : null;
+      const activeControl = control.status === null || ["ACTIVE", "IN_PROGRESS", "RUNNING", "VERIFYING"].includes(control.status);
+      const run = goalId && activeControl ? readStoredWorkRun(control.active, goalId) : null;
+      const activeRun = run && ["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(run.phase);
+      const waitingForSpec = Boolean(activeRun && goalId && canonicalRequirementBlockers(control.active, goalId).length);
+      const workInProgress = Boolean(activeRun && !run.blockers.length && !control.blockers.length && !waitingForSpec && !configurationBlocker);
       return { goalId, goalDigest: goal ? cognitiveDigest(goal) : null,
         ownerMaterialGoal: !!goalId && hasOwnerMaterialGoal(control.active, goalId),
         criteria: goal?.successCriteria.map((description, i) => ({ id: `criterion-${i + 1}`, description })) ?? [],
         materialIntakeEnabled: Boolean(this.options.materialIntake), materials, materialArchives, materialSuccessors,
         ...(publicResearchOutputs ? { publicResearchOutputs } : {}),
+        ...(view === "progress" && publicResearchOutputs?.length ? { publicResearchSnapshotOnly: true } : {}),
         ...(this.options.publicResearch ? { ownerPublicResearchGoal, publicResearchRequests, publicResearchSuccessors, publicResearchArchives, publicResearchRefreshRequest } : {}),
         goalRefinementAvailable,
         historyImportEnabled: Boolean(this.options.historyImport), history,
-        goalTitle: goal?.title ?? null, busy: this.busy, goalComplete: !configurationBlocker && (!localConfigured || Boolean(state?.execution_contract_digest)) && control.status === "goal_complete",
+        goalTitle: goal?.title ?? null, busy: this.busy, workInProgress,
+        goalComplete: !configurationBlocker && (!localConfigured || Boolean(state?.execution_contract_digest)) && control.status === "goal_complete",
         mode: configurationBlocker ? "DEGRADED" : state?.mode ?? "READY", attempts: state?.attempts.length ?? 0,
-        nextAction: state?.next_action ?? null, blockers: [...(state?.blockers ?? []), ...(configurationBlocker ? [configurationBlocker] : [])],
+        nextAction: state?.next_action ?? null, blockers: [...(state?.blockers ?? []), ...(configurationBlocker ? [configurationBlocker] : []),
+          ...(waitingForSpec ? ["承認済み要件の仕様反映を待っています。"] : [])],
         confidence: state?.confidence ?? null, updatedAt: state?.updated_at ?? null,
         externalAIEnabled: this.options.allowExternalAI === true,
         recentAttempts: state?.attempts.slice(-16).map(a => ({ id: a.id, actionId: a.actionId, verified: a.verified, success: a.success })) ?? [],
