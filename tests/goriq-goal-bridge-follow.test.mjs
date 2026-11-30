@@ -48,6 +48,7 @@ test("Goal Bridge follows the authenticated current Goal and projects scoped Job
   await t.test("saved stages, known completions, and actual verification wait are visible together", () => {
     const html = details(sample());
     assert.match(html, /この端末の保存済みJob/);
+    assert.match(html, /aria-label="この端末の保存済みJob"[^>]*color:var\(--jarvis-theme-text\);background:var\(--jarvis-theme-bg\)/);
     assert.match(html, /job-awaiting-evidence/);
     assert.match(html, /検証中/);
     assert.match(html, /承認待ち/);

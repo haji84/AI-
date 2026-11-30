@@ -79,14 +79,15 @@ export function GoalWorkDetails({ result, selectedId }: { result: WorkResponse; 
       <tr><th>Evidence</th><td>{run.evidenceRefs.length ? run.evidenceRefs.join(" / ") : "-"}</td></tr>
       <tr><th>最終更新</th><td>{run.updatedAt}</td></tr>
     </tbody></table></div>
-    {jobs && jobs.length > 0 && <section aria-label="この端末の保存済みJob">
+    {jobs && jobs.length > 0 && <section aria-label="この端末の保存済みJob"
+      style={{ color: "var(--jarvis-theme-text)", background: "var(--jarvis-theme-bg)", borderRadius: "12px", padding: "12px 16px" }}>
       <h3>この端末の保存済みJob</h3>
       <ul>{jobs.map(job => {
         const expiresAt = job.approvalScope?.expiresAt;
         return <li key={job.jobId}>
           <strong>{jobPhaseLabels[job.phase]}</strong>{" "}<code style={{ overflowWrap: "anywhere" }}>{job.jobId}</code>
           {typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt)) &&
-            <p className="muted">実行承認期限 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString("ja-JP")}</time></p>}
+            <p>実行承認期限 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString("ja-JP")}</time></p>}
         </li>;
       })}</ul>
     </section>}
