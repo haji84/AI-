@@ -1,12 +1,16 @@
 import { evaluateWorkerResourcePlacement, type WorkerResourceSnapshot } from "../gai/worker-runtime.ts";
 import {
+  ANDROID_STATUS_WINDOW_MS,
   JARVIS_MAX_NODES,
+  isUntargetedAndroidStatus,
   type JarvisAndroidNodeContractV1,
   type JarvisCapability,
   type JarvisNode,
   type JarvisNodeKind,
   type JarvisTask,
 } from "./types.ts";
+
+type TaskPlacement = Pick<JarvisTask, "type" | "requiredCapabilities" | "resourceRequirements" | "preferredKinds" | "targetNodeId">;
 
 function hasCapabilities(node: JarvisNode, required: JarvisCapability[]): boolean {
   return required.every((capability) => node.capabilities.includes(capability));
@@ -175,7 +179,7 @@ function resourceSnapshot(node: JarvisNode): WorkerResourceSnapshot {
   };
 }
 
-function resourceEvaluation(node: JarvisNode, task: JarvisTask) {
+function resourceEvaluation(node: JarvisNode, task: TaskPlacement) {
   return evaluateWorkerResourcePlacement({
     resources: resourceSnapshot(node),
     requirements: task.resourceRequirements,
@@ -185,7 +189,7 @@ function resourceEvaluation(node: JarvisNode, task: JarvisTask) {
   });
 }
 
-function nodeScore(node: JarvisNode, task: JarvisTask): number {
+function nodeScore(node: JarvisNode, task: TaskPlacement): number {
   const resource = resourceEvaluation(node, task);
   let score = resource.score;
   if (node.status === "ready") score += 20;
@@ -304,7 +308,7 @@ export class JarvisFleetManager {
     return structuredClone(updated);
   }
 
-  select(task: JarvisTask): JarvisNode | undefined {
+  select(task: TaskPlacement, now = new Date()): JarvisNode | undefined {
     if (task.targetNodeId) {
       const target = this.nodes.get(task.targetNodeId);
       if (!target || target.status === "offline" || target.status === "disabled") return undefined;
@@ -313,8 +317,15 @@ export class JarvisFleetManager {
       return structuredClone(target);
     }
 
+    const androidStatus = isUntargetedAndroidStatus(task);
+    const matchesHeartbeat = (node: JarvisNode) => {
+      if (!androidStatus) return true;
+      const age = now.getTime() - Date.parse(node.lastSeenAt);
+      return node.kind === "android" && age >= 0 && age <= ANDROID_STATUS_WINDOW_MS;
+    };
     const candidates = [...this.nodes.values()]
       .filter((node) => node.status === "ready" || node.status === "busy")
+      .filter(matchesHeartbeat)
       .filter((node) => hasCapabilities(node, task.requiredCapabilities))
       .filter((node) => (node.telemetry.batteryPercent ?? 100) > 15 || node.telemetry.charging)
       .filter((node) => resourceEvaluation(node, task).eligible)

@@ -11,6 +11,7 @@ import { canonicalLocalVerifierPayload } from "../src/orchestrator/signed-local-
 import { assertHostedVerifierCI, auditLiveVerifierReceipt } from "../scripts/jarvis-verifier-live-ci.mjs";
 
 const checks = ["lint", "typecheck", "unit", "integration", "security", "build"];
+const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
 const commands = [["lint"], ["exec", "tsc", "--noEmit"], ["test"], ["test"], ["test:p8-security"], ["build", "--webpack"]];
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -32,7 +33,7 @@ function fixture(t) {
     issuedAt: at, expiresAt: new Date(Date.now() + 60_000).toISOString(), checks: [] };
   for (const [i, check] of checks.entries()) {
     const bytes = JSON.stringify({ sourceRevision: request.sourceRevision, fileHashes: { "docs/live-result.txt": "e".repeat(64) },
-      command: "pnpm", args: commands[i], executionProfile: check === "build" ? "next-webpack-v1" : null,
+      command: "pnpm", args: commands[i], timeoutMs: approvedTimeouts[check], executionProfile: check === "build" ? "next-webpack-v1" : null,
       containerImage: expectedImage, exit: 0, signal: null,
       stdout: ["unit", "integration"].includes(check) ? marker : "real check output", stderr: "",
       errorCode: null, runErrorCode: null, closeObserved: true, cleanup: { attempted: true,
@@ -61,6 +62,19 @@ test("live CI accepts six signed exact-image logs with confirmed individual clea
   assert.equal(result.containerExecutionVerified, true);
   assert.equal(result.physicalAcceptanceVerified, false);
   assert.equal(result.receiptSha256, sha(readFileSync(f.receiptFile)));
+});
+
+test("PASS audit rejects signed logs with the wrong deadline or invalid output fields", t => {
+  for (const change of [
+    log => { log.timeoutMs = 300_000; },
+    log => { delete log.timeoutMs; },
+    log => { log.stdout = []; },
+    log => { log.stderr = null; },
+  ]) {
+    const f = fixture(t);
+    f.changeLog("lint", change);
+    assert.throws(() => auditLiveVerifierReceipt(f.input), /LIVE_LOG_EXECUTION_UNCONFIRMED/);
+  }
 });
 
 test("retained log tampering fails even with a previously valid receipt signature", t => {

@@ -36,9 +36,18 @@ export function verifierCommand(name) {
     default: throw Error("VERIFIER_CHECK_UNSUPPORTED");
   }
 }
+const checkTimeoutsMs = {
+  lint: 90_000,
+  typecheck: 90_000,
+  unit: 450_000,
+  integration: 450_000,
+  security: 90_000,
+  build: 150_000,
+}; // 22 minutes across all six checks.
+
 export function verifierCheckTimeoutMs(name) {
   verifierCommand(name); // the same fixed enum; no request/environment override
-  return name === "unit" || name === "integration" ? 300000 : 180000;
+  return checkTimeoutsMs[name];
 }
 function assertVerifierOperator() {
   if(process.env.GORIQ_VERIFIER_OPERATOR_ISOLATED!=="1")throw Error("VERIFIER_SEPARATE_PRINCIPAL_NOT_ACKNOWLEDGED");

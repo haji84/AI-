@@ -16,6 +16,19 @@ const CHECKS = ["lint", "typecheck", "unit", "integration", "security", "build"]
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const sortedHashes = hashes => Object.entries(hashes ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
+const legacyRunnerSha256 = "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd";
+const currentRunnerSha256 = hash(readFileSync(new URL("./jarvis-independent-check-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
+const currentTimeouts = Object.freeze(Object.fromEntries(CHECKS.map(check => [check, verifierCheckTimeoutMs(check)])));
+const legacyTimeouts = Object.freeze({ lint: 180_000, typecheck: 180_000, unit: 300_000, integration: 300_000, security: 180_000, build: 180_000 });
+
+// Use the independently authenticated runner source, not a timeout profile
+// claimed by the ZIP or its disposable signer.
+export function verifierTimeoutsForRunner(runnerSha256) {
+  if (runnerSha256 === legacyRunnerSha256) return legacyTimeouts;
+  assert.equal(runnerSha256, currentRunnerSha256, "GITHUB_VERIFIER_TIMEOUT_POLICY_UNKNOWN");
+  return currentTimeouts;
+}
+
 export function assertHostedVerifierCI({ env = process.env, platform = process.platform, argv = process.argv.slice(2) } = {}) {
   if (argv.length !== 1 || argv[0] !== "--execute-hosted-ci") throw Error("LIVE_EXPLICIT_EXECUTION_REQUIRED");
   if (platform !== "linux" || env.GITHUB_ACTIONS !== "true" || env.RUNNER_OS !== "Linux"
@@ -39,11 +52,11 @@ export function auditLiveVerifierReceipt(input) {
 /** Complete, normally exited FAIL is evidence of a failed check, never PASS.
  * Raw bytes still need authenticated provenance; a fixture key is not an actual
  * Goal's verifier principal. The original hosted entry remains PASS-only. */
-export function auditCompleteLiveVerifierEvidence(input) {
-  return auditVerifierEvidence(input, false);
+export function auditCompleteLiveVerifierEvidence(input, timeoutMsByCheck) {
+  return auditVerifierEvidence(input, false, timeoutMsByCheck);
 }
 
-function auditVerifierEvidence({ request, publicKeyPem, expectedImage, expectedFileHashes, boundaryMarker, receiptBytes: bytes, logs: rawLogs, now }, requirePass) {
+function auditVerifierEvidence({ request, publicKeyPem, expectedImage, expectedFileHashes, boundaryMarker, receiptBytes: bytes, logs: rawLogs, now }, requirePass, timeoutMsByCheck = currentTimeouts) {
   assert.ok(Buffer.isBuffer(bytes), "LIVE_RECEIPT_SIZE_INVALID");
   assert.ok(bytes.length > 0 && bytes.length <= 24_576, "LIVE_RECEIPT_SIZE_INVALID");
   const receipt = JSON.parse(bytes);
@@ -68,8 +81,9 @@ function auditVerifierEvidence({ request, publicKeyPem, expectedImage, expectedF
       && (check.check !== "build" || log.executionProfile === "next-webpack-v1")
       && JSON.stringify(sortedHashes(log.fileHashes)) === JSON.stringify(sortedHashes(expectedFileHashes)), "LIVE_LOG_BINDING_INVALID");
     const normalExit = Number.isInteger(log.exit) && log.exit >= 0 && log.exit < 125;
-    assert.ok((requirePass ? log.exit === 0 : normalExit && check.status === (log.exit === 0 ? "passed" : "failed")
-      && log.timeoutMs === verifierCheckTimeoutMs(check.check) && typeof log.stdout === "string" && typeof log.stderr === "string")
+    const matchingExit = requirePass ? log.exit === 0 : normalExit && check.status === (log.exit === 0 ? "passed" : "failed");
+    assert.ok(matchingExit && log.timeoutMs === timeoutMsByCheck[check.check]
+      && typeof log.stdout === "string" && typeof log.stderr === "string"
       && log.signal === null && log.closeObserved === true
       && log.errorCode === null && log.runErrorCode === null && log.cleanup?.attempted === true
       && log.cleanup.confirmed === true && /^goriq-verifier-[0-9a-f-]{36}$/.test(log.cleanup.containerName)
@@ -164,7 +178,7 @@ async function executeHostedCI() {
       baseRevision, githubRunId: process.env.GITHUB_RUN_ID, node: process.version,
       registryImage, dockerClient: version.Client.Version, dockerServer: version.Server.Version,
       buildProfile: { id: "next-webpack-v1", command: "pnpm", args: ["build", "--webpack"] },
-      limits: { timeoutMs: 180_000, timeoutMsByCheck: Object.fromEntries(CHECKS.map(name => [name, verifierCheckTimeoutMs(name)])),
+      limits: { timeoutMs: 180_000, timeoutMsByCheck: currentTimeouts,
         memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 } });
     const context = join(root, "image-context"); mkdirSync(context, { mode: 0o700 });
     for (const file of ["package.json", "pnpm-lock.yaml"]) copyFileSync(join(repo, file), join(context, file));

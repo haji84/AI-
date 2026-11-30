@@ -231,6 +231,8 @@ test("offline bundle refusal is retained as an inconclusive signed check with no
   assert.equal(fs.existsSync(join(f.req.receiptFile + ".logs", "build.json")), false);
 });
 
+const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
+
 test("completed unit and integration failures retain all six independently signed check results", async t => {
   const f = fixture(t), requiredChecks = ["lint", "typecheck", "unit", "integration", "security", "build"];
   let checksStarted = 0;
@@ -243,6 +245,7 @@ test("completed unit and integration failures retain all six independently signe
   assert.equal(receipt.payload.checks.length, 6);
   assert.equal(receipt.payload.sourceRevision, f.req.sourceRevision);
   assert.equal(receipt.payload.artifactDigest, f.req.artifactDigest);
+  let totalTimeoutMs = 0;
   for (const check of receipt.payload.checks) {
     const bytes = fs.readFileSync(join(f.req.receiptFile + ".logs", check.check + ".json"));
     const log = JSON.parse(bytes);
@@ -250,8 +253,10 @@ test("completed unit and integration failures retain all six independently signe
     assert.equal(log.stdout, `check:${check.check}`);
     assert.equal(log.closeObserved, true);
     assert.equal(log.cleanup.confirmed, true);
-    assert.equal(log.timeoutMs, ["unit", "integration"].includes(check.check) ? 300000 : 180000);
+    assert.equal(log.timeoutMs, approvedTimeouts[check.check]);
+    totalTimeoutMs += log.timeoutMs;
   }
+  assert.equal(totalTimeoutMs, 22 * 60_000);
 });
 
 for (const exit of [125, 126, 127, 137]) {
@@ -265,22 +270,25 @@ for (const exit of [125, 126, 127, 137]) {
   });
 }
 
-test("a timed out check retains the fixed deadline and stops before the next check", async t => {
-  const f = fixture(t), originalTimer = globalThis.setTimeout, observed = [];
-  t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
-    observed.push(ms);
-    return originalTimer(callback, ms === 300000 ? 1 : ms, ...args);
+for (const check of ["unit", "integration"]) {
+  test(`a timed out ${check} check retains the fixed deadline and stops before build`, async t => {
+    const f = fixture(t), originalTimer = globalThis.setTimeout, observed = [];
+    const approvedTimeout = approvedTimeouts[check];
+    t.mock.method(globalThis, "setTimeout", (callback, ms, ...args) => {
+      observed.push(ms);
+      return originalTimer(callback, ms === approvedTimeout ? 1 : ms, ...args);
+    });
+    f.docker(() => ({ hang: true }));
+    const result = await runIndependentVerifier({ ...f.req, requiredChecks: [check, "build"] });
+    assert.ok(observed.includes(approvedTimeout));
+    assert.deepEqual(result.checks.map(item => [item.check, item.status]), [[check, "inconclusive"]]);
+    const log = JSON.parse(fs.readFileSync(join(f.req.receiptFile + ".logs", check + ".json")));
+    assert.equal(log.errorCode, "ETIMEDOUT");
+    assert.equal(log.timeoutMs, approvedTimeout);
+    assert.equal(log.cleanup.confirmed, true);
+    assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
   });
-  f.docker(() => ({ hang: true }));
-  const result = await runIndependentVerifier({ ...f.req, requiredChecks: ["unit", "build"] });
-  assert.ok(observed.includes(300000));
-  assert.deepEqual(result.checks.map(check => [check.check, check.status]), [["unit", "inconclusive"]]);
-  const log = JSON.parse(fs.readFileSync(join(f.req.receiptFile + ".logs", "unit.json")));
-  assert.equal(log.errorCode, "ETIMEDOUT");
-  assert.equal(log.timeoutMs, 300000);
-  assert.equal(log.cleanup.confirmed, true);
-  assert.equal(f.calls.filter(call => call.args[0] === "run").length, 1);
-});
+}
 
 test("a completed failed check cannot continue when container cleanup is unconfirmed", async t => {
   const f = fixture(t); f.docker(() => ({ status: 1 }), undefined, 1);

@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "e1604e78b47d533c01cfb67905980d45cd67da1cd3d2588fab7c865fb3bea000",
+      "sha256": "0b92fd468c3a32b7f5152b3d36f5116592c06bcbe6093d385cedf4c486b51f18",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1075,14 +1075,14 @@
     },
     {
       "path": "scripts/jarvis-github-verifier-receipt.mjs",
-      "sha256": "f217cc171d0399ba977d918979a3e809228134457ba6500eabc8624ae25cd3ab",
+      "sha256": "fe601499d97462472d96b24d56e0ff6e4ed3d1825f40cfc02ade98c758505505",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
         "AUTO-004",
         "GOV-025"
       ],
-      "reason": "#1944 reuses authenticated existing GitHub restricted six-check execution with exact tracked candidate/CI instrumentation mapping, independently held owner signer, complete PASS/FAIL evidence, immutable provenance/raw archive retention and bounded replay. It is evidence only; canonical stop/approval/budget authority stays with the existing lead. Source tests and native peer handoff do not establish genuine signer custody or GORIQ autonomous product completion."
+      "reason": "#1944 reuses authenticated existing GitHub restricted six-check execution with exact tracked candidate/CI instrumentation mapping, independently held owner signer, complete PASS/FAIL evidence, immutable provenance/raw archive retention and bounded replay. It is evidence only; canonical stop/approval/budget authority stays with the existing lead. Source tests and native peer handoff do not establish genuine signer custody or GORIQ autonomous product completion. #1944 authenticates historical and current timeout profiles against protected runner bytes and checks every raw runtime record against the selected profile."
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
@@ -1949,7 +1949,7 @@
     },
     {
       "path": "src/app/jarvis/JarvisWorkShell.tsx",
-      "sha256": "c8d0feb03f7d8c895cb61e35ec2d67d8a2230c5cfd784d717201a767502c388a",
+      "sha256": "17332d033ed9d62d6c57e6331ebae724ddb7bd99dac88eec8e34a12b2aad678b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "UI-001",
@@ -3985,7 +3985,7 @@
     },
     {
       "path": "src/jarvis/execution-router.ts",
-      "sha256": "e053f3c097df5875314fe4e823be14b0ae638dde56d080ffc54a1bbbf4b4bbc8",
+      "sha256": "a405064eb5e60d3e5681bf4e55af0d63b912094755141c49295aafd49d355901",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-011"
@@ -4031,7 +4031,7 @@
     },
     {
       "path": "src/jarvis/fleet-manager.ts",
-      "sha256": "eeacb3f00837be4c46ce3e8181b448359cc5820e8b2eff684c8ade5d7583cdce",
+      "sha256": "05e8c0b85c53d626158378a8da41ef7f47afae364ce5d0c42d2dc99c7e3f6355",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -4546,7 +4546,7 @@
     },
     {
       "path": "src/jarvis/task-queue.ts",
-      "sha256": "e81927f1db801707207783c2dcb44bdc0f62da191d12ca785bf35b64cd7bcdff",
+      "sha256": "8be79544d4144fbd51275b7d61ff6cb3f07f44cf1e24b86f1272b32b09017fca",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OFF-004",
@@ -4641,7 +4641,7 @@
     },
     {
       "path": "src/jarvis/types.ts",
-      "sha256": "5a82ccad3a68010d51423bb61a2ae6bdf2171e0c3e4cbc15aa5701c39400ab86",
+      "sha256": "dd8dd5f8519cc7b5068c7fa5aff19f3f844f30071910df781b782eec006314f3",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -6452,7 +6452,7 @@
     },
     {
       "path": "scripts/jarvis-independent-check-runner.mjs",
-      "sha256": "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd",
+      "sha256": "6a54591f25b15fcbea1cbfa75b15cb042d1cc4db242929005e7fb2479cf16711",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6460,7 +6460,7 @@
         "AUTO-004",
         "GOV-025"
       ],
-      "reason": "#1219 explicit locally provisioned isolated verifier runner with immutable container image requirement, no-network Docker check execution from a separate verifier workspace, exact Change Set digest recheck and separately held Ed25519 signing. OS/container trust and physical deployment still unverified. #1219 additionally excludes both the candidate and verifier workspaces from trusted Docker executable resolution; source tests do not establish physical isolation. #1219 makes existing noexec explicit and tightens temporary storage to UID/GID65534 mode0700; execution/network/resource restrictions remain in force. #1219 records an explicit supported Next production Webpack build profile and actual fixed arguments; Turbopack compatibility is not inferred. #1219 retains bounded Docker CLI timing in the existing signed output digest; no check or acceptance change. #1219 continues all required checks after a definitive completed FAIL, while timeout, infrastructure exits and uncertain cleanup remain INCONCLUSIVE stops; retains scope and operator isolation at every stage. No production signer or Goal acceptance claim."
+      "reason": "#1219 explicit locally provisioned isolated verifier runner with immutable container image requirement, no-network Docker check execution from a separate verifier workspace, exact Change Set digest recheck and separately held Ed25519 signing. OS/container trust and physical deployment still unverified. #1219 additionally excludes both the candidate and verifier workspaces from trusted Docker executable resolution; source tests do not establish physical isolation. #1219 makes existing noexec explicit and tightens temporary storage to UID/GID65534 mode0700; execution/network/resource restrictions remain in force. #1219 records an explicit supported Next production Webpack build profile and actual fixed arguments; Turbopack compatibility is not inferred. #1219 retains bounded Docker CLI timing in the existing signed output digest; no check or acceptance change. #1219 continues all required checks after a definitive completed FAIL, while timeout, infrastructure exits and uncertain cleanup remain INCONCLUSIVE stops; retains scope and operator isolation at every stage. No production signer or Goal acceptance claim. #1944 owner-approved redistribution keeps six checks within the same sum of 22 minutes and retains signing, isolation and container resource limits."
     },
     {
       "path": "scripts/jarvis-local-ollama-tdd-verifier.mjs",
@@ -6476,25 +6476,25 @@
     },
     {
       "path": "scripts/jarvis-verifier-container.mjs",
-      "sha256": "76217aa6c0f4209cecf01e4d6802d3bad8d9fccb65c68ce63245d23660e233a6",
+      "sha256": "75f45ebd2e958150b0e12d07a195d8041795cd70835ac6c6c60989a7ececde64",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-010",
         "AUTO-016",
         "GOV-004"
       ],
-      "reason": "#1219 independent-verifier container lifecycle helper bounds CLI deadlines and output, uses an absolute runtime outside the workspace, and requires exact named-container cleanup confirmation. Supports code-execution containment; real container isolation and separate-principal acceptance remain unverified. #1219 validates the Docker executable against all host-supplied candidate and verifier-workspace roots before any CLI call; no physical containment claim. #1219 records monotonic CLI lifetime and output-arrival timing without changing deadlines, output caps, failure or cleanup decisions."
+      "reason": "#1219 independent-verifier container lifecycle helper bounds CLI deadlines and output, uses an absolute runtime outside the workspace, and requires exact named-container cleanup confirmation. Supports code-execution containment; real container isolation and separate-principal acceptance remain unverified. #1219 validates the Docker executable against all host-supplied candidate and verifier-workspace roots before any CLI call; no physical containment claim. #1219 records monotonic CLI lifetime and output-arrival timing without changing deadlines, output caps, failure or cleanup decisions. #1944 allows the owner-approved 450-second check limit while retaining process, output, and cleanup bounds."
     },
     {
       "path": "scripts/jarvis-verifier-live-ci.mjs",
-      "sha256": "15af87348b15caa2c832095dee59dc17316ff1d1695668e43caceaadee98259e",
+      "sha256": "8a604b5a1e615d2139b4854c8a69829c69c8a113d0531391d4810d01c727d325",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-010",
         "AUTO-016",
         "GOV-004"
       ],
-      "reason": "#1219 explicit disposable hosted-container CI assembles exact offline dependencies, executes all six production checks, audits signed log/image/source/cleanup bindings and retains public evidence only. This is CI infrastructure, not AI09 physical principal, native Ollama or Windows reboot acceptance. #1944 exposes a strict complete-FAIL raw-evidence audit while preserving the existing PASS-only hosted API/output contract; no owner signer activation."
+      "reason": "#1219 explicit disposable hosted-container CI assembles exact offline dependencies, executes all six production checks, audits signed log/image/source/cleanup bindings and retains public evidence only. This is CI infrastructure, not AI09 physical principal, native Ollama or Windows reboot acceptance. #1944 exposes a strict complete-FAIL raw-evidence audit while preserving the existing PASS-only hosted API/output contract; no owner signer activation. #1944 requires historical and current timeout profiles to match authenticated runner source for the strict complete-result audit. Hosted PASS audits also validate the current check limits and output field types."
     },
     {
       "path": "scripts/jarvis-verifier-resource-observer.mjs",
