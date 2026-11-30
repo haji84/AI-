@@ -9,7 +9,7 @@ import { Buffer } from "node:buffer";
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import { clearTimeout, setTimeout } from "node:timers";
-import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { attestLocalCandidate, validateTrackedEditsManifest } from "./jarvis-independent-artifact-attestation.mjs";
 import { safeGit } from "./jarvis-verifier-safe-git.mjs";
@@ -279,6 +279,7 @@ export async function runIndependentVerifier(req, options = {}) {
   const snapshot=join(logDirectory,"source");
   exportSnapshot(runner,snapshot,staged.fileHashes);
   const issuedAt=new Date().toISOString(),checks=[];
+  let interruptedAndCleanedUp=false;
   for(const name of req.requiredChecks) {
     validateVerifierRunRequest(req,mode);
     assertVerifierOperator();
@@ -328,7 +329,10 @@ export async function runIndependentVerifier(req, options = {}) {
     externalPath(candidate,runner,logDirectory);
     writeFileSync(join(logDirectory,name+".json"),log,{flag:"wx",mode:0o600});
     checks.push({check:name,status,outputDigest,recordedAt:new Date().toISOString()});
-    if(status==="inconclusive")break;
+    if(status==="inconclusive"){
+      interruptedAndCleanedUp=output.closeObserved===true&&output.cleanup?.confirmed===true;
+      break;
+    }
   }
   const after=attestLocalCandidate({workspace:candidate,baseRevision:req.baseRevision,
     targetPath:req.targetPath,allowedUntracked:req.allowedUntracked,trackedEdits:req.trackedEdits});
@@ -350,13 +354,20 @@ export async function runIndependentVerifier(req, options = {}) {
   const signatureBase64=transport?await transport(bytes):sign(null,bytes,key).toString("base64");
   validateVerifierRunRequest(req,mode); // an asynchronous signer cannot extend expired scope
   assertVerifierOperator();
-  const receipt={payload,signatureBase64};
-  externalPath(candidate,runner,receiptFile);
-  mkdirSync(dirname(receiptFile),{recursive:true});
-  writeFileSync(receiptFile,JSON.stringify(receipt)+"\n",{flag:"wx",mode:0o600});
+  const receipt=JSON.stringify({payload,signatureBase64})+"\n";
+  let resultReceiptPath=externalPath(candidate,runner,receiptFile);
+  if(interruptedAndCleanedUp){
+    // A later, separately admitted run can claim the canonical slot after the
+    // closed container and its snapshot have been accounted for. Preserve the
+    // signed diagnostic and its original logs in a private sibling directory.
+    const diagnosticDirectory=mkdtempSync(join(dirname(resultReceiptPath),"verifier-incomplete-"));
+    resultReceiptPath=externalPath(candidate,runner,join(diagnosticDirectory,"receipt.json"));
+    writeFileSync(resultReceiptPath,receipt,{flag:"wx",mode:0o600});
+    renameSync(externalPath(candidate,runner,logDirectory),externalPath(candidate,runner,resultReceiptPath+".logs"));
+  }else writeFileSync(resultReceiptPath,receipt,{flag:"wx",mode:0o600});
   return {verified:checks.length===req.requiredChecks.length&&checks.every(c=>c.status==="passed"),
     checks:checks.map(c=>({check:c.check,status:c.status,outputDigest:c.outputDigest})),
-    receiptPath:receiptFile,artifactDigest:req.artifactDigest,sourceRevision:req.sourceRevision};
+    receiptPath:resultReceiptPath,artifactDigest:req.artifactDigest,sourceRevision:req.sourceRevision};
 }
 if(process.argv[1]&&basename(process.argv[1])==="jarvis-independent-check-runner.mjs"){
   try{

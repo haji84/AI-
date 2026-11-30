@@ -17,14 +17,17 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const sortedHashes = hashes => Object.entries(hashes ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
 const legacyRunnerSha256 = "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd";
+const previousRunnerSha256 = "6a54591f25b15fcbea1cbfa75b15cb042d1cc4db242929005e7fb2479cf16711";
 const currentRunnerSha256 = hash(readFileSync(new URL("./jarvis-independent-check-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
 const currentTimeouts = Object.freeze(Object.fromEntries(CHECKS.map(check => [check, verifierCheckTimeoutMs(check)])));
 const legacyTimeouts = Object.freeze({ lint: 180_000, typecheck: 180_000, unit: 300_000, integration: 300_000, security: 180_000, build: 180_000 });
+const previousTimeouts = Object.freeze({ lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 });
 
 // Use the independently authenticated runner source, not a timeout profile
 // claimed by the ZIP or its disposable signer.
 export function verifierTimeoutsForRunner(runnerSha256) {
   if (runnerSha256 === legacyRunnerSha256) return legacyTimeouts;
+  if (runnerSha256 === previousRunnerSha256) return previousTimeouts;
   assert.equal(runnerSha256, currentRunnerSha256, "GITHUB_VERIFIER_TIMEOUT_POLICY_UNKNOWN");
   return currentTimeouts;
 }
@@ -166,6 +169,7 @@ async function executeHostedCI() {
     { env: dockerEnv, cwd: root, encoding: "utf8", timeout, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
   const writeEvidence = (name, value) => writeFileSync(join(evidenceDirectory, name), JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
   let registryAttempted = false, image, outcome = { status: "FAILED", physicalAcceptanceVerified: false, baseRevision };
+  let evidenceReceiptFile = receiptFile;
   const savedEnv = Object.fromEntries(["GORIQ_VERIFIER_OPERATOR_ISOLATED", "GORIQ_VERIFIER_CONTAINER_IMAGE", "GORIQ_CI_PRIVATE_CANARY"].map(k => [k, process.env[k]]));
   try {
     // Check the same local default endpoint used by the production runner's
@@ -228,7 +232,9 @@ async function executeHostedCI() {
     process.env.GORIQ_CI_PRIVATE_CANARY = randomUUID();
     process.stdout.write("LIVE_STAGE:six-real-checks\n");
     const result = await runIndependentVerifier(request);
+    evidenceReceiptFile = result.receiptPath;
     writeEvidence("runner-result.json", result);
+    assert.ok(result.checks.length === CHECKS.length && result.checks.every(check => check.status !== "inconclusive"), "LIVE_RUNNER_CHECKS_INCOMPLETE");
     const audited = auditLiveVerifierReceipt({ request, publicKeyPem, expectedImage: image,
       expectedFileHashes: identity.fileHashes, boundaryMarker });
     assert.equal(result.verified, true, "LIVE_RUNNER_NOT_VERIFIED");
@@ -248,8 +254,8 @@ async function executeHostedCI() {
     }
     const cleanupErrors = [];
     try {
-      if (existsSync(receiptFile)) copyFileSync(receiptFile, join(evidenceDirectory, "receipt.json"));
-      const logs = receiptFile + ".logs";
+      if (existsSync(evidenceReceiptFile)) copyFileSync(evidenceReceiptFile, join(evidenceDirectory, "receipt.json"));
+      const logs = evidenceReceiptFile + ".logs";
       if (existsSync(logs)) {
         mkdirSync(join(evidenceDirectory, "checks"), { mode: 0o700 });
         for (const check of CHECKS) if (existsSync(join(logs, check + ".json")))

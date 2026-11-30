@@ -6452,7 +6452,7 @@
     },
     {
       "path": "scripts/jarvis-independent-check-runner.mjs",
-      "sha256": "6a54591f25b15fcbea1cbfa75b15cb042d1cc4db242929005e7fb2479cf16711",
+      "sha256": "26a66a7e295a436272858445d6b9c5e7a171621fd9b86290157a095fb0a8cb5d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6487,7 +6487,7 @@
     },
     {
       "path": "scripts/jarvis-verifier-live-ci.mjs",
-      "sha256": "8a604b5a1e615d2139b4854c8a69829c69c8a113d0531391d4810d01c727d325",
+      "sha256": "4e6d2bf029cca8ba48ab8022a6ec9d7d8ee13143a7355105d7d3369e9b93a95b",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-010",
