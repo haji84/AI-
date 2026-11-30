@@ -10,6 +10,7 @@ import { PublicResearchExecutionHold } from "../src/gai/cognitive-public-researc
 import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
 import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassGoalExecutionAdapter, PUBLIC_RESEARCH_RETRY_REASON, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
+import { RECEIPT_WAKE_DEFERRED_EXIT_CODE } from "../src/orchestrator/goal-verifier-receipt-wake.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
 import { assertGoalContinuation, nextGoalContinuation, goalExecutionPhase, isPublicResearchWaitPaused, type GoalContinuationWait } from "../src/orchestrator/work-run-state.ts";
@@ -390,7 +391,7 @@ async function checkpointGoalContinuation(compassPath:string,goalId:string):Prom
  }finally{compass.close();}
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<"deferred" | void> {
   const goalId = requiredEnv("JARVIS_GOAL_EXECUTION_GOAL_ID");
   const compassPath = requiredEnv("JARVIS_GOAL_EXECUTION_COMPASS_PATH");
   const context = decodeContext(process.env.JARVIS_GOAL_EXECUTION_CONTEXT_B64);
@@ -409,11 +410,11 @@ async function main(): Promise<void> {
     try {
       const current = await new CompassWorkRunStore(compass).getByGoal(goalId);
       if (compass.getState().status === "PAUSED" || !current || isPublicResearchWaitPaused(current) ||
-        !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(current.phase)) return;
+        !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(current.phase)) return "deferred";
       if(current.continuationWait){
         assertGoalContinuation(current.continuationWait);
         if(current.resourceWait)throw Error("GOAL_CONTINUATION_CONFLICTS_WITH_RESOURCE_WAIT");
-        if(Date.now()<Date.parse(current.continuationWait.retryAt))return;
+        if(Date.now()<Date.parse(current.continuationWait.retryAt))return "deferred";
       }
       if (current.resourceWait) {
         if (resourceWaitExhausted(current.resourceWait, new Date())) {
@@ -422,7 +423,7 @@ async function main(): Promise<void> {
           }
           return;
         }
-        if (Date.now() < Date.parse(current.resourceWait.retryAt)) return;
+        if (Date.now() < Date.parse(current.resourceWait.retryAt)) return "deferred";
       }
     } finally { compass.close(); }
     const goalStore = new CompassStore(compassPath);
@@ -454,9 +455,10 @@ async function main(): Promise<void> {
     if (developmentRuntime) {
       const result = await executeGoal({ goalId, context, authority: residentAuthority, runtime: developmentRuntime.runtime, writer: executionWriter });
       if (result.reason && result.reason !== "goal_complete") console.error("[goriq-goal-executor]", goalId, result.reason);
+      if (!result.executed || result.reason === "paused") return "deferred";
       return;
     }
-    if (!await updateWorkRun(compassPath, goalId, "RUNNING", "Execute accepted Goal")) return;
+    if (!await updateWorkRun(compassPath, goalId, "RUNNING", "Execute accepted Goal")) return "deferred";
     const adapter = publicResearch
       ? new CompassGoalExecutionAdapter(compassPath, {}, { publicResearch, useCore: true, writer: executionWriter })
       : completionSource
@@ -467,7 +469,7 @@ async function main(): Promise<void> {
     const bridge = new GoalControllerExecutionBridge(adapter);
     const result = await bridge.executeUntilGoalTerminal(decision, { maxRuns: 12, context });
     const report = result.report;
-    if (result.reason === "paused") return;
+    if (result.reason === "paused") return "deferred";
     const type = result.reason === "goal_complete"
       ? "GOAL_COMPLETED"
       : result.reason === "human_gate"
@@ -477,7 +479,7 @@ async function main(): Promise<void> {
           : "IMPORTANT_UPDATE";
     if(result.reason==="goal_continuation_budget_exhausted"){
       const checkpoint=await checkpointGoalContinuation(compassPath,goalId);
-      if(checkpoint==="paused")return;
+      if(checkpoint==="paused")return "deferred";
       await appendEvent(compassPath,{goalId,type:checkpoint==="blocked"?"GOAL_BLOCKED":"IMPORTANT_UPDATE",
         summary:checkpoint==="blocked"?"goal_continuation_slice_limit":"goal_continuation_checkpointed",evidenceRefs:[]});
       return;
@@ -544,4 +546,7 @@ async function main(): Promise<void> {
   }
 }
 
-await main();
+const outcome = await main();
+if (outcome === "deferred" && process.env.JARVIS_GOAL_EXECUTION_RECEIPT_WAKE === "1") {
+  process.exitCode = RECEIPT_WAKE_DEFERRED_EXIT_CODE;
+}

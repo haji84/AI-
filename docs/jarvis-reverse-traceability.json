@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "0c849a7851b3b73b37e0da6b7f9a52e3c56256d0b9d9bf49eb704d9eb2ff1caa",
+      "sha256": "91df167420cf1c871b462716905d5cfd17fefdf834c580e385441fc14b62f95a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "e6e3024c0a162171dc79903700895a15f17462957f0bdf0d5d5f66fb223da7b8",
+      "sha256": "dff1b3a58ff3bd94519c921f6dddf0a894159bdb118ae2e1ee6aa00c42e84a48",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -6542,7 +6542,7 @@
     },
     {
       "path": "src/orchestrator/goal-verifier-receipt-wake.ts",
-      "sha256": "70f9ea0920f27c301a5a5957db29ca13378d6146ea61e167cb8d1b81977773cb",
+      "sha256": "92b318ed47555028310ed23b35ff33b1c9f768f04b95c2a8aee184b695ea2a3b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -6830,7 +6830,7 @@
     },
     {
       "path": "src/orchestrator/resident-goal-scheduling.ts",
-      "sha256": "5989c99dd523d6345bbfc52542056f0d2ab72a9992f6782ce004bd84d57aff9c",
+      "sha256": "5a9868adff38e8de2217722f9a2c02117ba87ca30af575e2465be6a210e84402",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-014",

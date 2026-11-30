@@ -1,5 +1,6 @@
 import { createCompassResidentExecutionAuthority } from "../src/orchestrator/compass-resident-execution-authority.ts";
 import { createBrokerResidentGoalScheduling, type SharedResidentGoalBinding } from "../src/orchestrator/resident-goal-scheduling.ts";
+import { RECEIPT_WAKE_DEFERRED_EXIT_CODE } from "../src/orchestrator/goal-verifier-receipt-wake.ts";
 import { PcDurableWork, PcWorkConflict, assertPcExecutor } from "../src/jarvis/pc-durable-work.ts";
 import { PcTaskObservations, projectPcObservation, assertPcObserver, PC_OBSERVATION_EXPORT, PC_OBSERVATION_RECEIVE, PC_OBSERVATION_MAX_BYTES } from "../src/jarvis/pc-task-observation.ts";
 import { DurableTaskRuntime, JsonFileDurableTaskStore } from "../src/gai/durable-task-runtime.ts";
@@ -144,8 +145,10 @@ const deviceDevelopmentIntake = new DeviceDevelopmentIntake({
   },
 });
 const activeGoalExecutions = new Map<string, ReturnType<typeof spawn>>();
-const writerBusyAttempts = new Map<string, number>();
-const writerBusyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const receiptWakeReason = "independent_verifier_receipt_arrived";
+const localExecutorRetryLimit = 5;
+const localExecutorRetryAttempts = new Map<string, number>();
+const localExecutorRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const approvedNextWork = new CompassApprovedNextWork(compass);
 const nextInspectionFlag = process.env.GORIQ_APPROVED_NEXT_WORK_INSPECTION_ONLY?.trim();
 if (nextInspectionFlag && nextInspectionFlag !== "1") throw Error("Invalid host next-work inspection restriction");
@@ -258,52 +261,57 @@ function encodeGoalExecutionContext(context: unknown[]): string {
   return encoded;
 }
 
-/** Bounded, non-authoritative wake after a losing local writer contender.
- * Only the canonical existing Goal/WorkRun can be retried. The contender must
- * never write a failed/blocked state or create a second controller. */
-function scheduleWriterBusyRetry(goalId: string): void {
-  if (shuttingDown || writerBusyTimers.has(goalId)) return;
-  const attempt = (writerBusyAttempts.get(goalId) ?? 0) + 1;
-  if (attempt > 5) {
-    console.error("[goriq-goal]", goalId, "execution_writer_busy_retry_budget_exhausted");
+/** Bounded retry after local writer contention or a failed process launch. */
+function scheduleLocalExecutorRetry(
+  goalId: string, reason: "execution_writer_busy" | "executor_spawn_failed", receiptWake: boolean,
+): void {
+  if (shuttingDown || localExecutorRetryTimers.has(goalId)) return;
+  const attempt = Math.min((localExecutorRetryAttempts.get(goalId) ?? 0) + 1, localExecutorRetryLimit + 1);
+  localExecutorRetryAttempts.set(goalId, attempt);
+  if (attempt > localExecutorRetryLimit) {
+    console.error("[goriq-goal]", goalId, reason + "_retry_budget_exhausted");
     return;
   }
-  writerBusyAttempts.set(goalId, attempt);
   const delay = Math.min(500 * 2 ** (attempt - 1), 4000);
   const timer = setTimeout(() => {
-    writerBusyTimers.delete(goalId);
+    localExecutorRetryTimers.delete(goalId);
+    if (receiptWake) {
+      inspectVerifierReceipts(goalId);
+      return;
+    }
     void (async () => {
       if (shuttingDown || activeGoalExecutions.has(goalId) || compass.getState().status === "PAUSED") return;
       const active = (await new CompassGoalRegistryAdapter(compass).listActive()).find(item => item.goalId === goalId);
       const run = await workRuns.getByGoal(goalId);
       if (!active || !run || !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(run.phase)
         || run.resourceWait || run.continuationWait) {
-        writerBusyAttempts.delete(goalId);
+        localExecutorRetryAttempts.delete(goalId);
         return;
       }
       scheduleGoalExecution({
         action: "CONTINUE_GOAL", goalId, resolution: {
           kind: "EXISTING_GOAL", intent: "COMMAND", goal: active,
-          reason: "retry_after_local_writer_contention",
-          intake: { id: "writer-retry-" + goalId, source: "event", text: "Retry accepted Goal after exclusive writer release",
-            sourceContext: {}, idempotencyKey: "writer-retry-" + goalId, goalHint: goalId },
+          reason: "retry_after_local_executor_unavailable",
+          intake: { id: "executor-retry-" + goalId, source: "event", text: "Retry accepted Goal after temporary executor failure",
+            sourceContext: {}, idempotencyKey: "executor-retry-" + goalId, goalHint: goalId },
         },
       }, goalExecutionContexts.get(goalId));
-    })().catch(error => console.error("[goriq-goal]", goalId, "writer_retry_readback_failed",
+    })().catch(error => console.error("[goriq-goal]", goalId, "executor_retry_readback_failed",
       error instanceof Error ? error.name : "unknown"));
   }, delay);
   timer.unref();
-  writerBusyTimers.set(goalId, timer);
+  localExecutorRetryTimers.set(goalId, timer);
 }
 
 function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (shuttingDown || compass.getState().status === "PAUSED") return false;
   if (decision.goalId && context.length) goalExecutionContexts.put(decision.goalId, context);
   if (decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
-  const pendingWriterRetry = writerBusyTimers.get(decision.goalId);
-  if (pendingWriterRetry) { clearTimeout(pendingWriterRetry); writerBusyTimers.delete(decision.goalId); }
+  const pendingRetry = localExecutorRetryTimers.get(decision.goalId);
+  if (pendingRetry) { clearTimeout(pendingRetry); localExecutorRetryTimers.delete(decision.goalId); }
   if (activeGoalExecutions.has(decision.goalId)) return true;
   const goalId = decision.goalId;
+  const receiptWake = decision.resolution.reason === receiptWakeReason;
   // Run autonomous continuation outside the Broker process. Goal execution can
   // perform many bounded cycles and synchronous local checks; keeping it in a
   // child process prevents owner/API traffic from being starved by that work.
@@ -316,6 +324,7 @@ function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: u
       ...(nextInspectionFlag === "1" && approvedNextWork.list().some(row => row.targetGoalId === goalId && row.status !== "QUEUED")
         ? { JARVIS_GOAL_EXECUTION_INSPECTION_ONLY: "1" } : {}),
       JARVIS_GOAL_EXECUTION_GOAL_ID: goalId,
+      JARVIS_GOAL_EXECUTION_RECEIPT_WAKE: receiptWake ? "1" : "",
       JARVIS_GOAL_EXECUTION_CONTEXT_B64: encodeGoalExecutionContext(context),
       JARVIS_GOAL_EXECUTION_COMPASS_PATH: compassPath,
     },
@@ -326,15 +335,20 @@ function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: u
   });
   child.once("error", (error) => {
     console.error("[goriq-goal]", goalId, error instanceof Error ? error.message : "executor_spawn_failed");
+    if (child.pid === undefined) {
+      activeGoalExecutions.delete(goalId);
+      scheduleLocalExecutorRetry(goalId, "executor_spawn_failed", receiptWake);
+    }
   });
   child.once("exit", (code, signal) => {
     activeGoalExecutions.delete(goalId);
     if (code === 75 && signal === null) {
       // Temporary same-filesystem writer contention is not Goal failure.
-      scheduleWriterBusyRetry(goalId);
+      scheduleLocalExecutorRetry(goalId, "execution_writer_busy", receiptWake);
       return;
     }
-    writerBusyAttempts.delete(goalId);
+    localExecutorRetryAttempts.delete(goalId);
+    if (code === RECEIPT_WAKE_DEFERRED_EXIT_CODE) return;
     if (code !== 0) {
       console.error("[goriq-goal]", goalId, `executor_exit=${code ?? "null"} signal=${signal ?? "none"} ${stderr.trim()}`.trim());
     }
@@ -349,11 +363,14 @@ function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: u
 const residentGoalScheduling = createBrokerResidentGoalScheduling({
   authority: createCompassResidentExecutionAuthority({ compassPath }),
   async dispatchLocal(decision, context) {
-    if (!dispatchLocalGoalExecution(decision, context)) return;
+    if (!dispatchLocalGoalExecution(decision, context)) return false;
     const child = activeGoalExecutions.get(decision.goalId!);
-    if (child) await new Promise<void>(resolve => {
-      const done = () => { child.off("exit", done); child.off("error", done); resolve(); };
-      child.once("exit", done); child.once("error", done);
+    if (!child) return false;
+    return await new Promise<boolean>(resolve => {
+      const done = (accepted: boolean) => { child.off("exit", exited); child.off("error", failed); resolve(accepted); };
+      const exited = (code: number | null) => done(code !== RECEIPT_WAKE_DEFERRED_EXIT_CODE && code !== 75);
+      const failed = () => { if (child.pid === undefined) done(false); };
+      child.once("exit", exited); child.on("error", failed);
     });
   },
 });
@@ -362,14 +379,17 @@ export function bindBrokerResidentAuthority(binding: SharedResidentGoalBinding):
   if (activeGoalExecutions.size) throw Error("RESIDENT_BINDING_ALREADY_ACTIVE");
   residentGoalScheduling.bindShared(binding);
   resourceWaitScheduler.close();
-  for (const timer of writerBusyTimers.values()) clearTimeout(timer);
-  writerBusyTimers.clear(); writerBusyAttempts.clear();
+  for (const timer of localExecutorRetryTimers.values()) clearTimeout(timer);
+  localExecutorRetryTimers.clear(); localExecutorRetryAttempts.clear();
+}
+function canScheduleGoalExecution(goalId: string): boolean {
+  if (shuttingDown || goalDecisions.isOwnerMaterialGoal(goalId)) return false;
+  if (residentGoalScheduling.kind !== "compass") return true;
+  const state = compass.getState();
+  return state.status !== "PAUSED" && !isPublicResearchWaitPaused(readStoredWorkRun(state.active, goalId));
 }
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
-  if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
-  if (goalDecisions.isOwnerMaterialGoal(decision.goalId)) return false;
-  if (residentGoalScheduling.kind === "compass" && compass.getState().status === "PAUSED") return false;
-  if (residentGoalScheduling.kind === "compass" && isPublicResearchWaitPaused(readStoredWorkRun(compass.getState().active, decision.goalId))) return false;
+  if (decision.action !== "CONTINUE_GOAL" || !decision.goalId || !canScheduleGoalExecution(decision.goalId)) return false;
   if (residentGoalScheduling.isPending(decision.goalId) || activeGoalExecutions.has(decision.goalId)) return true;
   void residentGoalScheduling.schedule(decision, context).catch(error => console.error("[goriq-goal] scheduling_failed", error instanceof Error ? error.message : "unknown"));
   return true;
@@ -1430,40 +1450,50 @@ const server = createServer((request, response) => {
 const verifierReceiptWakes = createResidentReceiptWakes(process.env, process.cwd());
 const verifierReceiptPollMs = residentReceiptPollIntervalMs(process.env);
 let verifierReceiptTimer: NodeJS.Timeout | undefined;
+let inspectingVerifierReceipts = false;
+
+// Receipt bytes wake an accepted non-terminal Goal. The executor independently
+// checks the signature, artifact binding and all execution gates.
+function inspectVerifierReceipts(expectedGoalId?: string): void {
+  if (shuttingDown || inspectingVerifierReceipts || activeGoalExecutions.size > 0) return;
+  inspectingVerifierReceipts = true;
+  void (async () => {
+    const active = (await new CompassGoalRegistryAdapter(compass).listActive())[0];
+    if (!active || expectedGoalId && active.goalId !== expectedGoalId) return;
+    const { goalId } = active;
+    const run = await workRuns.getByGoal(goalId);
+    if (!run || !["RUNNING", "VERIFYING"].includes(run.phase) || !canScheduleGoalExecution(goalId) ||
+        activeGoalExecutions.has(goalId) || residentGoalScheduling.isPending(goalId) ||
+        localExecutorRetryTimers.has(goalId) ||
+        (localExecutorRetryAttempts.get(goalId) ?? 0) > localExecutorRetryLimit) return;
+    const receipts = verifierReceiptWakes.flatMap(wake => {
+      const digest = wake.pendingDigest();
+      return digest ? [{ wake, digest }] : [];
+    });
+    if (!receipts.length) return;
+    const scheduled = await residentGoalScheduling.schedule({
+      action: "CONTINUE_GOAL", goalId, resolution: {
+        kind: "EXISTING_GOAL", intent: "COMMAND", goal: active,
+        reason: receiptWakeReason,
+        intake: { id: `verifier-resume-${goalId}`, source: "event",
+          text: "Resume accepted Goal after signed verifier receipt",
+          sourceContext: {}, idempotencyKey: `verifier-resume-${goalId}`, goalHint: goalId },
+      },
+    }, goalExecutionContexts.get(goalId));
+    // Retain the same bytes across an owner pause or refused dispatch.
+    // A newer receipt written during execution stays pending for the next poll.
+    if (scheduled) for (const { wake, digest } of receipts) wake.markScheduled(digest);
+  })().catch(error => console.error("[goriq-goal] verifier_receipt_wake_failed",
+    error instanceof Error ? error.name : "unknown"))
+    .finally(() => { inspectingVerifierReceipts = false; });
+}
 
 server.listen(port, host, () => {
   requestApprovedNextWorkDrain();
   console.log(`[jarvis-broker] listening on http://${host}:${port}`);
   console.log(`[jarvis-broker] nodes=${plane.snapshot().stats.registered} tasks=${plane.snapshot().tasks.length} workerApk=${workerApkInfo() ? "ready" : "missing"}`);
-  // A signer is a separate OS/VM principal. New receipt bytes wake an already
-  // accepted non-terminal Goal, never create a new Goal or grant approval.
-  // Signature, artifact binding and all gates are checked by Goal Executor.
   if (verifierReceiptWakes.length) {
-    let inspecting = false;
-    verifierReceiptTimer = setInterval(() => {
-      if (inspecting || activeGoalExecutions.size > 0) return;
-      inspecting = true;
-      void (async () => {
-        const active = (await new CompassGoalRegistryAdapter(compass).listActive())[0];
-        if (!active) return;
-        const run = await workRuns.getByGoal(active.goalId);
-        if (!run || !["RUNNING", "VERIFYING"].includes(run.phase) ||
-            activeGoalExecutions.has(active.goalId)) return;
-        if (!verifierReceiptWakes.map(wake => wake.changedDigest()).some(Boolean)) return;
-        scheduleGoalExecution({
-          action: "CONTINUE_GOAL", goalId: active.goalId, resolution: {
-            kind: "EXISTING_GOAL", intent: "COMMAND", goal: active,
-            reason: "independent_verifier_receipt_arrived",
-            intake: { id: `verifier-resume-${active.goalId}`, source: "event",
-              text: "Resume accepted Goal after signed verifier receipt",
-              sourceContext: {}, idempotencyKey: `verifier-resume-${active.goalId}`,
-              goalHint: active.goalId },
-          },
-        }, goalExecutionContexts.get(active.goalId));
-      })().catch(error => console.error("[goriq-goal] verifier_receipt_wake_failed",
-        error instanceof Error ? error.name : "unknown"))
-        .finally(() => { inspecting = false; });
-    }, verifierReceiptPollMs);
+    verifierReceiptTimer = setInterval(inspectVerifierReceipts, verifierReceiptPollMs);
     verifierReceiptTimer.unref();
   }
   // Only a previously accepted, non-terminal Work Run has execution authority.
@@ -1485,8 +1515,8 @@ server.listen(port, host, () => {
 function shutdown(): void {
   shuttingDown = true;
   if (nextWorkTimer) clearTimeout(nextWorkTimer);
-  for (const timer of writerBusyTimers.values()) clearTimeout(timer);
-  writerBusyTimers.clear();
+  for (const timer of localExecutorRetryTimers.values()) clearTimeout(timer);
+  localExecutorRetryTimers.clear();
   if (verifierReceiptTimer) clearInterval(verifierReceiptTimer);
   resourceWaitScheduler.close();
   for (const child of activeGoalExecutions.values()) {

@@ -15,7 +15,7 @@ test("existing Broker composition selects shared runner exclusively and deduplic
   let local=0,calls=0,release!:()=>void;
   const gate=new Promise<void>(resolve=>{release=resolve;});
   const runtime:DevelopmentGoalRuntime={matches:()=>true,async run(input){calls++;await gate;await input.assertExecutionAuthority!();return {cycles:[],stopReason:"blocked"};}};
-  const scheduling=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>{local++;}});
+  const scheduling=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>{local++;return true;}});
   assert.throws(()=>scheduling.schedule(residentExecutorDecision(f.goalId)),/SHARED_BINDING_REQUIRED/);
   scheduling.bindShared({authority,runtimeFor:async()=>runtime});
   const first=scheduling.schedule(residentExecutorDecision(f.goalId));
@@ -36,9 +36,10 @@ test(`shared Broker scheduling respects canonical ${stop} without local fallback
   record.sourceState.active.find(item=>item.kind==="jarvis-work-runs")!.runs=[c.workRun];
   c.events[0].recordSha256=hash(record);f.replace(c);
   const authority=await createGitHubResidentExecutionAuthority({stores:f.stores(),authorityPath:join(root,"authority")});let local=0,calls=0;
-  const scheduling=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>{local++;}});
+  const scheduling=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>{local++;return true;}});
   scheduling.bindShared({authority,runtimeFor:async()=>({matches:()=>true,async run(){calls++;return {cycles:[],stopReason:"cycle_budget_exhausted"};}}),maxRuns:1});
-  await scheduling.schedule(residentExecutorDecision(f.goalId));assert.equal(local,0);
+  const dispatched=await scheduling.schedule(residentExecutorDecision(f.goalId));assert.equal(local,0);
+  assert.equal(dispatched,stop==="exhausted");
   assert.equal(calls,stop==="exhausted"?1:0);
   if(stop==="exhausted")assert.deepEqual((await authority.read(f.goalId)).run.blockers,["goal_continuation_slice_limit"]);
 });
