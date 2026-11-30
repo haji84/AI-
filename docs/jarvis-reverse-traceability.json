@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "ad5bc15338f4e72c5fda898d7c560d355e3f1608d8f9e9843618f09e248d4319",
+      "sha256": "0f0d680f3b960e97a4d591f1cb0d08e0bf8be82c54da34f3b4c05ec7a7d73516",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5024,7 +5024,7 @@
     },
     {
       "path": "src/orchestrator/compass-state-store.ts",
-      "sha256": "d5af59ec622ff7c50b64aaf6ffe536d553d7085635a92ad4a8bd9f463d583af9",
+      "sha256": "9076ee14857afcb96f12640d8a5d608c5b0cf93957fdd29ce07f9f7654ddf091",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5046,7 +5046,7 @@
     },
     {
       "path": "src/orchestrator/compass-work-run-store.ts",
-      "sha256": "e1e8e40b06ad4d450c40b45700a34a58be5653f51fb47fb98800fce78507d9b2",
+      "sha256": "8066161f1fb54918f56b898f1586e8c9d8efbf6cc43e72694f6235db1c4b6c1d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5057,7 +5057,7 @@
     },
     {
       "path": "src/orchestrator/compass-work-state-store.ts",
-      "sha256": "0ddd7b1390e71ed3f2c794969070340783b8bab7c3c9435b2e193128a1ae9c08",
+      "sha256": "77eebae0d20e4a497c73577b8cb1e4f0664caffc67b0f186db510d7b4756efc0",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",

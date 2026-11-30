@@ -29,7 +29,7 @@ import { residentDevelopmentGoalDigest } from "./resident-development-sequence.t
 import type { DefinitionOfDoneResult, WorkState } from "./work-state.ts";
 import type { CompletionSource } from './completion-execution.ts';
 import { acquireResidentExecutionWriter, isResidentExecutionWriter, ResidentExecutionStop, type ResidentDevelopmentRunInput, type ResidentExecutionWriter } from "./resident-development-admission.ts";
-import { CompassWorkRunStore } from "./compass-work-run-store.ts";
+import { CompassWorkRunStore, readStoredWorkRun } from "./compass-work-run-store.ts";
 import { CompassGoalDecisionStoreAdapter, ownerPublicResearchDigest } from "./compass-goal-controller.ts";
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
@@ -395,16 +395,19 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         const workState = await workStateStore.get(authoritativeGoalId);
         return workState ? { ...report, goalEvaluation: evaluateGoalFromWorkState(workState) } : report;
       }
-      const assertResearchActivity = this.cognitiveOptions.publicResearch ? async () => {
+      const assertResearchCommit = this.cognitiveOptions.publicResearch ? (requireUnblocked = false) => {
         this.cognitiveOptions.writer?.assertHeld();
-        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
-        if (hold) throw new ResidentExecutionStop(hold.stopReason === "approval_required" ? "human_gate" : hold.stopReason, hold.blocker);
         const control = compass.getState();
-        if (canonicalRequirementBlockers(control.active, authoritativeGoalId).length
+        if (control.status === "PAUSED") throw new ResidentExecutionStop("paused", "project_paused");
+        const run = readStoredWorkRun(control.active, authoritativeGoalId);
+        if (run?.phase === "HUMAN_GATE") throw new ResidentExecutionStop("human_gate", "human_gate");
+        if ((requireUnblocked && control.blockers.length) || run?.blockers.length || run?.phase === "BLOCKED" || run?.phase === "FAILED"
+          || canonicalRequirementBlockers(control.active, authoritativeGoalId).length
           || !isDeepStrictEqual(compass.getGoal(), record) || ownerPublicResearchDigest(control.active, authoritativeGoalId) !== researchDigest) {
           throw new ResidentExecutionStop("blocked", "public_research_authority_changed");
         }
       } : undefined;
+      const assertResearchActivity = assertResearchCommit ? async () => assertResearchCommit(true) : undefined;
       const partition = this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" };
       const stateRoot = this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive");
       const state = new CognitiveStateStore(stateRoot, partition);
@@ -426,7 +429,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       }
       localWork?.register(registry);
       const verifier = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.verifier(createRuntimeDevelopmentVerifier(), Boolean(this.cognitiveOptions.evaluation)) : localWork?.verifier(createRuntimeDevelopmentVerifier()) ?? createRuntimeDevelopmentVerifier();
-      const workStateStore = new CompassWorkStateStoreAdapter(compass);
+      const workStateStore = new CompassWorkStateStoreAdapter(compass, assertResearchCommit);
       const fallback = new RuntimeDevelopmentPlanner(new BaselinePlanner());
       // Bind before reconciliation, completion or any authoritative write. Old PASS cannot
       // certify a new source, target, root or host contract under an unchanged Goal ID.
@@ -510,7 +513,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         contextSources: [contextSource, new EntryContextSource(input.context ?? [])],
         executor: registry,
         verifier,
-        stateStore: new CompassStateStoreAdapter(compass),
+        stateStore: new CompassStateStoreAdapter(compass, assertResearchCommit),
         workStateStore,
         options: this.goalLoopOptions,
         deferCompletionWriteBack: true,

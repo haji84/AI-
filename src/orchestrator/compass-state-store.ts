@@ -28,9 +28,11 @@ export function compassStateToLoopState(state: StateRecord): LoopState {
 
 export class CompassStateStoreAdapter implements StateStore {
   private readonly compass: CompassStore;
+  private readonly beforeWrite?: () => void;
 
-  constructor(compass: CompassStore) {
+  constructor(compass: CompassStore, beforeWrite?: () => void) {
     this.compass = compass;
+    this.beforeWrite = beforeWrite;
   }
 
   async completionBlockers(goal: Goal): Promise<string[]> {
@@ -77,6 +79,7 @@ export class CompassStateStoreAdapter implements StateStore {
     };
 
     this.compass.writeBack(input, latest => {
+      this.beforeWrite?.();
       if (latest.status !== "PAUSED") return;
       input.status = "PAUSED";
       input.completed = [...new Set([...strings(latest.completed), ...completed])];
