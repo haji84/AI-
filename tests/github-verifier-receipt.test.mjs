@@ -8,12 +8,13 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { URL } from "node:url";
 import * as live from "../scripts/jarvis-verifier-live-ci.mjs";
 import { canonicalLocalVerifierPayload } from "../src/orchestrator/signed-local-verifier-receipt.ts";
 
 const checks = ["lint", "typecheck", "unit", "integration", "security", "build"];
 const legacyRunnerSha = "e4803a3d88fbde8c8757bb6d75dd6e86e1301a085a0c470348eb6188783f73bd";
-const runnerBytes = readFileSync(new URL("../scripts/jarvis-independent-check-runner.mjs", import.meta.url));
+const runnerBytes = Buffer.from(readFileSync(new URL("../scripts/jarvis-independent-check-runner.mjs", import.meta.url), "utf8").replace(/\r\n/g, "\n"));
 const legacyTimeouts = { lint: 180_000, typecheck: 180_000, unit: 300_000, integration: 300_000, security: 180_000, build: 180_000 };
 const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
 const commands = [["lint"], ["exec", "tsc", "--noEmit"], ["test"], ["test"], ["test:p8-security"], ["build", "--webpack"]];
