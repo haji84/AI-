@@ -301,3 +301,39 @@ test("missing research host configuration holds the original queued Work Run wit
   assert.equal(await new CompassWorkStateStoreAdapter(db).get(accepted.goalId), null);
  } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
 });
+
+for (const caseName of ["unchanged", "changed saved CSV", "changed official fields"] as const) test("public research resumes after both files were saved, " + caseName, async t => {
+ const f = await fixture();
+ const { LocalFileCapability } = await import("../src/orchestrator/local-file-capability.ts");
+ const publish = LocalFileCapability.prototype.createBytes;
+ let published = 0;
+ const intercepted = t.mock.method(LocalFileCapability.prototype, "createBytes",
+  async function(this: InstanceType<typeof LocalFileCapability>, ...args: Parameters<typeof publish>) {
+   const result = await publish.call(this, ...args);
+   if (result.status === "created" && ++published === 2) {
+    const db = new CompassStore(f.dbPath);
+    try { db.updateState({ status: "PAUSED" }); } finally { db.close(); }
+   }
+   return result;
+  });
+ try {
+  assert.equal((await new CognitiveService(f.dbPath, f.options).continue(f.goalId)).stopReason, "paused");
+  assert.equal(published, 2);
+  intercepted.mock.restore();
+  const csvPath = join(f.dataRoot, "release.csv");
+  if (caseName === "changed saved CSV") await writeFile(csvPath, "foreign replacement");
+  if (caseName === "changed official fields") f.changeVersion();
+  const saved = await Promise.all([csvPath, join(f.dataRoot, "release.md")].map(file => readFile(file)));
+  const db = new CompassStore(f.dbPath);
+  try { db.updateState({ status: "continue" }); } finally { db.close(); }
+  const resumed = new CognitiveService(f.dbPath, f.options);
+  const held = caseName !== "unchanged";
+  if (held) await assert.rejects(resumed.continue(f.goalId), /PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED/);
+  else assert.equal((await resumed.continue(f.goalId)).stopReason, "goal_complete");
+  assert.equal(f.counts().modelCalls, 1);
+  assert.deepEqual(await Promise.all([csvPath, join(f.dataRoot, "release.md")].map(file => readFile(file))), saved);
+  const checkpoint = await new CognitiveStateStore(join(f.root, "cognitive"), { tenantId: "local", principalId: "owner" }).get(f.goalId);
+  assert.equal(Boolean(checkpoint?.pending_action), held);
+  if (!held) assert.deepEqual(await resumed.output(f.goalId, "research-1-csv").then(value => value.bytes), saved[0]);
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});

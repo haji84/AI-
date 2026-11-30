@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "ce762469f579120d0668788a865ddd0666ec3d9d506dd8f43a46846071bd2a7c",
+      "sha256": "2fec22f47cb51e47b770991064e09829d62b2aed0a5982d3db1234c19684dca2",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -3158,7 +3158,7 @@
     },
     {
       "path": "src/gai/cognitive-state.ts",
-      "sha256": "435b76201355a6435d031340a6fd64a50216045d57229e866fc523eabb8d1a1b",
+      "sha256": "5d117b7b2dccc465edfd9340bbf4d81c1223e83b785b41e34bbff7c626b08438",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "0e38a34ab747240c7a446e687cdc96acf94c98528313d3fbc162ef342cbab618",
+      "sha256": "ad5bc15338f4e72c5fda898d7c560d355e3f1608d8f9e9843618f09e248d4319",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -6851,7 +6851,7 @@
     },
     {
       "path": "src/gai/cognitive-public-research-outcomes.ts",
-      "sha256": "8b4d09a7f61a4d5ed8feed136792899f4ed889f150ac649de4ac191958cdd288",
+      "sha256": "8d385ac42aa1f74cad916ed2c55247aed138909646682abaf8f2db2f0e31e246",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."

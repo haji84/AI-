@@ -20,13 +20,16 @@ export interface CognitivePublicResearchManifest {
   outcomes: Array<{ id: string; sourceId: string; fields: Array<{ jsonField: string; label: string }>;
     csvPath: string; memoPath: string; criteria: string[]; publishedAtField?: string }>;
 }
-export class PublicResearchContractUnavailable extends Error {
-  constructor() { super("PUBLIC_RESEARCH_EXECUTION_CONTRACT_UNAVAILABLE"); }
+export class PublicResearchExecutionHold extends Error {
+  constructor(reason: "PUBLIC_RESEARCH_EXECUTION_CONTRACT_UNAVAILABLE" | "PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED" = "PUBLIC_RESEARCH_EXECUTION_CONTRACT_UNAVAILABLE") {
+    super(reason);
+  }
 }
 
 export interface CognitivePublicResearchOptions {
   sourcePolicyJson?: string;
   beforeWork?: () => Promise<void>;
+  recordAcquisition?: (receipt: PublicResearchAcquisitionReceipt) => Promise<void>;
   transport?: Pick<ResearchTransportOptions, "resolve" | "fetchImpl" | "maxBytes" | "timeoutMs">;
 }
 type Outcome = CognitivePublicResearchManifest["outcomes"][number];
@@ -37,7 +40,7 @@ interface Snapshot {
   observedResponseSha256?: string;
   values: Array<{ jsonField: string; label: string; value: Scalar }>;
 }
-interface CanonicalReceipt {
+export interface PublicResearchAcquisitionReceipt {
   version: 1; outcomeId: string; actionId: string; actionFingerprint: string;
   goalDigest: string; contractDigest: string;
   source: { url: string; sourceClass: SourcePolicy["sourceClass"]; responseSha256: string; retrievedAt: string };
@@ -113,10 +116,11 @@ export class CognitivePublicResearchOutcomeCatalog {
   readonly #policy: SourcePolicy[];
   readonly #transport: CognitivePublicResearchOptions["transport"];
   readonly #beforeWork?: () => Promise<void>;
+  readonly #recordAcquisition?: CognitivePublicResearchOptions["recordAcquisition"];
   readonly #snapshots = new Map<string, Snapshot>();
   readonly #receipts = new WeakMap<ActionResult, { binding: string; digest: string; snapshot: Snapshot }>();
   readonly #verified = new Set<string>();
-  readonly #canonical = new Map<string, CanonicalReceipt>();
+  readonly #canonical = new Map<string, PublicResearchAcquisitionReceipt>();
   #completionEvidence: unknown[] = [];
   readonly requiresIntakeReceipt: boolean;
   constructor(root: string, manifest: CognitivePublicResearchManifest, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}, requiresIntakeReceipt = false) {
@@ -128,6 +132,7 @@ export class CognitivePublicResearchOutcomeCatalog {
     this.#policy = sourcePolicy(options.sourcePolicyJson).map(source => ({ ...source, fields: [...source.fields] }));
     this.#transport = { ...options.transport };
     this.#beforeWork = options.beforeWork;
+    this.#recordAcquisition = options.recordAcquisition;
     const ids = new Set<string>(), paths = new Set<string>(); let fields = 0;
     for (const source of manifest.sources) {
       shape(source, ["id", "url"]); id(source.id); text(source.url, 4096);
@@ -169,17 +174,33 @@ export class CognitivePublicResearchOutcomeCatalog {
   assertEvaluationPristine(): never { throw Error("Public research benchmark evaluation is unsupported"); }
   evaluationDataRoot(): never { throw Error("Public research benchmark evaluation is unsupported"); }
   completionEvidence(): unknown { return globalThis.structuredClone(this.#completionEvidence); }
-  #receipt(outcome: Outcome, snapshot: Snapshot): CanonicalReceipt {
+  #receipt(outcome: Outcome, snapshot: Snapshot): PublicResearchAcquisitionReceipt {
     const candidate = this.#candidate(outcome);
     return { version: 1, outcomeId: outcome.id, actionId: candidate.id, actionFingerprint: fingerprint(candidate.action),
       goalDigest: this.evaluationGoalDigest, contractDigest: this.contractDigest,
       source: { url: snapshot.url, sourceClass: snapshot.sourceClass, responseSha256: snapshot.responseSha256, retrievedAt: snapshot.retrievedAt },
       artifacts: this.#render(snapshot, outcome).map(artifact => ({ path: artifact.path, sha256: sha(artifact.text) })) };
   }
+  #validateReceipt(value: unknown): PublicResearchAcquisitionReceipt {
+    shape(value, ["version", "outcomeId", "actionId", "actionFingerprint", "goalDigest", "contractDigest", "source", "artifacts"]);
+    const outcome = this.#manifest.outcomes.find(item => item.id === value.outcomeId), candidate = outcome ? this.#candidate(outcome) : undefined;
+    if (!outcome || !candidate || value.version !== 1 || value.actionId !== candidate.id || value.actionFingerprint !== fingerprint(candidate.action)
+      || value.goalDigest !== this.evaluationGoalDigest || value.contractDigest !== this.contractDigest) throw Error("Canonical research action mismatch");
+    shape(value.source, ["url", "sourceClass", "responseSha256", "retrievedAt"]);
+    const source = this.#manifest.sources.find(item => item.id === outcome.sourceId)!, policy = this.#policy.find(item => item.url === source.url)!;
+    if (value.source.url !== source.url || value.source.sourceClass !== policy.sourceClass || typeof value.source.responseSha256 !== "string"
+      || !/^[a-f0-9]{64}$/.test(value.source.responseSha256) || typeof value.source.retrievedAt !== "string" || !strictTimestamp(value.source.retrievedAt)) throw Error("Canonical research provenance mismatch");
+    if (!Array.isArray(value.artifacts) || value.artifacts.length !== 2) throw Error("Canonical research artifact bound");
+    for (const [index, artifact] of value.artifacts.entries()) {
+      shape(artifact, ["path", "sha256"]);
+      if (artifact.path !== [outcome.csvPath, outcome.memoPath][index] || typeof artifact.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(artifact.sha256)) throw Error("Canonical research artifact mismatch");
+    }
+    return value as unknown as PublicResearchAcquisitionReceipt;
+  }
   /** Arguments come only from the same Goal's canonical WorkState reader, never
    * from model/HTTP/artifact data. Digests detect damage, not owner authentication. */
-  #canonicalReceipts(results: readonly DefinitionOfDoneResult[]): Map<string, CanonicalReceipt> {
-    const receipts = new Map<string, CanonicalReceipt>();
+  #canonicalReceipts(results: readonly DefinitionOfDoneResult[]): Map<string, PublicResearchAcquisitionReceipt> {
+    const receipts = new Map<string, PublicResearchAcquisitionReceipt>();
     if (!Array.isArray(results) || results.length > 256) throw Error("Invalid canonical research evidence");
     for (const result of results) {
       if (result.passed !== true || !result.evidence || typeof result.evidence !== "object") continue;
@@ -191,22 +212,9 @@ export class CognitivePublicResearchOutcomeCatalog {
       const { refs, ...body } = evidence;
       if (!Array.isArray(refs) || refs.length !== 1 || refs[0] !== "public-research-verification:" + cognitiveDigest(body)) throw Error("Canonical research evidence damaged");
       for (const value of evidence.receipts) {
-        shape(value, ["version", "outcomeId", "actionId", "actionFingerprint", "goalDigest", "contractDigest", "source", "artifacts"]);
-        const outcome = this.#manifest.outcomes.find(item => item.id === value.outcomeId), candidate = outcome ? this.#candidate(outcome) : undefined;
-        if (!outcome || !candidate || value.version !== 1 || value.actionId !== candidate.id || value.actionFingerprint !== fingerprint(candidate.action)
-          || value.goalDigest !== this.evaluationGoalDigest || value.contractDigest !== this.contractDigest) throw Error("Canonical research action mismatch");
-        shape(value.source, ["url", "sourceClass", "responseSha256", "retrievedAt"]);
-        const source = this.#manifest.sources.find(item => item.id === outcome.sourceId)!, policy = this.#policy.find(item => item.url === source.url)!;
-        if (value.source.url !== source.url || value.source.sourceClass !== policy.sourceClass || typeof value.source.responseSha256 !== "string"
-          || !/^[a-f0-9]{64}$/.test(value.source.responseSha256) || typeof value.source.retrievedAt !== "string" || !strictTimestamp(value.source.retrievedAt)) throw Error("Canonical research provenance mismatch");
-        if (!Array.isArray(value.artifacts) || value.artifacts.length !== 2) throw Error("Canonical research artifact bound");
-        for (const [index, artifact] of value.artifacts.entries()) {
-          shape(artifact, ["path", "sha256"]);
-          if (artifact.path !== [outcome.csvPath, outcome.memoPath][index] || typeof artifact.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(artifact.sha256)) throw Error("Canonical research artifact mismatch");
-        }
-        const receipt = value as unknown as CanonicalReceipt, prior = receipts.get(outcome.id);
+        const receipt = this.#validateReceipt(value), prior = receipts.get(receipt.outcomeId);
         if (prior && cognitiveDigest(prior) !== cognitiveDigest(receipt)) throw Error("Conflicting canonical research receipts");
-        receipts.set(outcome.id, globalThis.structuredClone(receipt));
+        receipts.set(receipt.outcomeId, globalThis.structuredClone(receipt));
       }
     }
     return receipts;
@@ -309,6 +317,38 @@ export class CognitivePublicResearchOutcomeCatalog {
       retrievedAt: snapshot.retrievedAt, retrievalTimestampTrust: snapshot.retrievalTimestampTrust,
       observedResponseSha256: snapshot.observedResponseSha256 ?? snapshot.responseSha256, observedAt: snapshot.observedAt, revalidatedAt: new Date().toISOString() }, checks };
   }
+  async #observeReceipt(outcome: Outcome, receipt: PublicResearchAcquisitionReceipt): Promise<Snapshot> {
+    const observed = await this.#acquire(outcome);
+    const snapshot: Snapshot = { ...observed, responseSha256: receipt.source.responseSha256,
+      observedResponseSha256: observed.responseSha256, retrievedAt: receipt.source.retrievedAt, retrievalTimestampTrust: "canonical" };
+    if (cognitiveDigest(this.#receipt(outcome, snapshot)) !== cognitiveDigest(receipt)) {
+      throw Error("Approved research fields or immutable artifacts changed");
+    }
+    return snapshot;
+  }
+
+  /** Read back the same pending acquisition before reusing the ordinary verifier. */
+  async recoverPendingResult(action: ProposedAction, acquisition: PublicResearchAcquisitionReceipt | undefined): Promise<ActionResult | null> {
+    if (!acquisition) return null;
+    try {
+      const outcome = this.#binding(action), receipt = this.#validateReceipt(acquisition);
+      if (receipt.actionId !== action.id || receipt.actionFingerprint !== fingerprint(action)) return null;
+      await this.#beforeWork?.();
+      for (const artifact of receipt.artifacts) {
+        const bytes = await this.#inspect(artifact.path);
+        if (!bytes || sha(bytes) !== artifact.sha256) return null;
+      }
+      const snapshot = await this.#observeReceipt(outcome, receipt);
+      this.#snapshots.set(outcome.id, snapshot);
+      const result: ActionResult = { actionId: action.id, ok: true, summary: "Saved public research was matched to its original acquisition" };
+      this.#receipts.set(result, { binding: fingerprint(action), digest: cognitiveDigest(result), snapshot });
+      return result;
+    } catch (error) {
+      if (error instanceof ResidentExecutionStop) throw error;
+      return null;
+    }
+  }
+
   register(registry: CapabilityRegistry): void {
     registry.register({ name: CAPABILITY, execute: async action => {
       try {
@@ -318,6 +358,7 @@ export class CognitivePublicResearchOutcomeCatalog {
         this.#binding(action); this.#snapshots.set(outcome.id, snapshot);
         const artifacts = this.#render(snapshot, outcome);
         for (const artifact of artifacts) { const existing = await this.#inspect(artifact.path, true); if (existing && !existing.equals(Buffer.from(artifact.text))) throw Error("Research output conflicts"); }
+        if (this.#recordAcquisition) await this.#recordAcquisition(this.#receipt(outcome, snapshot));
         for (const artifact of artifacts) {
           this.#binding(action);
           if ((await new LocalFileCapability(this.#root).createBytes(artifact.path, Buffer.from(artifact.text), this.#beforeWork)).status === "blocked") throw Error("Research output blocked");
@@ -357,17 +398,14 @@ export class CognitivePublicResearchOutcomeCatalog {
     this.#completionEvidence = [];
     const requested = new Set(completedIds);
     if (completedIds.some(id => !this.#manifest.outcomes.some(outcome => this.#candidate(outcome).id === id))) { this.#verified.clear(); this.#canonical.clear(); this.#snapshots.clear(); return false; }
-    let canonical: Map<string, CanonicalReceipt>;
+    let canonical: Map<string, PublicResearchAcquisitionReceipt>;
     try { canonical = this.#canonicalReceipts(canonicalResults); } catch { this.#verified.clear(); this.#canonical.clear(); this.#snapshots.clear(); return false; }
     for (const outcome of this.#manifest.outcomes.filter(outcome => requested.has(this.#candidate(outcome).id))) {
       try {
         let snapshot = this.#snapshots.get(outcome.id);
         if (!snapshot) {
           const receipt = canonical.get(outcome.id); if (!receipt) throw Error("Canonical research receipt required");
-          const observed = await this.#acquire(outcome);
-          snapshot = { ...observed, responseSha256: receipt.source.responseSha256, observedResponseSha256: observed.responseSha256,
-            retrievedAt: receipt.source.retrievedAt, retrievalTimestampTrust: "canonical" };
-          if (cognitiveDigest(this.#receipt(outcome, snapshot)) !== cognitiveDigest(receipt)) throw Error("Approved research fields or immutable artifacts changed");
+          snapshot = await this.#observeReceipt(outcome, receipt);
           this.#canonical.set(outcome.id, receipt);
         }
         const evidence = await this.#verifyArtifacts(snapshot, outcome); this.#completionEvidence.push(evidence);
