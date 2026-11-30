@@ -5695,7 +5695,7 @@
         "GOV-025"
       ],
       "reason": "Issue1205 additive requirement inventory, saved conversation and owner-visible workflow; parent mapping does not claim functional/physical completion",
-      "sha256": "c70acacb3b07e298b8b0c8edd0f4e6af95246de24d90ab74f6bb922665c6ce53"
+      "sha256": "a1a408084271c889f38ef41d10041c6dc71fc84a1fa0cfc7172cb76295c29387"
     },
     {
       "path": "src/orchestrator/owner-fleet-capability-pool.ts",
@@ -6853,7 +6853,11 @@
       "path": "src/gai/cognitive-public-research-outcomes.ts",
       "sha256": "28d16144d9935ab620ae6fa64084c522fc07181cbd21a11638cf6cc1eee9a53f",
       "classification": "COVERED_BY_REQUIREMENT",
-      "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
+      "requirement_ids": [
+        "OWN-001",
+        "CORE-012",
+        "GOV-008"
+      ],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."
     }
   ],

@@ -20,7 +20,7 @@ const nonAdoptingText = /[?？]|(?:例えば|たとえば|example|例として|�
 const explicitAdoption = /^(?:仕様として追加|正式要件として採用|adopt requirement)[:：]\s*[^\n]+$/i;
 const featureChange = /(?:機能|仕様).+(?:追加|実装|変更|対応)(?:して|してください|してほしい|して欲しい)$/;
 const separateActionDirective = /(?:実装|修正|追加|変更|開発|デプロイ|リリース|公開|マージ|送信|アップロード|起動|停止|更新|実行)(?:して|し[、,。])|直して/;
-const artifactDirective = /(?:\b(?:Excel|Word|PDF|CSV)\b|エクセル|ワード|表|文書|報告書|レポート|資料|ファイル)\s*(?:に|で|を)\s*(?:取りまとめ|まとめ|作成し|作っ|生成し|書き出し|出力し|保存し)て/i;
+const artifactDirective = /(?:\b(?:Excel|Word|PDF|CSV)\bエクセルとCSVとメモワード|表|文書|報告書|レポート|資料|ファイル)\s*(?:に|で|を)\s*(?:取りまとめ|まとめ|作成し|作っ|生成し|書き出し|出力し|保存し)て/i;
 const artifactDirectiveEnd = /^(?:ください|ほしい|欲しい|[、,\s]*(?:(?:あと|後)(?:で|から)|その後)?[、,\s]*(?:(?:取得|ダウンロード|確認)できる|受け取れる)ようにして(?:ください|ほしい|欲しい)?)?$/;
 
 export function isArtifactWorkRequest(text: string): boolean {
