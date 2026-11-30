@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Goal } from "./goal-loop.ts";
 import type { WorkState, WorkStateStore } from "./work-state.ts";
 import { assessCompletionPath, type CompletionInput, type CompletionCycle } from "./completion-path.ts";
+import { isArtifactWorkRequest } from "./owner-conversation.ts";
 
 export type IntakeIntent = "QUESTION" | "INSPECTION" | "COMMAND" | "DEVELOPMENT_TASK" | "GOAL";
 export type IntakeSource = "chat" | "codex" | "jarvis" | "device" | "github" | "event" | "other";
@@ -60,6 +61,7 @@ export interface GoalRegistry {
 export interface GoalDecisionStore {
   get(idempotencyKey: string): Promise<GoalControllerDecision | null>;
   put(idempotencyKey: string, decision: GoalControllerDecision): Promise<void>;
+  isOwnerMaterialGoal?(goalId: string): boolean;
   /** A durable authority may bind Goal creation and its intake decision atomically. */
   createGoalAndPut?(
     registry: GoalRegistry,
@@ -130,11 +132,27 @@ const goalPattern = /(完成|最後まで|実現|作り切|自律|finish|complet
 const developmentPattern = /(実装|修正|直して|追加|変更|開発|implement|fix|refactor|add |change |develop)/i;
 const commandPattern = /(実行|削除|起動|停止|送信|run |delete|start|stop|send)/i;
 
+export const OWNER_MATERIAL_GOAL_REASON = "new_owner_material_goal";
+
+function isOwnerMaterialIntake(intake: NormalizedIntake): boolean {
+  return intake.source === "jarvis" && intake.sourceContext.ownerMaterialIntake === true
+    && isArtifactWorkRequest(intake.text);
+}
+
+export class OwnerMaterialGoalConflict extends Error {
+  readonly goalId: string;
+
+  constructor(goalId: string) {
+    super("別の依頼で使用中のGoalがあります。プロジェクト画面で現在のGoalを確認してください。");
+    this.goalId = goalId;
+  }
+}
+
 export function deterministicIntent(input: NormalizedIntake): IntakeIntent | null {
   if (input.goalContract) return "GOAL";
   const text = input.text;
   if (questionPattern.test(text) && !developmentPattern.test(text) && !goalPattern.test(text)) return "QUESTION";
-  if (goalPattern.test(text)) return "GOAL";
+  if (goalPattern.test(text) || isOwnerMaterialIntake(input)) return "GOAL";
   if (developmentPattern.test(text)) return "DEVELOPMENT_TASK";
   if (inspectPattern.test(text)) return "INSPECTION";
   if (commandPattern.test(text)) return "COMMAND";
@@ -180,10 +198,18 @@ export class GoalResolver {
     if (intake.goalHint && !hinted) {
       throw new Error("GOAL_HINT_NOT_FOUND");
     }
-    const ranked = active
-      .map((entry) => ({ entry, score: similarity(intake.text, goalText(entry)) }))
-      .sort((a, b) => b.score - a.score);
-    const match = hinted ?? (ranked[0]?.score >= 0.25 ? ranked[0].entry : undefined);
+    const materialIntake = isOwnerMaterialIntake(intake);
+    let match = hinted;
+    if (materialIntake) {
+      const targets = hinted ? [hinted] : active;
+      match = targets.find(({ goal }) => intake.text === goal.description || intake.text === goal.title);
+      if (!match && active[0]) throw new OwnerMaterialGoalConflict(active[0].goalId);
+    } else if (!match) {
+      const ranked = active
+        .map((entry) => ({ entry, score: similarity(intake.text, goalText(entry)) }))
+        .sort((a, b) => b.score - a.score);
+      if (ranked[0]?.score >= 0.25) match = ranked[0].entry;
+    }
 
     if (match) {
       if (intake.goalContract && (
@@ -196,19 +222,19 @@ export class GoalResolver {
         intent,
         intake,
         goal: match,
-        reason: hinted ? "explicit_goal_hint" : "active_goal_similarity",
+        reason: hinted ? "explicit_goal_hint" : materialIntake ? "exact_owner_material_goal" : "active_goal_similarity",
       };
     }
     if (intent === "GOAL") {
       // Resolution is read-only: the controller commits creation with its
       // durable intake decision when the authority supports that transaction.
-      return { kind: "NEW_GOAL", intent, intake, reason: "new_goal_intent" };
+      return { kind: "NEW_GOAL", intent, intake, reason: materialIntake ? OWNER_MATERIAL_GOAL_REASON : "new_goal_intent" };
     }
     return { kind: "STANDALONE_ACTION", intent, intake, reason: "no_related_active_goal" };
   }
 }
 
-function decisionFromResolution(resolution: GoalResolution, state?: WorkState | null): GoalControllerDecision {
+export function decisionFromResolution(resolution: GoalResolution, state?: WorkState | null): GoalControllerDecision {
   if (resolution.kind === "NO_GOAL") {
     return { resolution, action: resolution.intent === "INSPECTION" ? "INSPECT" : "ANSWER" };
   }
@@ -253,12 +279,17 @@ export class GoalControllerRuntime {
     }
     const intent = await classifyIntent(intake, this.classifier);
     const resolution = await this.resolver.resolve(intake, intent);
+    if (isOwnerMaterialIntake(intake) && resolution.goal
+        && !this.decisionStore?.isOwnerMaterialGoal?.(resolution.goal.goalId)) {
+      throw new OwnerMaterialGoalConflict(resolution.goal.goalId);
+    }
 
     if (resolution.kind === "NEW_GOAL") {
       const input = {
         title: intake.text.slice(0, 120),
         description: intake.text,
-        successCriteria: intake.goalContract?.successCriteria ?? (developmentPattern.test(intake.text) ? [intake.text] : []),
+        successCriteria: intake.goalContract?.successCriteria ?? (resolution.reason !== OWNER_MATERIAL_GOAL_REASON
+          && developmentPattern.test(intake.text) ? [intake.text] : []),
         constraints: intake.goalContract?.constraints ?? [],
       };
       if (this.decisionStore?.createGoalAndPut) {

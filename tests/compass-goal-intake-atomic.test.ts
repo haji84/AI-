@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { CompassStore } from "../src/compass/store.ts";
 import { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } from "../src/orchestrator/compass-goal-controller.ts";
-import { GoalControllerRuntime, type UnifiedIntakeRequest } from "../src/orchestrator/goal-controller-runtime.ts";
+import { GoalControllerRuntime, OwnerMaterialGoalConflict, type UnifiedIntakeRequest } from "../src/orchestrator/goal-controller-runtime.ts";
 
 function controller(store: CompassStore): GoalControllerRuntime {
   return new GoalControllerRuntime({
@@ -24,6 +24,29 @@ function request(text: string, idempotencyKey: string): UnifiedIntakeRequest {
     goalContract: { successCriteria: [`${text} verified`], constraints: ["preserve approval gates"] },
   };
 }
+
+test("a matching legacy Goal cannot acquire a material route or reserve its request key", async () => {
+  const store = new CompassStore(":memory:");
+  const text = "PR #1959 の検査記録をExcelとWordにまとめて、あとから取得できるようにして";
+  try {
+    const original = store.setGoal({title:text,description:text,successCriteria:[]});
+    const before = store.getState().active;
+    const decisions = new CompassGoalDecisionStoreAdapter(store);
+    const registry = new CompassGoalRegistryAdapter(store);
+    const runtime = new GoalControllerRuntime({registry,decisionStore:decisions});
+    const input = {source:"jarvis",text,sourceContext:{ownerMaterialIntake:true},idempotencyKey:"material-on-legacy"} as const;
+    await assert.rejects(runtime.handle(input), OwnerMaterialGoalConflict);
+    // The same identity may appear concurrently after an empty read. Check the
+    // locked creation path, not just the resolver's observable snapshot.
+    registry.listActive = async () => [];
+    await assert.rejects(runtime.handle(input), OwnerMaterialGoalConflict);
+    assert.equal(await decisions.get(input.idempotencyKey),null);
+    assert.deepEqual(store.getGoal(),original);
+    assert.deepEqual(store.getState().active,before);
+  } finally {
+    store.close();
+  }
+});
 
 for (const keyMode of ["distinct", "same"] as const) {
   test(`concurrent distinct Goals with ${keyMode} idempotency keys cannot both be accepted`, async () => {

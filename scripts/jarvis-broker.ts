@@ -11,6 +11,7 @@ import { createSpecificationPublisher } from "./jarvis-spec-publisher.mjs";
 import { fileURLToPath } from "node:url";
 import { loadCanonicalBundle, prepareSpecificationProposal } from "./jarvis-owner-spec-sync.mjs";
 import { OwnerRequirementIntake, matchRequirementCandidates } from "../src/orchestrator/owner-requirement-intake.ts";
+import { isArtifactWorkRequest } from "../src/orchestrator/owner-conversation.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
@@ -43,7 +44,7 @@ import { remoteDeviceInventory } from "../src/jarvis/remote-device-inventory.ts"
 import { PendingEnrollment } from "../src/jarvis/pending-enrollment.ts";
 import { CompassStore } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
-import { GoalControllerRuntime, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
+import { GoalControllerRuntime, OwnerMaterialGoalConflict, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
@@ -116,15 +117,17 @@ function getCognitive(): Promise<CognitiveService> {
 const ownerRequirements = new OwnerRequirementIntake(compass);
 const specificationPublisher = createSpecificationPublisher({root:fileURLToPath(new URL("../",import.meta.url)),intake:ownerRequirements,token:process.env.GITHUB_TOKEN});
 const goalWorkStates = new CompassWorkStateStoreAdapter(compass);
+const goalDecisions = new CompassGoalDecisionStoreAdapter(compass);
 const goalController = new GoalControllerRuntime({
   registry: new CompassGoalRegistryAdapter(compass, goalWorkStates),
   workStateStore: goalWorkStates,
-  decisionStore: new CompassGoalDecisionStoreAdapter(compass),
+  decisionStore: goalDecisions,
 });
 const deviceDevelopmentIntake = new DeviceDevelopmentIntake({
   inbox: new JsonFileDeviceDevelopmentInbox(join(dirname(compassPath), "self-development", "device-intake.json")),
   async submit(request) {
     const decision = await goalController.handle(request);
+    if (decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId)) throw new OwnerMaterialGoalConflict(decision.goalId);
     const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
     if (decision.goalId && !existingRun) await workRuns.put(createQueuedWorkRun(decision.goalId));
     const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
@@ -162,8 +165,15 @@ async function drainApprovedNextWork(): Promise<void> {
     }
     if (activeGoalExecutions.size || shuttingDown) return;
     for (const pending of approvedNextWork.pending()) {
-      const promoted = approvedNextWork.promote(pending.id);
+      const materialIntakeEnabled = Boolean(cognitiveOptions.materialIntake);
+      const materialPredecessor = pending.status === "QUEUED" && goalDecisions.isOwnerMaterialGoal(pending.afterGoalId);
+      if (materialPredecessor && (!materialIntakeEnabled || compass.getState().status !== "goal_complete")) continue;
+      const promoted = materialPredecessor
+        ? await (await getCognitive()).withVerifiedMaterialCompletion(pending.afterGoalId, evidence =>
+            shuttingDown ? null : approvedNextWork.promote(pending.id, { materialIntakeEnabled, materialCompletion: evidence }))
+        : approvedNextWork.promote(pending.id, { materialIntakeEnabled });
       if (!promoted || shuttingDown) continue;
+      if (promoted.status === "STARTED") break;
       const localHost = address.family === "IPv6" ? "[::1]" : "127.0.0.1";
       try {
         // Re-enter the existing authenticated Owner intake. Requirement capture,
@@ -325,6 +335,7 @@ export function bindBrokerResidentAuthority(binding: SharedResidentGoalBinding):
 }
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
+  if (goalDecisions.isOwnerMaterialGoal(decision.goalId)) return false;
   if (residentGoalScheduling.kind === "compass" && compass.getState().status === "PAUSED") return false;
   if (residentGoalScheduling.isPending(decision.goalId) || activeGoalExecutions.has(decision.goalId)) return true;
   void residentGoalScheduling.schedule(decision, context).catch(error => console.error("[goriq-goal] scheduling_failed", error instanceof Error ? error.message : "unknown"));
@@ -763,7 +774,9 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (method === "GET") return json(response, 200, await (await getCognitive()).status());
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });
-          return json(response, 200, await (await getCognitive()).continue(payload.goalId));
+          const outcome = await (await getCognitive()).continue(payload.goalId);
+          if (outcome.stopReason === "goal_complete") setImmediate(requestApprovedNextWorkDrain);
+          return json(response, 200, outcome);
         }
         return json(response, 405, { message: "Method not allowed" });
       } catch (error) { return json(response, 409, { message: error instanceof Error ? error.message : "Cognitive cycle unavailable" }); }
@@ -785,7 +798,30 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
     if (method === "GET" && path.startsWith("/api/jarvis/admin/work/")) {
       const goalId = decodeURIComponent(path.slice("/api/jarvis/admin/work/".length));
       const run = await workRuns.getByGoal(goalId);
-      if (!run) return json(response, 404, { message: "Work Runがありません", goalId });
+      if (!run) {
+        if (!goalDecisions.isOwnerMaterialGoal(goalId)) return json(response, 404, { message: "Work Runがありません", goalId });
+        const record = compass.getGoal();
+        const status = await (await getCognitive()).status();
+        if (status.goalId !== goalId) return json(response, 404, { message: "現在のGoalと一致しません。", goalId });
+        if (!record || compass.getGoal()?.updatedAt !== record.updatedAt) {
+          return json(response, 409, { message: "現在のGoalを再読み込みしてください。", goalId });
+        }
+        const paused = compass.getState().status === "PAUSED";
+        const hostBlocker = !status.materialIntakeEnabled ? "このホストでは材料の登録を利用できません。" : null;
+        const blockers = paused ? ["Goalは一時停止中です。"] : hostBlocker ? [hostBlocker] : status.blockers;
+        const nextAction = blockers[0] ?? (status.goalComplete ? "検証済み成果物をプロジェクトで取得できます。"
+          : !status.criteria.length ? "プロジェクトで完了条件を登録してください。"
+          : !status.materials ? "プロジェクトで材料を登録してください。"
+          : status.nextAction ?? "プロジェクトで現在のGoalを続けてください。");
+        const materialRun = createQueuedWorkRun(goalId, record.createdAt);
+        materialRun.updatedAt = status.updatedAt ?? record.updatedAt;
+        materialRun.phase = blockers.length ? "BLOCKED" : status.goalComplete ? "COMPLETED" : status.busy ? "RUNNING" : "QUEUED";
+        materialRun.currentWork = nextAction;
+        materialRun.blockers = blockers;
+        materialRun.nextAction = status.goalComplete && !blockers.length ? null : nextAction;
+        return json(response, 200, { run: materialRun, progress: workRunProgress(materialRun), completion: null,
+          goalAuthority: { kind: "CURRENT_COMPASS_GOAL", goalId, current: true } });
+      }
       // Owner authentication protects both current and historical readback.
       // A persisted WorkRun alone never grants present Goal execution authority.
       const registry = new CompassGoalRegistryAdapter(compass);
@@ -844,8 +880,16 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
       try {
         if (body.length > 64_000) return json(response, 413, { message: "work input too large" });
         if (Object.hasOwn(payload, "afterGoalId")) {
-          if (typeof payload.text !== "string" || parseDailyDriverDeviceCommand(payload.text).kind !== "not-device") {
+          const materialReservation = payload.workKind === "owner-material";
+          if (typeof payload.text !== "string" || (!materialReservation && parseDailyDriverDeviceCommand(payload.text).kind !== "not-device")) {
             return json(response, 409, { accepted: false, message: "次案件はGoalとして受け付けます。端末操作は既存の個別Gateを使用してください。" });
+          }
+          const materialRequest = isArtifactWorkRequest(payload.text);
+          if (materialReservation && !materialRequest) {
+            return json(response, 400, { accepted: false, message: "ExcelやWordなどにまとめる単発の資料作成を入力してください。" });
+          }
+          if (materialRequest && !cognitiveOptions.materialIntake) {
+            return json(response, 503, { accepted: false, message: "このホストでは材料の登録を利用できません。" });
           }
           const next = approvedNextWork.accept(payload);
           setImmediate(requestApprovedNextWorkDrain);
@@ -930,6 +974,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if(payload.requirementReferenceId!==undefined&&typeof payload.requirementReferenceId!=="string")return json(response,400,{message:"invalid requirement reference"});
         const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
+        const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
+        if (artifactRequest && !cognitiveOptions.materialIntake) {
+          return json(response, 503, { message: "このホストでは材料の登録を利用できません。" });
+        }
+        if (prepared.input && activeGoal && goalDecisions.isOwnerMaterialGoal(activeGoal.goalId)) {
+          throw new OwnerMaterialGoalConflict(activeGoal.goalId);
+        }
         const rows = JSON.parse(readFileSync(new URL("../docs/jarvis-requirements.json", import.meta.url), "utf8")).requirements;
         if (prepared.input) matchRequirementCandidates(prepared.input, rows);
         // Write the receipt before creating/changing Goal state. An interrupted bind
@@ -939,14 +990,19 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           source: "jarvis",
           text,
           idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
-          goalHint: requestedGoalHint || activeGoal?.goalId,
+          goalHint: requestedGoalHint || (artifactRequest ? undefined : activeGoal?.goalId),
           goalContract,
+          ...(artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
         });
+        const materialGoal = !!decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId);
+        if (decision.goalId && ((artifactRequest && !materialGoal) || (materialGoal && prepared.input))) {
+          throw new OwnerMaterialGoalConflict(decision.goalId);
+        }
         if (requirement) requirement = ownerRequirements.bindGoal(requirement.id, decision.goalId ?? activeGoal?.goalId ?? null);
         const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
-        if (decision.goalId && !existingRun) await workRuns.put(createQueuedWorkRun(decision.goalId));
+        if (decision.goalId && !existingRun && !materialGoal) await workRuns.put(createQueuedWorkRun(decision.goalId));
         const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
-        const executionScheduled = !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);
+        const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);
         return json(response, 202, {
           accepted: true,
           executionScheduled,
@@ -955,10 +1011,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           goalId: decision.goalId ?? null,
           action: decision.action,
           resolution: decision.resolution.kind,
-          nextAction: decision.nextAction ?? null,
+          nextAction: decision.nextAction ?? (materialGoal ? "プロジェクトで完了条件と材料を登録してください。" : null),
           remainingCriteria: decision.remainingCriteria ?? [],
         });
       } catch (error) {
+        if (error instanceof OwnerMaterialGoalConflict) return json(response, 409, {
+          accepted: false, executionScheduled: false, goalId: error.goalId, action: "CLARIFY_GOAL", message: error.message,
+        });
         return json(response, 409, { message: error instanceof Error ? error.message : "Goal受付に失敗しました" });
       }
     }

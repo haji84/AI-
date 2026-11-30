@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import type { CompassStore } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
-import { assertIntakeReplayMatches } from "./goal-controller-runtime.ts";
+import { assertIntakeReplayMatches, decisionFromResolution, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON } from "./goal-controller-runtime.ts";
 import type {
   ActiveGoal,
   GoalControllerDecision,
   GoalDecisionStore,
   GoalRegistry,
+  NormalizedIntake,
 } from "./goal-controller-runtime.ts";
 import type { SharedContextRecord, SharedContextStatus, SharedContextStore } from "./shared-context.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
@@ -58,7 +59,17 @@ function isDecisionEnvelope(value: unknown): value is DecisionEnvelope {
     && Array.isArray(record.records);
 }
 
-function recordDecision(active: unknown[], decision: GoalControllerDecision): {
+function findMaterialOrigin(records: DecisionRecord[], goalId: string) {
+  return records.find(({ decision }) => decision.goalId === goalId
+    && decision.resolution.reason === OWNER_MATERIAL_GOAL_REASON
+    && decision.resolution.kind === "NEW_GOAL" && decision.resolution.intake.source === "jarvis");
+}
+
+export function hasOwnerMaterialGoal(active: unknown[], goalId: string): boolean {
+  return Boolean(findMaterialOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId));
+}
+
+function recordDecision(active: unknown[], decision: GoalControllerDecision, activeGoalId?: string): {
   active: unknown[]; decision: GoalControllerDecision;
 } {
   const keyDigest = digest(decision.resolution.intake.idempotencyKey);
@@ -74,7 +85,22 @@ function recordDecision(active: unknown[], decision: GoalControllerDecision): {
     keyDigest, decision: decisionForPersistence(decision, keyDigest), updatedAt: new Date().toISOString(),
   };
   const records = [...envelope.records, next].slice(-MAX_DECISIONS);
+  // Retain the active Goal's original material route when ordinary receipts roll over.
+  const materialOrigin = activeGoalId ? findMaterialOrigin(envelope.records, activeGoalId) : undefined;
+  if (materialOrigin && !records.includes(materialOrigin)) records.splice(0, 1, materialOrigin);
   return { active: [...active.filter(entry => !isDecisionEnvelope(entry)), { ...envelope, records }], decision };
+}
+
+/** Called inside the existing owner-approved Compass promotion transaction. */
+export function recordApprovedMaterialSuccessor(active: unknown[], intake: NormalizedIntake, goal: ActiveGoal): unknown[] {
+  if (intake.source !== "jarvis" || !intake.goalContract) throw new Error("MATERIAL_SUCCESSOR_OWNER_CONTRACT_REQUIRED");
+  const decision = decisionFromResolution({
+    kind: "NEW_GOAL", intent: "GOAL", goal, reason: OWNER_MATERIAL_GOAL_REASON,
+    intake: { ...intake, sourceContext: { ...intake.sourceContext, ownerMaterialIntake: true } },
+  });
+  const next = recordDecision(active, decision, goal.goalId);
+  if (next.decision.resolution.reason !== OWNER_MATERIAL_GOAL_REASON) throw new Error("MATERIAL_SUCCESSOR_INTAKE_CONFLICT");
+  return next.active;
 }
 
 function isContextEnvelope(value: unknown): value is ContextEnvelope {
@@ -145,10 +171,17 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
   }
 
   async put(idempotencyKey: string, decision: GoalControllerDecision): Promise<void> {
-    this.compass.updateActive(active => recordDecision(active, {
-      ...decision, resolution: { ...decision.resolution,
-        intake: { ...decision.resolution.intake, idempotencyKey } },
-    }).active);
+    this.compass.updateActive(active => {
+      const record = this.compass.getGoal();
+      return recordDecision(active, {
+        ...decision, resolution: { ...decision.resolution,
+          intake: { ...decision.resolution.intake, idempotencyKey } },
+      }, record ? goalWorkStateId(compassGoalToLoopGoal(record)) : undefined).active;
+    });
+  }
+
+  isOwnerMaterialGoal(goalId: string): boolean {
+    return hasOwnerMaterialGoal(this.compass.getState().active, goalId);
   }
 
   async createGoalAndPut(
@@ -160,9 +193,15 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
       throw new Error("atomic intake requires the same Compass Goal authority");
     }
     let committed: GoalControllerDecision | undefined;
-    this.compass.createGoalIfAbsent(input, (record, active) => {
+    this.compass.createGoalIfAbsent(input, (record, active, created) => {
       const goal = compassGoalToLoopGoal(record);
-      const next = recordDecision(active, decisionForGoal({ goal, goalId: goalWorkStateId(goal), workState: null }));
+      const goalId = goalWorkStateId(goal);
+      const decision = decisionForGoal({ goal, goalId, workState: null });
+      if (decision.resolution.reason === OWNER_MATERIAL_GOAL_REASON && !created
+          && !findMaterialOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId)) {
+        throw new OwnerMaterialGoalConflict(goalId);
+      }
+      const next = recordDecision(active, decision, goalId);
       committed = next.decision;
       return next.active;
     });

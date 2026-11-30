@@ -248,7 +248,7 @@ export class CompassStore {
     description?: string;
     successCriteria?: unknown[];
     constraints?: unknown[];
-  }, commitIntake?: (goal: GoalRecord, active: unknown[]) => unknown[]): GoalRecord {
+  }, commitIntake?: (goal: GoalRecord, active: unknown[], created: boolean) => unknown[]): GoalRecord {
     assertNonEmpty(input.title, "title");
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -265,7 +265,7 @@ export class CompassStore {
       // The intake decision and its Goal must commit together. A rejected key
       // or failed state write rolls back the prospective Goal as well.
       if (commitIntake) {
-        const active = commitIntake(goal, this.getState().active);
+        const active = commitIntake(goal, this.getState().active, existing === null);
         this.db.prepare("UPDATE state SET active = ?, updated_at = ? WHERE project_id = ?")
           .run(encode(active), nowIso(), PROJECT_ID);
       }
@@ -469,7 +469,7 @@ export class CompassStore {
     }));
   }
 
-  writeBack(input: WriteBackInput): {
+  writeBack(input: WriteBackInput, beforeCommit?: (current: StateRecord) => void): {
     state: StateRecord;
     history: HistoryRecord;
     verification: VerificationRecord | null;
@@ -483,6 +483,8 @@ export class CompassStore {
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
+      const current = this.getState();
+      beforeCommit?.(current);
       let verification: VerificationRecord | null = null;
       let verificationId: number | null = null;
       if (input.verification) {
@@ -490,7 +492,6 @@ export class CompassStore {
         verificationId = verification.id;
       }
 
-      const current = this.getState();
       const nextCompleted = input.completed ?? current.completed;
       const nextBlockers = input.blockers ?? current.blockers;
       const nextActive = input.active === undefined ? current.active : preserveOwnerReceipts(current.active, input.active);

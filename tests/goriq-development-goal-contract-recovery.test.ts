@@ -2,11 +2,23 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { URL } from "node:url";
+import { CompassStore } from "../src/compass/store.ts";
+import { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } from "../src/orchestrator/compass-goal-controller.ts";
+import { GoalControllerRuntime } from "../src/orchestrator/goal-controller-runtime.ts";
 const r=(p:string)=>readFile(new URL(`../${p}`,import.meta.url),"utf8");
 
-test("owner completion Goal without explicit contract uses the original command as acceptance criterion",async()=>{
-  const s=await r("src/orchestrator/goal-controller-runtime.ts");
-  assert.equal(s.includes("successCriteria: intake.goalContract?.successCriteria ?? (developmentPattern.test(intake.text) ? [intake.text] : [])"),true);
+test("owner completion Goal without explicit contract uses the original command as acceptance criterion", async t => {
+  const store = new CompassStore(":memory:");
+  t.after(() => store.close());
+  const controller = new GoalControllerRuntime({
+    registry: new CompassGoalRegistryAdapter(store),
+    decisionStore: new CompassGoalDecisionStoreAdapter(store),
+  });
+  const text = "GORIQの修正を最後まで完成させて";
+  const decision = await controller.handle({ source: "codex", text });
+  assert.equal(decision.resolution.kind, "NEW_GOAL");
+  assert.deepEqual(decision.resolution.goal?.goal.successCriteria, [text]);
+  assert.deepEqual(store.getGoal()?.successCriteria, [text]);
 });
 
 test("persisted legacy development Goal with empty criteria recovers from the owner objective",async()=>{
