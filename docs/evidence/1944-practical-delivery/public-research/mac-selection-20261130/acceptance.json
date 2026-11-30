@@ -1,0 +1,172 @@
+{
+  "scope": "GORIQ issue 1944 public research, isolated physical MacBook; accepted official-release preparation only",
+  "baseRevision": "ce97c717322f783be50740cd8bc1f39af779002c",
+  "plannerSourceSha256": "80f1cbc4c24963fa2b66d3c485fc4ab400782ff206e59593e3a3672fd1f01e33",
+  "model": {
+    "name": "qwen2.5:1.5b",
+    "digest": "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b",
+    "provider": "existing MacBook loopback Ollama"
+  },
+  "intake": {
+    "request": "最初にNode.js、次にpnpmの順で、GitHubの公式最新版の番号・公開日時・公式ページを調べ、出典付きCSVと確認メモをそれぞれ保存してください。",
+    "startedAt": "2026-11-30T02:14:12.728Z",
+    "acceptedAt": "2026-11-30T02:14:12.731Z",
+    "goalId": "goal-a412283b743dda2c",
+    "goalDigest": "76e728aef811c266f8d306406343d8bfa7e2f6c44ebd07f8d9962f4db8bc1b18"
+  },
+  "history": {
+    "firstProcess": {
+      "observedAt": "2026-11-30T02:14:47.021Z",
+      "goalId": "goal-a412283b743dda2c",
+      "goalDigest": "76e728aef811c266f8d306406343d8bfa7e2f6c44ebd07f8d9962f4db8bc1b18",
+      "compassStatus": "continue",
+      "workStatus": "VERIFYING",
+      "contractDigest": "c9221475df13fcaf6d4cacde2f710c91c3b4519365d94c026595580ad716f9b7",
+      "externalAiCalls": 0,
+      "pendingAction": false,
+      "attempts": [
+        {
+          "id": "83a73ebb-a3fb-40a4-a62d-c2b546f7e373",
+          "actionId": "public-research:9abb5659aa6d029e636b419eb8fa994a7fa46c5e7668a67fe8b31b902f317e1c",
+          "outcome": "nodejs-release",
+          "source": "local-model",
+          "success": true,
+          "verified": true,
+          "evidenceRefs": [
+            "public-research-verification:5930f6c606949a61986fad27d60c284268e3e01420466dadb64beaffde1b3467"
+          ]
+        }
+      ],
+      "verification": [
+        {
+          "itemId": "criterion-1",
+          "evidenceCount": null
+        }
+      ]
+    },
+    "secondProcess": {
+      "observedAt": "2026-11-30T02:15:24.704Z",
+      "goalId": "goal-a412283b743dda2c",
+      "goalDigest": "76e728aef811c266f8d306406343d8bfa7e2f6c44ebd07f8d9962f4db8bc1b18",
+      "compassStatus": "goal_complete",
+      "workStatus": "COMPLETED",
+      "contractDigest": "c9221475df13fcaf6d4cacde2f710c91c3b4519365d94c026595580ad716f9b7",
+      "externalAiCalls": 0,
+      "pendingAction": false,
+      "attempts": [
+        {
+          "id": "83a73ebb-a3fb-40a4-a62d-c2b546f7e373",
+          "actionId": "public-research:9abb5659aa6d029e636b419eb8fa994a7fa46c5e7668a67fe8b31b902f317e1c",
+          "outcome": "nodejs-release",
+          "source": "local-model",
+          "success": true,
+          "verified": true,
+          "evidenceRefs": [
+            "public-research-verification:5930f6c606949a61986fad27d60c284268e3e01420466dadb64beaffde1b3467"
+          ]
+        },
+        {
+          "id": "1d1f8a1f-b1b8-4525-aa4e-3d5d8a3dbe21",
+          "actionId": "public-research:20a2be5c8bcc6a31219b1af3e9f98b9ef7d3dfc3b45a1b01a68a5c8dcde3c8df",
+          "outcome": "pnpm-release",
+          "source": "local-model",
+          "success": true,
+          "verified": true,
+          "evidenceRefs": [
+            "public-research-verification:2131357da1c9494b499fd188ab2d80cfc28ec6e50f78d72c223497dd7d56b53a"
+          ]
+        }
+      ],
+      "verification": [
+        {
+          "itemId": "criterion-1",
+          "evidenceCount": null
+        },
+        {
+          "itemId": "criterion-2",
+          "evidenceCount": null
+        }
+      ]
+    },
+    "completedReplay": {
+      "sameAttempts": true,
+      "generatedFilesUnchanged": true,
+      "newModelRequests": 0
+    }
+  },
+  "observedModelRequests": [
+    {
+      "startedAt": "2026-11-30T02:14:39.670Z",
+      "finishedAt": "2026-11-30T02:14:46.307Z",
+      "decision": {
+        "candidateCount": 2,
+        "validation": "valid",
+        "selectedRegisteredCandidate": true
+      },
+      "prompt_eval_count": 491,
+      "eval_count": 395,
+      "total_duration": 6604611834
+    },
+    {
+      "startedAt": "2026-11-30T02:15:20.579Z",
+      "finishedAt": "2026-11-30T02:15:24.001Z",
+      "decision": {
+        "candidateCount": 1,
+        "validation": "valid",
+        "selectedRegisteredCandidate": true
+      },
+      "prompt_eval_count": 979,
+      "eval_count": 224,
+      "total_duration": 3402718625
+    }
+  ],
+  "priorMacLoggedDecision": {
+    "decision": {
+      "candidateCount": 1,
+      "validation": "valid",
+      "selectedRegisteredCandidate": false
+    },
+    "sampleScope": "different request and candidate list"
+  },
+  "readback": {
+    "verifiedAt": "2026-11-30T02:17:08.607917+00:00",
+    "method": "Independent HTTPS readback against each official endpoint and separate CSV/Markdown parsing",
+    "goalId": "goal-a412283b743dda2c",
+    "contractDigest": "c9221475df13fcaf6d4cacde2f710c91c3b4519365d94c026595580ad716f9b7",
+    "reports": {
+      "nodejs-release": {
+        "officialEndpoint": "https://api.github.com/repos/nodejs/node/releases/latest",
+        "fields": {
+          "tag_name": "v27.0.0-alpha.0.2.0",
+          "published_at": "2026-11-26T08:45:39Z",
+          "html_url": "https://github.com/nodejs/node/releases/tag/v27.0.0-alpha.0.2.0"
+        },
+        "files": {
+          "nodejs-release.csv": "d91c23a37ffe4cd11da57eabf5259f28e60bfdbd32a4e4cea77eccfd14388e0b",
+          "nodejs-release.md": "738d6ba23b51372be03942a5ce4c9dbb3f8bab2460bbc6858f1d2d4e435badf1"
+        }
+      },
+      "pnpm-release": {
+        "officialEndpoint": "https://api.github.com/repos/pnpm/pnpm/releases/latest",
+        "fields": {
+          "tag_name": "v12.23.0",
+          "published_at": "2026-11-22T13:22:32Z",
+          "html_url": "https://github.com/pnpm/pnpm/releases/tag/v12.23.0"
+        },
+        "files": {
+          "pnpm-release.csv": "e1eb1caccf9e0274e60ed9e2941ed3025cc44d1ba955395093edbdd3561e5142",
+          "pnpm-release.md": "0577306577e19bdd37598c8ef72f5e0cb372a4e8e655328bafb4a31b8a1baeb4"
+        }
+      }
+    }
+  },
+  "externalAiCalls": 0,
+  "sourceAcceptance": {
+    "affectedTestsPassed": 49,
+    "traceabilitySurfaces": 631,
+    "requirementInventory": 341,
+    "independentSourceReview": true,
+    "productionAcceptance": false,
+    "selfDevelopmentAcceptance": false
+  }
+}

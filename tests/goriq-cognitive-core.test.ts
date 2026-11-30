@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CognitiveStateStore } from "../src/gai/cognitive-state.ts";
 import { CognitiveCore, cognitiveActionFingerprint, createCognitiveGoalLoop, type CognitiveCandidate } from "../src/gai/cognitive-core.ts";
-import { OllamaPrimaryBrainAdapter } from "../src/gai/primary-brain.ts";
+import { OllamaPrimaryBrainAdapter, type PrimaryBrainContext } from "../src/gai/primary-brain.ts";
 import { CapabilityRegistry } from "../src/orchestrator/capabilities.ts";
 import { CognitiveLearningEngine } from "../src/gai/cognitive-learning.ts";
 import type { StateStore, WriteBackRecord } from "../src/orchestrator/goal-loop.ts";
@@ -72,6 +72,50 @@ test("Ollama adapter is bounded local-only and untrusted output cannot invent ac
   assert.throws(() => new OllamaPrimaryBrainAdapter({ admit: fixtureResourceAdmission, endpoint: "https://example.com", model: "configured" }), /loopback/);
   const adapter = new OllamaPrimaryBrainAdapter({ admit: fixtureResourceAdmission, endpoint: "http://127.0.0.1:11434", model: "configured", fetchImpl: async () => new Response(JSON.stringify({ response: JSON.stringify({ candidateId: "invented", assessment: "propose", hypotheses: [], expectedOutcome: "42", confidence: 0.9 }) })) });
   await assert.rejects(adapter.plan({ goal, candidates: [{ id: "known", description: "known", risk: "low" }], memories: [], world: [], previousAttempts: [], environment: "test", connectivity: "offline", budget: { remainingActions: 1 }, currentState: "", constraints: [] }), /candidate/);
+});
+
+test("local plans can select short references while persisted actions keep their registered IDs", async () => {
+  const first = "public-research:" + "a".repeat(64);
+  const second = "public-research:" + "b".repeat(64);
+  const context: PrimaryBrainContext = {
+    goal, currentState: "Choose an admitted source",
+    candidates: [
+      { id: first, description: "Read source one", risk: "low" },
+      { id: second, description: "Read source two", risk: "low" },
+    ],
+    memories: [], world: [], previousAttempts: [], environment: "test", connectivity: "online",
+    budget: { remainingActions: 2 }, constraints: [],
+  };
+  const step = { candidateId: "1", objective: "Check source one", expectedOutcome: "Cited values" };
+  let wire: { candidateId: string | null; plan: Array<typeof step> } = { candidateId: "2", plan: [step] };
+  let reorderDuringRequest = false;
+  const adapter = new OllamaPrimaryBrainAdapter({
+    admit: fixtureResourceAdmission, endpoint: "http://127.0.0.1:11434", model: "configured",
+    fetchImpl: async (_url, init) => {
+      const request = JSON.parse(String(init?.body));
+      const sent = JSON.parse(request.prompt.slice(request.prompt.indexOf("\n") + 1));
+      assert.deepEqual(sent.candidates.map((entry: { id: string }) => entry.id), ["1", "2"]);
+      assert.deepEqual(request.format.properties.candidateId.enum, ["1", "2", null]);
+      assert.deepEqual(request.format.properties.plan.items.properties.candidateId.enum, ["1", "2"]);
+      if (reorderDuringRequest) context.candidates.reverse();
+      return new Response(JSON.stringify({ response: JSON.stringify({
+        ...wire, assessment: "Assess registered sources", expectedOutcome: "Cited reports", confidence: 0.8,
+      }) }));
+    },
+  });
+  const decision = await adapter.plan(context);
+  assert.equal(decision.candidateId, second);
+  assert.deepEqual(decision.plan, [{ ...step, candidateId: first }]);
+  assert.deepEqual(context.candidates.map(entry => entry.id), [first, second]);
+  wire = { candidateId: null, plan: [] };
+  assert.equal((await adapter.plan(context)).candidateId, null);
+  wire = { candidateId: "3", plan: [] };
+  await assert.rejects(adapter.plan(context), /unknown candidate/);
+  wire = { candidateId: "1", plan: [{ ...step, candidateId: "3" }] };
+  await assert.rejects(adapter.plan(context), /invalid brain plan candidate/);
+  reorderDuringRequest = true;
+  wire = { candidateId: "2", plan: [] };
+  assert.equal((await adapter.plan(context)).candidateId, second);
 });
 
 test("Core sends verified failures and successful Goal completion to partitioned learning", async () => {
