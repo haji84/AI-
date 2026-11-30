@@ -5,6 +5,17 @@ import type { LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 
 const publicResearchUserAgent = "GORIQ-Public-Research/1.0";
+const maxBackoffMs = 30 * 60_000;
+
+export class ResearchSourceBackoff extends Error {
+  readonly retryAt: string;
+
+  constructor(retryAt: string) {
+    super("RESEARCH_SOURCE_BACKOFF");
+    this.name = "ResearchSourceBackoff";
+    this.retryAt = retryAt;
+  }
+}
 
 export interface ResolvedAddress { address: string; family: number }
 export interface ResearchTransportOptions {
@@ -70,6 +81,47 @@ export function pinnedResearchLookup(address: ResolvedAddress): LookupFunction {
     else callback(null, address.address, address.family);
   };
 }
+function retryAfterDate(hint: string, now: number): number {
+  if (hint.length > 40) return NaN;
+  const rfc850 = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(hint);
+  const asctime = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( [1-9]|\d{2}) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(hint);
+  if (rfc850) {
+    const [, weekday, day, month, shortYear, time] = rfc850;
+    const currentYear = new Date(now).getUTCFullYear();
+    let year = Math.floor(currentYear / 100) * 100 + Number(shortYear);
+    if (year > currentYear + 50) year -= 100;
+    else if (year < currentYear - 50) year += 100;
+    hint = weekday.slice(0, 3) + ", " + day + " " + month + " " + year + " " + time + " GMT";
+  } else if (asctime) {
+    const [, weekday, month, day, time, year] = asctime;
+    hint = weekday + ", " + day.replace(" ", "0") + " " + month + " " + year + " " + time + " GMT";
+  }
+  const at = Date.parse(hint);
+  // Canonical round-trip also rejects mismatched weekdays and normalized invalid dates.
+  return new Date(at).toUTCString() === hint ? at : NaN;
+}
+function researchBackoffAt(url: URL, response: Response): string | undefined {
+  const githubQuota = url.origin === "https://api.github.com" && response.headers.get("x-ratelimit-remaining") === "0";
+  if (response.status !== 429 && (response.status !== 403 || !githubQuota)) return;
+  const hint = response.headers.get("retry-after");
+  if (response.status === 429 && hint === null) return;
+
+  const now = Date.now();
+  const withinLimit = (time: number) => Number.isSafeInteger(time) && time > now && time <= now + maxBackoffMs;
+  const decimalSeconds = (value: string) => /^\d{1,16}$/.test(value) ? Number(value) : NaN;
+  let retryAt = now;
+  if (hint !== null) {
+    const seconds = decimalSeconds(hint);
+    retryAt = Number.isFinite(seconds) ? now + seconds * 1000 : retryAfterDate(hint, now);
+    if (!withinLimit(retryAt)) return;
+  }
+  if (githubQuota) {
+    const resetAt = decimalSeconds(response.headers.get("x-ratelimit-reset") ?? "") * 1000;
+    if (!withinLimit(resetAt)) return;
+    retryAt = Math.max(retryAt, resetAt);
+  }
+  return new Date(retryAt).toISOString();
+}
 function pinnedFetch(url: URL, address: ResolvedAddress, signal: AbortSignal, accept: string): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = request(url, {
@@ -78,19 +130,27 @@ function pinnedFetch(url: URL, address: ResolvedAddress, signal: AbortSignal, ac
       headers: { Accept: accept, "Accept-Encoding": "identity", "User-Agent": publicResearchUserAgent },
     }, response => {
       try {
-      if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) throw new Error('research HTTP status rejected');
-      const headers = new Headers();
-      for (const [key, value] of Object.entries(response.headers)) {
-        if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
-      }
-      const status = response.statusCode ?? 500;
-      // Handle empty statuses without constructing a forbidden Response body.
-      if ([204, 205, 304].includes(status)) {
-        response.resume();
-        resolve(new Response(null, { status, headers }));
-      } else {
-        resolve(new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, { status, headers }));
-      }
+        const status = response.statusCode ?? 0;
+        const possibleBackoff = status === 403 || status === 429;
+        if (!possibleBackoff && (status < 200 || status >= 300)) throw new Error("research HTTP status rejected");
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(response.headers)) {
+          if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(", ") : value);
+        }
+        if (possibleBackoff) {
+          // Node's merged headers can drop duplicate Retry-After values.
+          for (const key of ["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"]) {
+            const values = response.headersDistinct?.[key];
+            if (values && values.length > 1) headers.set(key, values.join(", "));
+          }
+          response.destroy();
+          resolve(new Response(null, { status, headers }));
+        } else if (status === 204 || status === 205) {
+          response.resume();
+          resolve(new Response(null, { status, headers }));
+        } else {
+          resolve(new Response(Readable.toWeb(response) as ReadableStream<Uint8Array>, { status, headers }));
+        }
       } catch (error) { response.destroy(); reject(error); }
     });
     req.on("error", reject);
@@ -119,7 +179,13 @@ export async function readResearchSource(raw: string, options: ResearchTransport
       ? options.fetchImpl(url, { redirect: "error", signal, credentials: "omit", headers: { Accept: accept, "Accept-Encoding": "identity", "User-Agent": publicResearchUserAgent } })
       : pinnedFetch(url, addresses[0], signal, accept), signal);
     reader = response.body?.getReader();
-    if (!response.ok || response.redirected || response.url && response.url !== url.href) throw new Error("research HTTP status or redirect rejected");
+    signal.throwIfAborted();
+    if (response.redirected || response.url && response.url !== url.href) throw new Error("research HTTP status or redirect rejected");
+    if (!response.ok) {
+      const retryAt = researchBackoffAt(url, response);
+      if (retryAt) throw new ResearchSourceBackoff(retryAt);
+      throw new Error("research HTTP status or redirect rejected");
+    }
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     if (!["application/json", "text/html", "text/plain"].includes(contentType)) throw new Error("unsupported source content type");
     const encoding = response.headers.get("content-encoding");

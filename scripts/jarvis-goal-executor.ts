@@ -2,15 +2,16 @@ import { approvedNextRuntimeReady } from "../src/orchestrator/approved-next-work
 import { CompassStore } from "../src/compass/store.ts";
 import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { PublicResearchExecutionHold } from "../src/gai/cognitive-public-research-outcomes.ts";
 import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
 import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
-import { CompassGoalExecutionAdapter, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
+import { CompassGoalExecutionAdapter, PUBLIC_RESEARCH_RETRY_REASON, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
-import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
+import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
 import { assertGoalContinuation, nextGoalContinuation, goalExecutionPhase, type GoalContinuationWait } from "../src/orchestrator/work-run-state.ts";
 import { GoalControllerExecutionBridge } from "../src/orchestrator/goal-controller-execution-bridge.ts";
 import { createGoalBridgeEvent } from "../src/orchestrator/goal-bridge-events.ts";
@@ -341,19 +342,28 @@ async function appendEvent(
   }
 }
 
-async function updateWorkRun(compassPath: string, goalId: string, phase: "RUNNING" | "COMPLETED" | "BLOCKED" | "HUMAN_GATE" | null, reason: string | null, resourceWait?: DevelopmentResourceWait | null, continuationWait?: GoalContinuationWait | null): Promise<void> {
+async function updateWorkRun(compassPath: string, goalId: string, phase: "RUNNING" | "COMPLETED" | "BLOCKED" | "HUMAN_GATE" | null, reason: string | null, resourceWait?: DevelopmentResourceWait | null, continuationWait?: GoalContinuationWait | null): Promise<boolean> {
   const compass = new CompassStore(compassPath);
   try {
     const store = new CompassWorkRunStore(compass);
     const current = await store.getByGoal(goalId);
     if (!current) throw new Error("Accepted Goal has no durable Work Run");
-    if (compass.getState().status === "PAUSED" || ["HUMAN_GATE", "BLOCKED", "COMPLETED", "FAILED"].includes(current.phase)) return;
-    if (!phase && current.nextAction === reason) return;
-    await store.put({ ...current, phase: phase ?? current.phase,
-      resourceWait: resourceWait === undefined ? current.resourceWait : resourceWait ?? undefined,
-      continuationWait: continuationWait === undefined ? current.continuationWait : continuationWait ?? undefined,
-      blockers: phase === "BLOCKED" ? [...new Set([...current.blockers, reason ?? "execution_failed"])] : current.blockers,
-      nextAction: phase === "COMPLETED" ? null : reason, updatedAt: new Date().toISOString() });
+    if (compass.getState().status === "PAUSED" || ["HUMAN_GATE", "BLOCKED", "COMPLETED", "FAILED"].includes(current.phase)) return false;
+    if (!phase && current.nextAction === reason) return true;
+    const changed = new Error("WORK_RUN_CHANGED_DURING_EXECUTION");
+    try {
+      await store.put({ ...current, phase: phase ?? current.phase,
+        resourceWait: resourceWait === undefined ? current.resourceWait : resourceWait ?? undefined,
+        continuationWait: continuationWait === undefined ? current.continuationWait : continuationWait ?? undefined,
+        blockers: phase === "BLOCKED" ? [...new Set([...current.blockers, reason ?? "execution_failed"])] : current.blockers,
+        nextAction: phase === "COMPLETED" ? null : reason, updatedAt: new Date().toISOString() }, active => {
+        if (compass.getState().status === "PAUSED" || !isDeepStrictEqual(readStoredWorkRun(active, goalId), current)) throw changed;
+      });
+      return true;
+    } catch (error) {
+      if (error === changed) return false;
+      throw error;
+    }
   } finally {
     compass.close();
   }
@@ -406,8 +416,9 @@ async function main(): Promise<void> {
       }
       if (current.resourceWait) {
         if (resourceWaitExhausted(current.resourceWait, new Date())) {
-          await updateWorkRun(compassPath, goalId, "BLOCKED", "resource_wait_budget_exhausted", null);
-          await appendEvent(compassPath, { goalId, type: "GOAL_BLOCKED", summary: "resource_wait_budget_exhausted", evidenceRefs: [] });
+          if (await updateWorkRun(compassPath, goalId, "BLOCKED", "resource_wait_budget_exhausted", null)) {
+            await appendEvent(compassPath, { goalId, type: "GOAL_BLOCKED", summary: "resource_wait_budget_exhausted", evidenceRefs: [] });
+          }
           return;
         }
         if (Date.now() < Date.parse(current.resourceWait.retryAt)) return;
@@ -444,7 +455,7 @@ async function main(): Promise<void> {
       if (result.reason && result.reason !== "goal_complete") console.error("[goriq-goal-executor]", goalId, result.reason);
       return;
     }
-    await updateWorkRun(compassPath, goalId, "RUNNING", "Execute accepted Goal");
+    if (!await updateWorkRun(compassPath, goalId, "RUNNING", "Execute accepted Goal")) return;
     const adapter = publicResearch
       ? new CompassGoalExecutionAdapter(compassPath, {}, { publicResearch, useCore: true, writer: executionWriter })
       : completionSource
@@ -471,7 +482,10 @@ async function main(): Promise<void> {
       return;
     }
     const phase=goalExecutionPhase(result.reason);
-    await updateWorkRun(compassPath,goalId,phase,result.reason??report?.stopReason??"goal_execution_incomplete",report?.resourceWait??null,null);
+    // The research adapter persisted this wait with its authority guard in
+    // the transaction. Replacing it here could race a subsequent owner stop.
+    const researchWaitPersisted = publicResearch && report?.resourceWait?.reason === PUBLIC_RESEARCH_RETRY_REASON;
+    if (!researchWaitPersisted && !await updateWorkRun(compassPath,goalId,phase,result.reason??report?.stopReason??"goal_execution_incomplete",report?.resourceWait??null,null)) return;
     await appendEvent(compassPath, {
       goalId,
       type,

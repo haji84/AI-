@@ -427,6 +427,168 @@ test("a failed public acquisition retains its canonical WorkState outcome withou
  } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
+const sourceRetryCases = ["pause and resume", "interrupted scheduler write", "elapsed retry limit", "a newly committed human gate",
+ "native claim with a concurrent human gate", "a second throttled outcome", "receipt reconciliation before a second throttle"];
+for (const scenario of sourceRetryCases) test("a bounded source retry preserves the same work through " + scenario, async t => {
+ const observedAt = Date.now();
+ t.mock.timers.enable({ apis: ["Date"], now: observedAt });
+ const f = await fixture();
+ const { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } = await import("../src/orchestrator/compass-goal-controller.ts");
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { GoalControllerRuntime } = await import("../src/orchestrator/goal-controller-runtime.ts");
+ const { prepareCognitivePublicResearchIntake } = await import("../src/gai/cognitive-public-research-outcomes.ts");
+ const dbPath = join(f.root, "limited.db"), db = new CompassStore(dbPath);
+ try {
+  const research = f.options.publicResearch!;
+  const request = "公式の最新版を調べて、出典付きCSVにまとめてください。";
+  const reconcile = scenario === "receipt reconciliation before a second throttle";
+  const twoOutcomes = reconcile || scenario === "a second throttled outcome";
+  if (twoOutcomes) {
+   f.manifest.outcomes.push({ ...f.manifest.outcomes[0], id: "second", csvPath: "second.csv", memoPath: "second.md" });
+  }
+  await writeFile(f.manifestPath, JSON.stringify({ version: 2, request, successCriteria: ["版と日時を照合できる", "確認メモを保存できる"],
+   constraints: ["承認済みの公開元を読む"], sources: f.manifest.sources, outcomes: f.manifest.outcomes }));
+  const intake = await prepareCognitivePublicResearchIntake(research, request);
+  assert.ok(intake);
+  const runs = new CompassWorkRunStore(db);
+  const controller = new GoalControllerRuntime({ registry: new CompassGoalRegistryAdapter(db), decisionStore: new CompassGoalDecisionStoreAdapter(db) });
+  await controller.handle({ source: "jarvis", text: request, goalContract: intake.goal,
+   sourceContext: { ownerPublicResearchContractDigest: intake.contractDigest } });
+  const originalRunId = (await runs.getByGoal(intake.goalId))?.runId;
+  if (scenario === "native claim with a concurrent human gate") {
+   const { spawnSync } = await import("node:child_process");
+   const storeUrl = new URL("../src/orchestrator/compass-work-run-store.ts", import.meta.url);
+   const dbUrl = new URL("../src/compass/store.ts", import.meta.url);
+   const catalogUrl = new URL("../src/gai/cognitive-public-research-outcomes.ts", import.meta.url);
+   const preload = `
+    import { CompassStore } from ${JSON.stringify(dbUrl.href)};
+    import { CompassWorkRunStore } from ${JSON.stringify(storeUrl.href)};
+    import { CognitivePublicResearchOutcomeCatalog } from ${JSON.stringify(catalogUrl.href)};
+    CognitivePublicResearchOutcomeCatalog.prototype.register = () => { throw Error("Owner gate should precede research registration"); };
+    const put = CompassWorkRunStore.prototype.put;
+    CompassWorkRunStore.prototype.put = async function(state, guard) {
+     if (state.nextAction === "Execute accepted Goal") {
+      const db = new CompassStore(process.env.JARVIS_GOAL_EXECUTION_COMPASS_PATH);
+      const store = new CompassWorkRunStore(db);
+      try { await put.call(store, {...await store.getByGoal(state.goalId), phase: "HUMAN_GATE"}); }
+      finally { db.close(); }
+     }
+     return put.call(this, state, guard);
+    };
+   `;
+   const child = spawnSync(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload), "scripts/jarvis-goal-executor.ts"], {
+    env: { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, JARVIS_GOAL_EXECUTION_COMPASS_PATH: dbPath,
+     JARVIS_GOAL_EXECUTION_GOAL_ID: intake.goalId, GORIQ_PUBLIC_RESEARCH_MANIFEST: f.manifestPath, GORIQ_LOCAL_DATA_ROOT: f.dataRoot,
+     JARVIS_RESEARCH_SOURCE_POLICY_JSON: research.sourcePolicyJson, NODE_ENV: "test" },
+    encoding: "utf8", timeout: 7000,
+   });
+   assert.equal(child.status, 0, child.stderr);
+   assert.equal((await runs.getByGoal(intake.goalId))?.phase, "HUMAN_GATE");
+   assert.equal(await new CompassWorkStateStoreAdapter(db).get(intake.goalId), null);
+   return;
+  }
+  const fetch = research.transport!.fetchImpl!;
+  const requestsAtFirstWait = reconcile ? 2 : 1;
+  let requests = 0;
+  research.transport!.fetchImpl = async (...args) => {
+   requests++;
+   if (requests === 2) {
+    const state = new CognitiveStateStore(join(f.root, "cognitive"), { tenantId: "local", principalId: "owner" });
+    assert.equal((await state.get(intake.goalId))?.pending_action?.researchRetry, undefined, "the retry permit is consumed before requesting");
+   }
+   if (requests === requestsAtFirstWait || (twoOutcomes && requests === requestsAtFirstWait + 2)) {
+    return new Response(null, { status: 429, headers: { "Retry-After": "480" } });
+   }
+   return fetch(...args);
+  };
+  if (scenario === "a newly committed human gate") {
+   const originalPut = CompassWorkRunStore.prototype.put;
+   const mock = t.mock.method(CompassWorkRunStore.prototype, "put", async function(
+    this: InstanceType<typeof CompassWorkRunStore>, ...[next, guard]: Parameters<typeof originalPut>
+   ) {
+    mock.mock.restore();
+    const existing = await runs.getByGoal(intake.goalId);
+    assert.ok(existing);
+    await originalPut.call(runs, { ...existing, phase: "HUMAN_GATE" });
+    await originalPut.call(this, next, guard);
+   });
+   assert.equal((await new CognitiveService(dbPath, f.options).continue(intake.goalId)).stopReason, "approval_required");
+   assert.equal((await runs.getByGoal(intake.goalId))?.phase, "HUMAN_GATE");
+   assert.equal(requests, 1);
+   return;
+  }
+  if (reconcile) {
+   const { LocalFileCapability } = await import("../src/orchestrator/local-file-capability.ts");
+   const publish = LocalFileCapability.prototype.createBytes;
+   let files = 0;
+   const interrupted = t.mock.method(LocalFileCapability.prototype, "createBytes",
+    async function(this: InstanceType<typeof LocalFileCapability>, ...args: Parameters<typeof publish>) {
+     const result = await publish.call(this, ...args);
+     if (result.status === "created" && ++files === 2) db.updateState({ status: "PAUSED" });
+     return result;
+    });
+   assert.equal((await new CognitiveService(dbPath, f.options).continue(intake.goalId)).stopReason, "paused");
+   interrupted.mock.restore();
+   assert.equal(files, 2);
+   db.updateState({ status: "RUNNING" });
+  }
+  const first = await new CognitiveService(dbPath, f.options).continue(intake.goalId);
+  assert.ok(first.goalEvaluation?.remainingGaps.includes("resource_wait:public_research_rate_limited"));
+  const stored = await runs.getByGoal(intake.goalId);
+  assert.equal(stored?.runId, originalRunId);
+  assert.equal(stored?.resourceWait?.retryAt, new Date(observedAt + 480_000).toISOString());
+  assert.equal(stored?.resourceWait?.checks, 1);
+  assert.equal((await new CognitiveService(dbPath, f.options).status()).attempts, 0);
+  if (!reconcile) await assert.rejects(readFile(join(f.dataRoot, "release.csv")), { code: "ENOENT" });
+  if (scenario === "interrupted scheduler write") {
+   assert.ok(stored);
+   // Emulate the process stopping after its private action checkpoint, before the WorkRun projection landed.
+   await runs.put({ ...stored, resourceWait: undefined });
+  }
+  t.mock.timers.setTime(observedAt + 479_999);
+  await new CognitiveService(dbPath, f.options).continue(intake.goalId);
+  assert.equal(requests, requestsAtFirstWait);
+  assert.deepEqual((await runs.getByGoal(intake.goalId))?.resourceWait, stored?.resourceWait);
+  if (scenario === "elapsed retry limit") {
+   t.mock.timers.setTime(observedAt + 30 * 60_000);
+   const result = await new CognitiveService(dbPath, f.options).continue(intake.goalId);
+   assert.equal(result.stopReason, "blocked");
+   assert.equal((await runs.getByGoal(intake.goalId))?.phase, "BLOCKED");
+   assert.equal(requests, 1);
+   assert.equal(f.counts().modelCalls, 1);
+   return;
+  }
+  t.mock.timers.setTime(observedAt + 480_000);
+  db.updateState({ status: "PAUSED" });
+  assert.equal((await new CognitiveService(dbPath, f.options).continue(intake.goalId)).stopReason, "paused");
+  assert.equal(requests, requestsAtFirstWait);
+  db.updateState({ status: "RUNNING" });
+  const resumed = new CognitiveService(dbPath, f.options);
+  if (twoOutcomes) {
+   const firstResume = await resumed.continue(intake.goalId);
+   assert.ok(firstResume.goalEvaluation?.remainingGaps.includes("resource_wait:public_research_rate_limited"));
+   assert.equal(requests, requestsAtFirstWait + 2);
+   const waiting = await runs.getByGoal(intake.goalId);
+   assert.equal(waiting?.resourceWait?.firstObservedAt, new Date(observedAt + 480_000).toISOString());
+   const firstCSV = await readFile(join(f.dataRoot, "release.csv"));
+   const workA = (await new CompassWorkStateStoreAdapter(db).get(intake.goalId))?.verificationResults;
+   assert.ok(workA?.filter(result => result.passed).length);
+   t.mock.timers.setTime(observedAt + 960_000);
+   assert.equal((await new CognitiveService(dbPath, f.options).continue(intake.goalId)).stopReason, "goal_complete");
+   assert.equal(f.counts().modelCalls, 2);
+   assert.deepEqual(await readFile(join(f.dataRoot, "release.csv")), firstCSV);
+   assert.match(await readFile(join(f.dataRoot, "second.csv"), "utf8"), /v1\.2\.3/);
+   return;
+  }
+  assert.equal((await resumed.continue(intake.goalId)).stopReason, "goal_complete");
+  assert.equal(requests, 2);
+  assert.equal(f.counts().modelCalls, 1);
+  assert.equal((await runs.getByGoal(intake.goalId))?.runId, originalRunId);
+  assert.equal((await runs.getByGoal(intake.goalId))?.resourceWait, undefined);
+  assert.match((await resumed.output(intake.goalId, "research-1-csv")).bytes.toString("utf8"), /v1\.2\.3/);
+ } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+});
+
 
 test("two admitted research presets support an approved successor and immutable readback of the first Goal", async () => {
  const f = await fixture();

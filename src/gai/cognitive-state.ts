@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import type { PublicResearchAcquisitionReceipt } from "./cognitive-public-research-outcomes.ts";
 import type { CognitiveExperience } from "./cognitive-core.ts";
 import type { Goal } from "../orchestrator/goal-loop.ts";
+import { assertResourceWait, type DevelopmentResourceWait } from "../orchestrator/development-resource-wait.ts";
 
 export interface CognitivePartition { tenantId: string; principalId: string; }
 export type CognitiveSource = "deterministic" | "skill" | "memory" | "local-model" | "local-experiment" | "external-expert" | "degraded";
@@ -26,7 +27,8 @@ export interface CognitiveState {
   research_needed: boolean; external_expert_needed: boolean; learning_candidates: string[];
   mode: "LOCAL" | "DEGRADED" | "EXPERT"; attempts: CognitiveAttempt[]; external_ai_calls: number;
   pending_action: { actionId: string; fingerprint: string; startedAt: string; learningOperation?: CognitiveOperation;
-    researchAcquisition?: PublicResearchAcquisitionReceipt } | null;
+    researchAcquisition?: PublicResearchAcquisitionReceipt; researchSelection?: CognitiveSource;
+    researchRetry?: { runId: string; wait: DevelopmentResourceWait } } | null;
   learning_outbox: CognitiveExperience | null;
   updated_at: string;
 }
@@ -77,6 +79,15 @@ function validate(state: CognitiveState, partition: CognitivePartition, goalId: 
     || acquisition.contractDigest !== state.execution_contract_digest || !Number.isFinite(Date.parse(acquisition.source?.retrievedAt))
     || Date.parse(acquisition.source.retrievedAt) < Date.parse(state.pending_action.startedAt)
     || Buffer.byteLength(JSON.stringify(acquisition)) > 8192)) throw Error("Invalid pending research acquisition");
+  const researchRetry = state.pending_action?.researchRetry;
+  if (researchRetry !== undefined) {
+    if (!researchRetry || acquisition || !state.execution_contract_digest || !boundedText(researchRetry.runId, 200)
+      || !["deterministic", "skill", "memory", "local-model", "local-experiment"].includes(state.pending_action?.researchSelection ?? "")) {
+      throw Error("Invalid pending research retry");
+    }
+    assertResourceWait(researchRetry.wait);
+    if (Date.parse(researchRetry.wait.firstObservedAt) < Date.parse(state.pending_action!.startedAt)) throw Error("Invalid pending research retry time");
+  }
   if (state.learning_outbox !== null) {
     const e = state.learning_outbox;
     if (e?.learningOperation !== undefined) validateCognitiveOperation(e.learningOperation);

@@ -5,8 +5,9 @@ import { PersistentWorldModel } from "../gai/world-model.ts";
 import { evaluationPlanDigest, type CognitiveEvaluationPlan } from "../gai/cognitive-evaluation.ts";
 import { loadCognitiveLocalOutcomes, CognitiveLocalOutcomeCatalog } from "../gai/cognitive-local-outcomes.ts";
 import { loadCognitiveLocalWork } from "../gai/cognitive-local-work.ts";
-import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchExecutionHold, type CognitivePublicResearchOptions } from "../gai/cognitive-public-research-outcomes.ts";
-import type { ResearchTransportOptions } from "./research-transport.ts";
+import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchAcquisitionBackoff, PublicResearchExecutionHold, type CognitivePublicResearchOptions } from "../gai/cognitive-public-research-outcomes.ts";
+import { ResearchSourceBackoff, type ResearchTransportOptions } from "./research-transport.ts";
+import { nextResourceWait, resourceWaitExhausted, type DevelopmentResourceWait } from "./development-resource-wait.ts";
 import { resolve, dirname } from "node:path";
 import { CompassStore } from "../compass/store.ts";
 import { BaselinePlanner, createContextInspectCapability } from "./baseline-planner.ts";
@@ -36,6 +37,7 @@ import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resi
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
 
 type CognitiveCompletionHold = { stopReason: "paused" | "approval_required" | "blocked"; blocker: string };
+export const PUBLIC_RESEARCH_RETRY_REASON = "public_research_rate_limited";
 
 async function cognitiveCompletionHold(compass: CompassStore, goalId: string): Promise<CognitiveCompletionHold | undefined> {
   const run = await new CompassWorkRunStore(compass).getByGoal(goalId);
@@ -93,7 +95,7 @@ export interface DevelopmentRuntimeOptions {
 
 /** Host-selected catalog shared by execution and read-only status validation. */
 export async function loadCognitiveRuntimeWork(options: CognitiveRuntimeOptions, goalId: string, goal: Goal,
-  researchExecution?: Pick<CognitivePublicResearchOptions, "beforeWork" | "recordAcquisition">) {
+  researchExecution?: Pick<CognitivePublicResearchOptions, "beforeWork" | "recordAcquisition" | "allowBackoff">) {
   if ([options.localWork, options.localOutcomes, options.materialIntake, options.publicResearch].filter(Boolean).length > 1) throw Error("Choose one local work contract");
   if (options.publicResearch) return loadCognitivePublicResearchOutcomes(options.publicResearch.manifestPath, options.publicResearch.dataRoot, goalId, goal, { sourcePolicyJson: options.publicResearch.sourcePolicyJson, transport: options.publicResearch.transport, ...researchExecution });
   if (options.materialIntake) {
@@ -268,6 +270,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
     let releaseLease: (() => Promise<void>) | undefined;
     const leasePath = `${this.dbPath}.cognitive-run.lock`;
     let writer = this.developmentOptions?.writer;
+    let handleResearchBackoff: ((error: ResearchSourceBackoff) => Promise<BoundedRunReport>) | undefined;
     try {
       if (this.cognitiveOptions.useCore === true) {
         if (this.cognitiveOptions.writer) {
@@ -411,8 +414,26 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       const partition = this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" };
       const stateRoot = this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive");
       const state = new CognitiveStateStore(stateRoot, partition);
+      const runs = new CompassWorkRunStore(compass);
+      const researchRun = () => readStoredWorkRun(compass.getState().active, authoritativeGoalId);
+      const researchRunIsActive = (phase: string | undefined) => ["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(phase ?? "");
+      const assertSameResearchRun = (expected: ReturnType<typeof researchRun>, active: unknown[]) => {
+        assertResearchCommit!(true);
+        if (!isDeepStrictEqual(readStoredWorkRun(active, authoritativeGoalId), expected)) {
+          throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+        }
+      };
+      const clearResearchWait = async () => {
+        const run = researchRun();
+        if (run?.resourceWait?.reason !== PUBLIC_RESEARCH_RETRY_REASON) return;
+        await runs.put({ ...run, resourceWait: undefined,
+          nextAction: run.nextAction === "resource_wait:" + PUBLIC_RESEARCH_RETRY_REASON ? null : run.nextAction, updatedAt: new Date().toISOString(),
+        }, active => assertSameResearchRun(run, active));
+      };
+      const allowBackoff = Boolean(researchDigest && assertResearchCommit
+        && researchRunIsActive(researchRun()?.phase));
       const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot, partition }, authoritativeGoalId, goal,
-        assertResearchActivity ? { beforeWork: assertResearchActivity, async recordAcquisition(receipt) {
+        assertResearchActivity ? { beforeWork: assertResearchActivity, allowBackoff, async recordAcquisition(receipt) {
           await assertResearchActivity();
           const checkpoint = await state.get(authoritativeGoalId);
           const pending = checkpoint?.pending_action;
@@ -420,7 +441,10 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
             || checkpoint.goal_digest !== receipt.goalDigest || checkpoint.execution_contract_digest !== receipt.contractDigest) {
             throw Error("Research acquisition does not match the pending action");
           }
-          await state.save({ ...checkpoint, pending_action: { ...pending, researchAcquisition: receipt } }, checkpoint.revision);
+          await state.save({ ...checkpoint, pending_action: { ...pending, researchRetry: undefined, researchAcquisition: receipt } }, checkpoint.revision);
+          // A successful acquisition ends its wait. A following action
+          // receives its own window only if that action actually throttles.
+          if (allowBackoff) await clearResearchWait();
         } } : undefined).catch(error => { if (researchDigest) throw new PublicResearchExecutionHold(); throw error; });
       if (ownerMaterialGoal && !localWork) throw Error("完了条件に対応する材料を登録してください。");
       if (localWork instanceof CognitivePublicResearchOutcomeCatalog
@@ -446,9 +470,86 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       const descriptor = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.evaluationDescriptor() : undefined;
       let evaluationPlan: CognitiveEvaluationPlan | undefined;
       const current = await state.get(authoritativeGoalId);
+      if (current?.pending_action?.researchRetry && (!allowBackoff || !(localWork instanceof CognitivePublicResearchOutcomeCatalog))) {
+        throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+      }
+      const researchWaitReport = async (wait: DevelopmentResourceWait, expires = false): Promise<BoundedRunReport> => {
+        const work = await workStateStore.get(authoritativeGoalId);
+        const evaluation = work ? evaluateGoalFromWorkState(work) : {
+          achieved: false, verifiedRequired: [], failedRequired: [],
+          unverifiedRequired: goal.successCriteria.map((_, index) => `criterion-${index + 1}`), blockers: [], remainingGaps: [],
+        };
+        const reason = expires ? "resource_wait_budget_exhausted" : "resource_wait:" + PUBLIC_RESEARCH_RETRY_REASON;
+        return { cycles: [], stopReason: expires ? "blocked" : "cycle_budget_exhausted", ...(!expires ? { resourceWait: wait } : {}),
+          goalEvaluation: { ...evaluation, achieved: false, remainingGaps: [...evaluation.remainingGaps, reason] } };
+      };
+      const persistResearchWait = async (runId: string, wait: DevelopmentResourceWait) => {
+        assertResearchCommit!(true);
+        const run = researchRun();
+        if (!run || run.runId !== runId || !researchRunIsActive(run.phase)
+          || (run.resourceWait && run.resourceWait.reason !== PUBLIC_RESEARCH_RETRY_REASON)) {
+          throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+        }
+        const expired = resourceWaitExhausted(wait, new Date());
+        const nextAction = expired ? "resource_wait_budget_exhausted" : "resource_wait:" + PUBLIC_RESEARCH_RETRY_REASON;
+        await runs.put({ ...run, phase: expired ? "BLOCKED" : "RUNNING", resourceWait: expired ? undefined : wait,
+          continuationWait: undefined, nextAction, updatedAt: new Date().toISOString(),
+          blockers: expired ? [...new Set([...run.blockers, nextAction])] : run.blockers }, active => assertSameResearchRun(run, active));
+        return expired;
+      };
+      if (allowBackoff && localWork instanceof CognitivePublicResearchOutcomeCatalog) {
+        const run = researchRun()!;
+        const pendingRetry = current?.pending_action?.researchRetry;
+        let wait = run.resourceWait?.reason === PUBLIC_RESEARCH_RETRY_REASON ? run.resourceWait : undefined;
+        if (pendingRetry) {
+          if (pendingRetry.runId !== run.runId || pendingRetry.wait.reason !== PUBLIC_RESEARCH_RETRY_REASON
+            || (wait && !isDeepStrictEqual(wait, pendingRetry.wait)
+              && (wait.deadline !== pendingRetry.wait.deadline || wait.checks + 1 !== pendingRetry.wait.checks))) {
+            throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+          }
+          if (!isDeepStrictEqual(wait, pendingRetry.wait) && await persistResearchWait(run.runId, pendingRetry.wait)) {
+            return await researchWaitReport(pendingRetry.wait, true);
+          }
+          wait = pendingRetry.wait;
+        }
+        if (wait && resourceWaitExhausted(wait, new Date())) {
+          await persistResearchWait(run.runId, wait);
+          return await researchWaitReport(wait, true);
+        }
+        if (wait && Date.now() < Date.parse(wait.retryAt)) return await researchWaitReport(wait);
+        handleResearchBackoff = async error => {
+          assertResearchCommit!(true);
+          const checkpoint = await state.get(authoritativeGoalId);
+          const pending = checkpoint?.pending_action;
+          if (error instanceof PublicResearchAcquisitionBackoff && (!pending || pending.researchAcquisition
+            || pending.actionId !== error.actionId || pending.fingerprint !== error.fingerprint || !pending.researchSelection
+            || checkpoint?.execution_contract_digest !== localWork.contractDigest)) {
+            throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+          }
+          const latest = researchRun();
+          if (latest?.runId !== run.runId || !researchRunIsActive(latest.phase)) {
+            throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+          }
+          const now = new Date(), previous = latest.resourceWait;
+          if (previous && previous.reason !== PUBLIC_RESEARCH_RETRY_REASON) throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
+          if (previous && resourceWaitExhausted(previous, now)) {
+            await persistResearchWait(run.runId, previous);
+            return await researchWaitReport(previous, true);
+          }
+          const next = nextResourceWait(previous, { status: "WAITING_FOR_RESOURCE", reason: PUBLIC_RESEARCH_RETRY_REASON,
+            retryAfterMs: 1_000, observedAt: now.toISOString() }, now);
+          next.retryAt = new Date(Math.min(Date.parse(next.deadline), Math.max(Date.parse(next.retryAt), Date.parse(error.retryAt)))).toISOString();
+          if (checkpoint && pending && (error instanceof PublicResearchAcquisitionBackoff || pending.researchRetry)) {
+            assertResearchCommit!(true);
+            await state.save({ ...checkpoint, pending_action: { ...pending, researchRetry: { runId: run.runId, wait: next } } }, checkpoint.revision);
+          }
+          return await researchWaitReport(next, await persistResearchWait(run.runId, next));
+        };
+      }
       if (localWork instanceof CognitivePublicResearchOutcomeCatalog) {
         const completed = current?.attempts.filter(a => a.verified).map(a => a.actionId) ?? [];
         if (completed.length && !await localWork.revalidateCompleted(completed, (await workStateStore.get(authoritativeGoalId))?.verificationResults ?? [])) throw Error("Public research artifact revalidation failed; preserve outputs and review changed source or artifact");
+        if (allowBackoff && completed.length && !current?.pending_action) await clearResearchWait();
       }
       const reserved = learning instanceof CognitiveLearningEngine ? await learning.evaluationReservation(partition, authoritativeGoalId, this.cognitiveOptions.evaluation?.id) : null;
       if ((current?.evaluation_plan_digest || reserved) && !this.cognitiveOptions.evaluation) throw Error("Evaluation allocation changed; original host plan required");
@@ -520,7 +621,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         beforeExecution: assertResearchActivity,
       });
       const pending = await state.get(authoritativeGoalId);
-      if (pending?.pending_action && localWork) {
+      if (pending?.pending_action && localWork && !pending.pending_action.researchRetry) {
         const registered = await localWork.candidates(pending.attempts.filter(a => a.verified).map(a => a.actionId));
         const candidate = registered.find(c => c.id === pending.pending_action!.actionId);
         if (candidate) {
@@ -535,6 +636,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
             if (!bound.materialMutation || (child?.objective === bound.description && child.affectedScope.length === 1 && child.affectedScope[0] === bound.capability)) {
               const recovered = bound.materialMutation ? { ...candidate, action: { ...bound, workItemId: child!.id, completesWorkItem: true } } : candidate;
               await core.reconcileVerifiedAction(recovered, goal, result, verification);
+              if (allowBackoff) await clearResearchWait();
             }
           }
         }
@@ -543,6 +645,9 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         }
       }
       const report = await runBoundedGoalLoop(loop, goal, { maxCycles: input.maxCycles ?? 3 });
+      if (handleResearchBackoff && (report.stopReason === "goal_complete" || report.stopReason === "cycle_budget_exhausted")) {
+        await clearResearchWait();
+      }
       const completionBaseline = compass.getState();
       const workState = await workStateStore.get(authoritativeGoalId);
       if (!workState) return report.stopReason === "goal_complete" ? { ...report, stopReason: "blocked" } : report;
@@ -586,8 +691,13 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         goalEvaluation: { ...evaluation, achieved: achieved && report.stopReason !== "goal_complete",
           blockers: [...evaluation.blockers, ...completionGaps], remainingGaps: [...evaluation.remainingGaps, ...completionGaps] } };
     } catch (error) {
-      if (!(error instanceof ResidentExecutionStop)) throw error;
-      return { cycles: [], stopReason: error.mode === "paused" ? "paused" : error.mode === "human_gate" ? "approval_required" : "blocked" };
+      let cause = error;
+      if (error instanceof ResearchSourceBackoff && handleResearchBackoff) {
+        try { return await handleResearchBackoff(error); }
+        catch (deferError) { cause = deferError; }
+      }
+      if (!(cause instanceof ResidentExecutionStop)) throw cause;
+      return { cycles: [], stopReason: cause.mode === "paused" ? "paused" : cause.mode === "human_gate" ? "approval_required" : "blocked" };
     } finally {
       compass.close();
       if (releaseLease) await releaseLease();

@@ -4,7 +4,7 @@ import { isAbsolute, resolve, win32 } from "node:path";
 import { isArtifactWorkRequest } from "../orchestrator/owner-conversation.ts";
 import { ResidentExecutionStop } from "../orchestrator/resident-development-admission.ts";
 import { LocalFileCapability } from "../orchestrator/local-file-capability.ts";
-import { readResearchSource, type ResearchTransportOptions } from "../orchestrator/research-transport.ts";
+import { readResearchSource, ResearchSourceBackoff, type ResearchTransportOptions } from "../orchestrator/research-transport.ts";
 import { sourcePolicy, type SourcePolicy } from "../orchestrator/research-delegation.ts";
 import type { ActionResult, Goal, ProposedAction, Verifier } from "../orchestrator/goal-loop.ts";
 import type { CapabilityRegistry } from "../orchestrator/capabilities.ts";
@@ -25,11 +25,21 @@ export class PublicResearchExecutionHold extends Error {
     super(reason);
   }
 }
+export class PublicResearchAcquisitionBackoff extends ResearchSourceBackoff {
+  readonly actionId: string;
+  readonly fingerprint: string;
+  constructor(retryAt: string, actionId: string, fingerprint: string) {
+    super(retryAt);
+    this.actionId = actionId;
+    this.fingerprint = fingerprint;
+  }
+}
 
 export interface CognitivePublicResearchOptions {
   sourcePolicyJson?: string;
   beforeWork?: () => Promise<void>;
   recordAcquisition?: (receipt: PublicResearchAcquisitionReceipt) => Promise<void>;
+  allowBackoff?: boolean;
   transport?: Pick<ResearchTransportOptions, "resolve" | "fetchImpl" | "maxBytes" | "timeoutMs">;
 }
 type Outcome = CognitivePublicResearchManifest["outcomes"][number];
@@ -47,7 +57,8 @@ export interface PublicResearchAcquisitionReceipt {
   artifacts: Array<{ path: string; sha256: string }>;
 }
 const EVIDENCE_KIND = "public-research-artifact-verification-v1";
-const CAPABILITY = "cognitive.public-research", MAX_OUTPUT = 131072;
+export const PUBLIC_RESEARCH_CAPABILITY = "cognitive.public-research";
+const MAX_OUTPUT = 131072;
 const HEADERS = ["field", "label", "type", "value", "source_url", "retrieved_at_utc", "response_sha256", "contract_digest"];
 const sha = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 function shape(value: unknown, fields: string[]): asserts value is Record<string, unknown> {
@@ -117,6 +128,7 @@ export class CognitivePublicResearchOutcomeCatalog {
   readonly #transport: CognitivePublicResearchOptions["transport"];
   readonly #beforeWork?: () => Promise<void>;
   readonly #recordAcquisition?: CognitivePublicResearchOptions["recordAcquisition"];
+  readonly #allowBackoff: boolean;
   readonly #snapshots = new Map<string, Snapshot>();
   readonly #receipts = new WeakMap<ActionResult, { binding: string; digest: string; snapshot: Snapshot }>();
   readonly #verified = new Set<string>();
@@ -133,6 +145,7 @@ export class CognitivePublicResearchOutcomeCatalog {
     this.#transport = { ...options.transport };
     this.#beforeWork = options.beforeWork;
     this.#recordAcquisition = options.recordAcquisition;
+    this.#allowBackoff = options.allowBackoff === true;
     const ids = new Set<string>(), paths = new Set<string>(); let fields = 0;
     for (const source of manifest.sources) {
       shape(source, ["id", "url"]); id(source.id); text(source.url, 4096);
@@ -161,7 +174,7 @@ export class CognitivePublicResearchOutcomeCatalog {
   }
   #candidate(outcome: Outcome): CognitiveCandidate {
     const actionId = "public-research:" + cognitiveDigest({ contractDigest: this.contractDigest, outcomeId: outcome.id });
-    const action: WorkStateAction = { id: actionId, capability: CAPABILITY, description: `Acquire admitted public fields for ${outcome.id} and save CSV and memo`,
+    const action: WorkStateAction = { id: actionId, capability: PUBLIC_RESEARCH_CAPABILITY, description: `Acquire admitted public fields for ${outcome.id} and save CSV and memo`,
       risk: "low", irreversible: false, externalSideEffect: false, materialMutation: true, completesBoundedCommand: false,
       satisfiesDefinitionOfDone: [...outcome.criteria], input: { outcomeId: outcome.id } };
     return { id: actionId, kind: "research", action, expectedOutcome: "Acquired public fields saved with source provenance and independently verified",
@@ -345,12 +358,13 @@ export class CognitivePublicResearchOutcomeCatalog {
       return result;
     } catch (error) {
       if (error instanceof ResidentExecutionStop) throw error;
+      if (error instanceof ResearchSourceBackoff && this.#allowBackoff) throw error;
       return null;
     }
   }
 
   register(registry: CapabilityRegistry): void {
-    registry.register({ name: CAPABILITY, execute: async action => {
+    registry.register({ name: PUBLIC_RESEARCH_CAPABILITY, execute: async action => {
       try {
         const outcome = this.#binding(action), binding = fingerprint(action);
         for (const file of [outcome.csvPath, outcome.memoPath]) await this.#inspect(file, true);
@@ -367,7 +381,10 @@ export class CognitivePublicResearchOutcomeCatalog {
           evidence: { refs: ["public-research-acquisition:" + cognitiveDigest({ binding, responseSha256: snapshot.responseSha256, retrievedAt: snapshot.retrievedAt })] } };
         this.#receipts.set(result, { binding, digest: cognitiveDigest(result), snapshot }); return result;
       } catch (error) {
-        if (error instanceof ResidentExecutionStop) throw error;
+        if (error instanceof ResidentExecutionStop || error instanceof PublicResearchExecutionHold) throw error;
+        if (error instanceof ResearchSourceBackoff && this.#allowBackoff) {
+          throw new PublicResearchAcquisitionBackoff(error.retryAt, action.id, fingerprint(action));
+        }
         return { actionId: action.id, ok: false, summary: "Public research acquisition or artifact policy checks failed", blocker: "public_research_unavailable" };
       }
     } });
@@ -375,7 +392,7 @@ export class CognitivePublicResearchOutcomeCatalog {
   verifier(fallback: Verifier, measureFailures = false): Verifier {
     if (measureFailures) throw Error("Public research benchmark evaluation is unsupported");
     return { verify: async input => {
-      if (input.action.capability !== CAPABILITY) return fallback.verify(input);
+      if (input.action.capability !== PUBLIC_RESEARCH_CAPABILITY) return fallback.verify(input);
       try {
         const outcome = this.#binding(input.action), receipt = this.#receipts.get(input.result);
         if (!receipt || !input.result.ok || receipt.binding !== fingerprint(input.action) || receipt.digest !== cognitiveDigest(input.result) || cognitiveDigest(input.goal) !== this.evaluationGoalDigest) throw Error("Research result receipt mismatch");
@@ -413,6 +430,7 @@ export class CognitivePublicResearchOutcomeCatalog {
         this.#snapshots.set(outcome.id, snapshot); this.#verified.add(outcome.id);
       } catch (error) {
         if (error instanceof ResidentExecutionStop) throw error;
+        if (error instanceof ResearchSourceBackoff && this.#allowBackoff) throw error;
         this.#verified.delete(outcome.id); this.#canonical.delete(outcome.id); this.#snapshots.delete(outcome.id);
         return false;
       }
