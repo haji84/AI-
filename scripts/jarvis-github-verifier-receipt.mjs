@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, inflateRawSync } from "node:zlib";
-import { auditCompleteLiveVerifierEvidence, boundaryProbe, verifierTimeoutsForRunner } from "./jarvis-verifier-live-ci.mjs";
+import { auditCompleteLiveVerifierEvidence, boundaryProbe, HISTORICAL_921, HOSTED_VERIFIER_IMAGE_INPUTS, verifierTimeoutsForRunner } from "./jarvis-verifier-live-ci.mjs";
 import { createTrustedVerifierSigner } from "./jarvis-independent-check-runner.mjs";
 import { validateTrackedTransferPacket } from "./jarvis-verifier-request-transfer.mjs";
 import { canonicalLocalVerifierPayload, validateSignedLocalVerifierReceipt } from "../src/orchestrator/signed-local-verifier-receipt.ts";
@@ -20,6 +20,7 @@ import { assertExternalRuntimePath, readBoundedRuntimeFile } from "../src/orches
 
 const CHECKS = ["lint", "typecheck", "unit", "integration", "security", "build"];
 const REPOSITORY = "haji84/AI-", WORKFLOW = ".github/workflows/ci.yml", API = `/repos/${REPOSITORY}`;
+const HISTORICAL_921_REQUEST_SHA256 = "cf3360acf81158392126079fe0102bb48a4134bb6ddd7640aa7dbbb326315ffb";
 const PROTECTED = [WORKFLOW, "scripts/jarvis-verifier-live-ci.mjs", "scripts/jarvis-independent-check-runner.mjs",
   "scripts/jarvis-independent-artifact-attestation.mjs", "scripts/jarvis-verifier-safe-git.mjs", "scripts/jarvis-verifier-container.mjs",
   "scripts/jarvis-verifier-offline-workspace.mjs", "scripts/jarvis-verifier-resource-observer.mjs", "src/orchestrator/local-candidate-identity.ts",
@@ -71,15 +72,17 @@ function ghTransport(path, { maxBytes }) {
 
 /** Injection is code-only, like the existing trusted signer transport. A
  * serialized status/result object cannot stand in for this provider. */
-export function createGitHubVerifierProvider({ transport = ghTransport } = {}) {
-  if (typeof transport !== "function") throw Error("GITHUB_VERIFIER_PROVIDER_INVALID");
+export function createGitHubVerifierProvider({ transport = ghTransport, historicalFixtureRequestSha256 } = {}) {
+  if (typeof transport !== "function" || (historicalFixtureRequestSha256 !== undefined
+    && (transport === ghTransport || !digest(historicalFixtureRequestSha256)))) throw Error("GITHUB_VERIFIER_PROVIDER_INVALID");
   const provider = Object.freeze({ kind: "authenticated-github-verifier-evidence" });
-  providers.set(provider, async (path, maxBytes = 4 * 1024 * 1024) => {
+  const api = async (path, maxBytes = 4 * 1024 * 1024) => {
     assert.ok(path.startsWith(API + "/") && !/[\r\n#]/.test(path), "GITHUB_VERIFIER_API_PATH_INVALID");
     const bytes = await transport(path, { maxBytes });
     assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= maxBytes, "GITHUB_VERIFIER_DATA_BOUND");
     return Buffer.from(bytes);
-  });
+  };
+  providers.set(provider, { api, historicalRequestSha256: transport === ghTransport ? HISTORICAL_921_REQUEST_SHA256 : historicalFixtureRequestSha256 });
   return provider;
 }
 
@@ -168,16 +171,24 @@ async function readGitHubVerifierJobLog(api, pins) {
   return readGitHubVerifierJobLogArchive(archive);
 }
 
-function validatePins(requestBytes, pins, now) {
-  assert.ok(pins && Object.keys(pins).sort().join(",") === "artifactId,candidateCommit,executionContractDigest,expiresAt,jobId,notBefore,publicKeyPem,repository,request,requestSha256,runAttempt,runId,verifierId,version,workflowId"
-    && pins.version === 1 && pins.repository === REPOSITORY && digest(pins.requestSha256) && digest(pins.executionContractDigest)
+function validatePins(requestBytes, pins, now, historicalRequestSha256) {
+  const historical = pins?.version === 2;
+  const keys = "artifactId,candidateCommit,executionContractDigest,expiresAt,jobId,notBefore,"
+    + (historical ? "policyCommit," : "") + "publicKeyPem,repository,request,requestSha256,runAttempt,runId,verifierId,version,workflowId";
+  assert.ok(pins && Object.keys(pins).sort().join(",") === keys && (pins.version === 1 || historical)
+    && pins.repository === REPOSITORY && digest(pins.requestSha256) && digest(pins.executionContractDigest)
     && revision(pins.candidateCommit) && iso(pins.notBefore) && iso(pins.expiresAt) && Date.parse(pins.notBefore) <= now.getTime()
     && Date.parse(pins.expiresAt) > now.getTime() && Date.parse(pins.expiresAt) > Date.parse(pins.notBefore)
+    && (!historical || (pins.candidateCommit === HISTORICAL_921.candidateCommit && revision(pins.policyCommit)
+      && ![HISTORICAL_921.baseRevision, pins.candidateCommit].includes(pins.policyCommit) && pins.runAttempt === 1
+      && Date.parse(pins.expiresAt) <= Date.parse(HISTORICAL_921.expiresAt)))
     && [pins.workflowId, pins.runId, pins.runAttempt, pins.jobId, pins.artifactId].every(value => Number.isSafeInteger(value) && value > 0)
     && /^[A-Za-z0-9_.:-]{1,128}$/.test(pins.verifierId ?? ""), "GITHUB_VERIFIER_HOST_PINS_INVALID");
   assert.ok(Buffer.isBuffer(requestBytes) && requestBytes.length <= 1024 * 1024 && hash(requestBytes) === pins.requestSha256, "GITHUB_VERIFIER_REQUEST_PIN_MISMATCH");
+  if (historical) assert.equal(pins.requestSha256, historicalRequestSha256, "GITHUB_VERIFIER_HISTORICAL_REQUEST_NOT_APPROVED");
   const packet = data(requestBytes); const edits = validateTrackedTransferPacket(packet);
   assert.ok(packet.executionContractDigest === pins.executionContractDigest && stable(packet.request) === stable(pins.request)
+    && (!historical || packet.request.baseRevision === HISTORICAL_921.baseRevision)
     && packet.request.builderId !== pins.verifierId && JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
   assert.ok([...packet.files.map(file => file.path)].every(path => !PROTECTED.includes(path) && !GENERATED.includes(path)), "GITHUB_VERIFIER_TOOL_EDIT_REJECTED");
   const plan = createDevelopmentVerificationPlan({ builderId: packet.request.builderId, sourceRevision: packet.request.sourceRevision,
@@ -226,42 +237,49 @@ function auditUploadLog(bytes, pins, artifact) {
  * The canonical caller must check current stop/approval state and consumed
  * attempt budget before activation; these static pins do not resume/reset it. */
 export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider, signerTransport, existing }) {
-  const api = providers.get(provider);
-  assert.ok(api, "GITHUB_VERIFIER_PROVIDER_REQUIRED");
-  const { packet, edits, plan } = validatePins(requestBytes, pins, new Date());
+  const context = providers.get(provider);
+  assert.ok(context, "GITHUB_VERIFIER_PROVIDER_REQUIRED");
+  const { api, historicalRequestSha256 } = context;
+  const { packet, edits, plan } = validatePins(requestBytes, pins, new Date(), historicalRequestSha256);
   assert.equal(signerTransport?.publicKeyPem, pins.publicKeyPem, "GITHUB_VERIFIER_SIGNER_PIN_MISMATCH");
   const signPayload = createTrustedVerifierSigner(signerTransport);
+  const policyCommit = pins.policyCommit;
+  const workflowHead = policyCommit ?? pins.candidateCommit;
   const json = async path => data(await api(API + path), 4 * 1024 * 1024);
-  const [base, commit, workflow, latestRun, run, jobs, artifact, artifacts] = await Promise.all([
+  const [base, commit, workflow, latestRun, run, jobs, artifact, artifacts, policy] = await Promise.all([
     json(`/git/commits/${packet.request.baseRevision}`), json(`/git/commits/${pins.candidateCommit}`), json(`/actions/workflows/${pins.workflowId}`),
     json(`/actions/runs/${pins.runId}`), json(`/actions/runs/${pins.runId}/attempts/${pins.runAttempt}`),
     json(`/actions/runs/${pins.runId}/attempts/${pins.runAttempt}/jobs?per_page=100`), json(`/actions/artifacts/${pins.artifactId}`),
     json(`/actions/runs/${pins.runId}/artifacts?per_page=100`),
+    policyCommit ? json(`/git/commits/${policyCommit}`) : null,
   ]);
   assert.ok(base.sha === packet.request.baseRevision && revision(base.tree?.sha) && commit.sha === pins.candidateCommit
     && revision(commit.tree?.sha) && commit.parents?.length === 1 && commit.parents[0].sha === base.sha, "GITHUB_VERIFIER_COMMIT_MISMATCH");
+  if (policyCommit) assert.ok(policy?.sha === policyCommit && revision(policy.tree?.sha), "GITHUB_VERIFIER_POLICY_MISMATCH");
   assert.ok(workflow.id === pins.workflowId && workflow.path === WORKFLOW && workflow.state === "active", "GITHUB_VERIFIER_WORKFLOW_MISMATCH");
   for (const record of [run, latestRun]) assert.ok(record.id === pins.runId && record.run_attempt === pins.runAttempt
     && record.workflow_id === pins.workflowId && record.path === WORKFLOW && ["workflow_dispatch", "pull_request"].includes(record.event)
-    && record.event === run.event && record.head_sha === pins.candidateCommit
+    && record.event === run.event && record.head_sha === workflowHead
+    && (!policyCommit || (record.event === "workflow_dispatch" && "refs/heads/" + record.head_branch === HISTORICAL_921.ref))
     && record.status === "completed" && ["success", "failure"].includes(record.conclusion)
     && record.repository?.full_name === REPOSITORY && record.head_repository?.full_name === REPOSITORY, "GITHUB_VERIFIER_RUN_MISMATCH");
   assert.ok(Array.isArray(jobs.jobs) && jobs.total_count === jobs.jobs.length && jobs.jobs.length <= 100, "GITHUB_VERIFIER_JOB_INCOMPLETE");
   const matching = jobs.jobs.filter(job => job.name === "independent-verifier-container"), job = matching[0];
-  assert.ok(matching.length === 1 && job.id === pins.jobId && job.run_id === pins.runId && job.run_attempt === pins.runAttempt && job.head_sha === pins.candidateCommit
+  assert.ok(matching.length === 1 && job.id === pins.jobId && job.run_id === pins.runId && job.run_attempt === pins.runAttempt && job.head_sha === workflowHead
     && job.status === "completed" && ["success", "failure"].includes(job.conclusion) && job.runner_group_name === "GitHub Actions" && job.runner_group_id === 0
     && stable(job.labels) === stable(["ubuntu-24.04"]), "GITHUB_VERIFIER_JOB_MISMATCH");
   const started = Date.parse(job.started_at), completed = Date.parse(job.completed_at), created = Date.parse(artifact.created_at), now = Date.now();
   assert.ok([started, completed, created, Date.parse(run.created_at), Date.parse(artifact.expires_at)].every(Number.isFinite)
     && started >= Date.parse(pins.notBefore) && Date.parse(run.created_at) >= Date.parse(pins.notBefore)
     && started <= completed && completed <= now + 60000 && created >= started && created <= completed + 60000
+    && (!policyCommit || Math.max(completed, created) < Date.parse(pins.expiresAt))
     && Date.parse(artifact.expires_at) > now, "GITHUB_VERIFIER_TIME_MISMATCH");
   const artifactCommit = /^independent-verifier-container-([a-f0-9]{40})$/.exec(artifact.name ?? "")?.[1];
   assert.ok(Array.isArray(artifacts.artifacts) && artifacts.total_count === artifacts.artifacts.length && artifacts.artifacts.length <= 100
     && artifacts.artifacts.filter(item => item.id === pins.artifactId).length === 1
     && stable(artifacts.artifacts.find(item => item.id === pins.artifactId)) === stable(artifact)
-    && artifact.id === pins.artifactId && artifactCommit && (run.event === "pull_request" || artifactCommit === pins.candidateCommit) && artifact.expired === false
-    && artifact.workflow_run?.id === pins.runId && artifact.workflow_run.head_sha === pins.candidateCommit
+    && artifact.id === pins.artifactId && artifactCommit && (run.event === "pull_request" || artifactCommit === workflowHead) && artifact.expired === false
+    && artifact.workflow_run?.id === pins.runId && artifact.workflow_run.head_sha === workflowHead
     && /^sha256:[a-f0-9]{64}$/.test(artifact.digest ?? "") && Number.isSafeInteger(artifact.size_in_bytes)
     && artifact.size_in_bytes > 0 && artifact.size_in_bytes <= ZIP_LIMIT, "GITHUB_VERIFIER_ARTIFACT_MISMATCH");
   let pullRequestMerge;
@@ -273,7 +291,10 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   }
   const jobLog = await readGitHubVerifierJobLog(api, pins);
   auditUploadLog(jobLog, pins, artifact);
-  const [baseTree, publishedTree] = await Promise.all([json(`/git/trees/${base.tree.sha}?recursive=1`), json(`/git/trees/${commit.tree.sha}?recursive=1`)]);
+  const [baseTree, publishedTree, policyTree] = await Promise.all([
+    json(`/git/trees/${base.tree.sha}?recursive=1`), json(`/git/trees/${commit.tree.sha}?recursive=1`),
+    policy ? json(`/git/trees/${policy.tree.sha}?recursive=1`) : null,
+  ]);
   const original = treeEntries(baseTree, base.tree.sha), published = treeEntries(publishedTree, commit.tree.sha), requested = new Map(packet.files.map(file => [file.path, file]));
   const changed = [...new Set([...original.keys(), ...published.keys()])].filter(path => {
     const a = original.get(path), b = published.get(path); return a?.sha !== b?.sha || a?.mode !== b?.mode;
@@ -303,6 +324,17 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
     assert.ok(original.get(path)?.sha === published.get(path)?.sha && original.get(path)?.mode === published.get(path)?.mode, "GITHUB_VERIFIER_TOOL_MISMATCH");
     protectedHashes[path] = hash(await blob(original.get(path)));
   }
+  let policyProvenance;
+  if (policy) {
+    const controls = treeEntries(policyTree, policy.tree.sha);
+    for (const path of Object.values(HOSTED_VERIFIER_IMAGE_INPUTS)) {
+      const subject = published.get(path), control = controls.get(path);
+      assert.ok(subject && subject.sha === control?.sha && subject.mode === control.mode, "GITHUB_VERIFIER_POLICY_IMAGE_MISMATCH");
+    }
+    const policyHashes = {};
+    for (const path of PROTECTED) policyHashes[path] = hash(await blob(controls.get(path)));
+    policyProvenance = { commit: policyCommit, tree: policy.tree.sha, protectedFileSha256: policyHashes };
+  }
   const archive = await api(`${API}/actions/artifacts/${pins.artifactId}/zip`, ZIP_LIMIT);
   assert.equal(archive.length, artifact.size_in_bytes, "GITHUB_VERIFIER_ARCHIVE_SIZE_MISMATCH");
   assert.equal(`sha256:${hash(archive)}`, artifact.digest, "GITHUB_VERIFIER_ARCHIVE_DIGEST_MISMATCH");
@@ -321,13 +353,13 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   assert.ok(ci.sourceRevision === ciSourceRevision && ci.artifactDigest === fileHashes[GENERATED[0]]
     && runner.sourceRevision === ciSourceRevision && runner.artifactDigest === ci.artifactDigest
     && typeof image.image === "string" && /^127\.0\.0\.1:[0-9]+\/verifier@sha256:[a-f0-9]{64}$/.test(image.image)
-    && image.buildProfile === "next-webpack-v1" && stable(image.buildContextHashes) === stable({
-      "package.json": protectedHashes["package.json"], "pnpm-lock.yaml": protectedHashes["pnpm-lock.yaml"],
-      Dockerfile: protectedHashes["tests/fixtures/verifier-image/Dockerfile"], "jarvis-verifier-offline-workspace.mjs": protectedHashes["scripts/jarvis-verifier-offline-workspace.mjs"],
-    }), "GITHUB_VERIFIER_CI_MAPPING_INVALID");
-  const timeoutMsByCheck = verifierTimeoutsForRunner(protectedHashes["scripts/jarvis-independent-check-runner.mjs"]);
+    && image.buildProfile === "next-webpack-v1" && stable(image.buildContextHashes) === stable(Object.fromEntries(
+      Object.entries(HOSTED_VERIFIER_IMAGE_INPUTS).map(([name, path]) => [name, protectedHashes[path]]))), "GITHUB_VERIFIER_CI_MAPPING_INVALID");
+  const runnerPolicy = policyProvenance?.protectedFileSha256 ?? protectedHashes;
+  const timeoutMsByCheck = verifierTimeoutsForRunner(runnerPolicy["scripts/jarvis-independent-check-runner.mjs"]);
   assert.ok(environment.evidenceClass === "HOSTED_CONTAINER_CI" && environment.physicalAcceptanceVerified === false
-    && environment.baseRevision === pins.candidateCommit && environment.githubRunId === String(pins.runId) && environment.node === "v24.19.0"
+    && environment.baseRevision === pins.candidateCommit && environment.policyRevision === policyCommit
+    && environment.githubRunId === String(pins.runId) && environment.node === "v24.19.0"
     && stable(environment.limits) === stable({ timeoutMs: 180000, timeoutMsByCheck,
       memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 }), "GITHUB_VERIFIER_ENVIRONMENT_INVALID");
   const ciRequest = { ...ci, allowedUntracked: GENERATED }, publicKeyPem = files.get("public-key.pem").toString("utf8");
@@ -338,6 +370,7 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
     boundaryMarker: marker, receiptBytes: files.get("receipt.json"), logs: new Map(CHECKS.map(check => [check, files.get(`checks/${check}.json`)])) }, timeoutMsByCheck);
   const conclusion = audited.passed ? "success" : "failure";
   assert.ok(result.status === (audited.passed ? "PASSED" : "FAILED") && result.baseRevision === pins.candidateCommit && result.image === image.image
+    && result.policyRevision === policyCommit
     && result.physicalAcceptanceVerified === false && result.fixtureCleanupConfirmed === true && !result.cleanupErrors
     && (audited.passed ? result.receiptSha256 === hash(files.get("receipt.json")) : result.error === "LIVE_CHECK_NOT_PASSED")
     && job.conclusion === conclusion && runner.verified === audited.passed
@@ -353,7 +386,7 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   // run attempt must still match the authenticated observations above.
   assert.equal(stable(await json(`/actions/runs/${pins.runId}`)), stable(latestRun), "GITHUB_VERIFIER_RUN_CHANGED");
   assert.equal(stable(await json(`/actions/artifacts/${pins.artifactId}`)), stable(artifact), "GITHUB_VERIFIER_ARTIFACT_CHANGED");
-  validatePins(requestBytes, pins, new Date());
+  validatePins(requestBytes, pins, new Date(), historicalRequestSha256);
   const expiry = new Date(Math.min(Date.parse(packet.expiresAt), Date.parse(pins.expiresAt), Date.parse(ci.expiresAt), Date.parse(artifact.expires_at))).toISOString();
   const prior = existing ? data(existing.receiptBytes, 24576) : null;
   if (prior) validateSignedLocalVerifierReceipt({ receipt: prior, publicKeyPem: pins.publicKeyPem, plan, goalId: packet.request.goalId,
@@ -364,7 +397,7 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   const github = { repository: REPOSITORY, workflowId: pins.workflowId, workflowPath: WORKFLOW, runId: pins.runId, runAttempt: pins.runAttempt,
     jobId: pins.jobId, artifactId: pins.artifactId, artifactName: artifact.name, artifactZipSha256: hash(archive), commit: pins.candidateCommit,
     tree: commit.tree.sha, jobStartedAt: job.started_at, jobCompletedAt: job.completed_at, artifactCreatedAt: artifact.created_at, jobLogSha256: hash(jobLog),
-    ...(pullRequestMerge ? { pullRequestMerge } : {}) };
+    ...(pullRequestMerge ? { pullRequestMerge } : {}), ...(policyProvenance ? { policy: policyProvenance } : {}) };
   const rawEvidence = new Map([["github-artifact.zip", archive], ["github-upload-job.log", jobLog],
     ["github-provenance.json", Buffer.from(JSON.stringify({ version: 1, event: run.event, github }) + "\n")]]);
   const retainedEvidenceSha256 = Object.fromEntries([...rawEvidence].map(([name, bytes]) => [name, hash(bytes)]));
@@ -386,7 +419,7 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
     return { receipt: prior, envelopes, rawEvidence, reused: true, physicalAcceptanceVerified: false };
   }
   const signatureBase64 = await signPayload(Buffer.from(canonicalLocalVerifierPayload(payload)));
-  validatePins(requestBytes, pins, new Date());
+  validatePins(requestBytes, pins, new Date(), historicalRequestSha256);
   const actualReceipt = { payload, signatureBase64 };
   validateSignedLocalVerifierReceipt({ receipt: actualReceipt, publicKeyPem: pins.publicKeyPem, plan, goalId: packet.request.goalId, changeSet: packet.request });
   return { receipt: actualReceipt, envelopes, rawEvidence, reused: false, physicalAcceptanceVerified: false };

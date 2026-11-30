@@ -8,7 +8,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalLocalVerifierPayload } from "../src/orchestrator/signed-local-verifier-receipt.ts";
-import { assertHostedVerifierCI, auditLiveVerifierReceipt } from "../scripts/jarvis-verifier-live-ci.mjs";
+import * as hosted from "../scripts/jarvis-verifier-live-ci.mjs";
+const { assertHostedVerifierCI, auditLiveVerifierReceipt } = hosted;
 
 const checks = ["lint", "typecheck", "unit", "integration", "security", "build"];
 const approvedTimeouts = { lint: 90_000, typecheck: 90_000, unit: 450_000, integration: 450_000, security: 90_000, build: 150_000 };
@@ -145,4 +146,24 @@ test("running the live CI entry point locally fails visibly before doing setup",
     { encoding: "utf8", env: { ...process.env, GITHUB_ACTIONS: "false" }, timeout: 5000 });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /LIVE_HOSTED_RUNNER_REQUIRED/);
+});
+
+test("historic candidate selection is fixed, hosted, first-attempt and limited by its deadline", () => {
+  const ref = "refs/heads/codex/1944-verify-921-candidate-1";
+  const policy = "a".repeat(40), now = Date.parse("2026-11-30T09:00:00.000Z");
+  const env = { GITHUB_ACTIONS: "true", RUNNER_OS: "Linux", RUNNER_ENVIRONMENT: "github-hosted", RUNNER_TEMP: "/tmp/runner",
+    GITHUB_REPOSITORY: "haji84/AI-", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: ref, GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_SHA: policy, GITHUB_WORKFLOW_SHA: policy, GITHUB_WORKFLOW_REF: "haji84/AI-/.github/workflows/ci.yml@" + ref };
+  const select = (settings = {}, at = now) => assertHostedVerifierCI({
+    env: { ...env, GORIQ_CI_VERIFY_921: "true", ...settings }, platform: "linux", argv: ["--execute-hosted-ci"], now: at,
+  });
+  assert.equal(select().candidateCommit, "c99f3e896f3e15385dd7c01a4a84f9ed0cafbfea");
+  assert.equal(select().baseRevision, "ff501ba9ecf6f63b764566228f5142a2c2760579");
+  assert.equal(select({ GORIQ_CI_VERIFY_921: "false" }), undefined);
+  for (const mismatch of [{ GITHUB_EVENT_NAME: "pull_request" }, { GITHUB_REPOSITORY: "elsewhere/AI-" },
+    { GITHUB_REF: "refs/heads/main" }, { GITHUB_RUN_ATTEMPT: "2" },
+    { GITHUB_WORKFLOW_REF: "" }, { GITHUB_WORKFLOW_SHA: "b".repeat(40) }]) {
+    assert.throws(() => select(mismatch), /LIVE_HISTORICAL_SCOPE_INVALID/);
+  }
+  assert.throws(() => select({}, Date.parse("2026-11-30T14:30:00.000Z")), /LIVE_HISTORICAL_SCOPE_EXPIRED/);
 });

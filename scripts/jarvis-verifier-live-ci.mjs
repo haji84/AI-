@@ -13,6 +13,18 @@ import { createDevelopmentVerificationPlan, evaluateDevelopmentVerification } fr
 import { validateSignedLocalVerifierReceipt } from "../src/orchestrator/signed-local-verifier-receipt.ts";
 
 const CHECKS = ["lint", "typecheck", "unit", "integration", "security", "build"];
+export const HOSTED_VERIFIER_IMAGE_INPUTS = Object.freeze({
+  "package.json": "package.json",
+  "pnpm-lock.yaml": "pnpm-lock.yaml",
+  "Dockerfile": "tests/fixtures/verifier-image/Dockerfile",
+  "jarvis-verifier-offline-workspace.mjs": "scripts/jarvis-verifier-offline-workspace.mjs",
+});
+export const HISTORICAL_921 = Object.freeze({
+  ref: "refs/heads/codex/1944-verify-921-candidate-1",
+  candidateCommit: "c99f3e896f3e15385dd7c01a4a84f9ed0cafbfea",
+  baseRevision: "ff501ba9ecf6f63b764566228f5142a2c2760579",
+  expiresAt: "2026-11-30T14:59:59.000Z",
+});
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const sortedHashes = hashes => Object.entries(hashes ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
@@ -32,11 +44,20 @@ export function verifierTimeoutsForRunner(runnerSha256) {
   return currentTimeouts;
 }
 
-export function assertHostedVerifierCI({ env = process.env, platform = process.platform, argv = process.argv.slice(2) } = {}) {
+export function assertHostedVerifierCI({ env = process.env, platform = process.platform, argv = process.argv.slice(2), now = Date.now() } = {}) {
   if (argv.length !== 1 || argv[0] !== "--execute-hosted-ci") throw Error("LIVE_EXPLICIT_EXECUTION_REQUIRED");
   if (platform !== "linux" || env.GITHUB_ACTIONS !== "true" || env.RUNNER_OS !== "Linux"
     || env.RUNNER_ENVIRONMENT !== "github-hosted" || !isAbsolute(env.RUNNER_TEMP ?? "")
     || env.DOCKER_HOST || env.DOCKER_CONTEXT) throw Error("LIVE_HOSTED_RUNNER_REQUIRED");
+  if (env.GORIQ_CI_VERIFY_921 !== "true") return;
+  assert.ok(env.GITHUB_REPOSITORY === "haji84/AI-" && env.GITHUB_EVENT_NAME === "workflow_dispatch"
+    && env.GITHUB_REF === HISTORICAL_921.ref && env.GITHUB_RUN_ATTEMPT === "1"
+    && env.GITHUB_WORKFLOW_REF === "haji84/AI-/.github/workflows/ci.yml@" + HISTORICAL_921.ref
+    && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") && env.GITHUB_WORKFLOW_SHA === env.GITHUB_SHA,
+  "LIVE_HISTORICAL_SCOPE_INVALID");
+  // Leave the full hosted job budget inside the owner's existing deadline.
+  assert.ok(now + 35 * 60_000 <= Date.parse(HISTORICAL_921.expiresAt), "LIVE_HISTORICAL_SCOPE_EXPIRED");
+  return HISTORICAL_921;
 }
 
 export function auditLiveVerifierReceipt(input) {
@@ -150,13 +171,24 @@ test("real verifier container keeps the Builder away from signer and host", () =
 /** Not called by imports or node --test. The explicit CLI and hosted guard
  * precede every filesystem mutation, image build, key fixture and Docker call. */
 async function executeHostedCI() {
-  assertHostedVerifierCI();
+  const historical = assertHostedVerifierCI();
   const repo = realpathSync(process.cwd()), temporary = realpathSync(process.env.RUNNER_TEMP);
   const git = (...args) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args],
     { cwd: repo, encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
   assert.equal(realpathSync(git("rev-parse", "--show-toplevel")), repo, "LIVE_REPOSITORY_ROOT_REQUIRED");
   assert.equal(git("status", "--porcelain", "-uall"), "", "LIVE_CLEAN_CHECKOUT_REQUIRED");
-  const baseRevision = git("rev-parse", "HEAD"), id = randomUUID();
+  const policyRevision = git("rev-parse", "HEAD");
+  const baseRevision = historical?.candidateCommit ?? policyRevision;
+  if (historical) {
+    assert.equal(policyRevision, process.env.GITHUB_WORKFLOW_SHA, "LIVE_HISTORICAL_POLICY_CHECKOUT_MISMATCH");
+    assert.notEqual(policyRevision, baseRevision, "LIVE_HISTORICAL_POLICY_CHECKOUT_MISMATCH");
+    git("-c", "credential.helper=", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=2", "https://github.com/haji84/AI-.git", baseRevision);
+    assert.equal(git("rev-list", "--parents", "-n", "1", baseRevision),
+      baseRevision + " " + historical.baseRevision, "LIVE_HISTORICAL_PARENT_MISMATCH");
+    git("diff", "--quiet", "--no-ext-diff", "--no-textconv", policyRevision, baseRevision, "--", ...Object.values(HOSTED_VERIFIER_IMAGE_INPUTS));
+  }
+  const provenance = historical ? { policyRevision } : {};
+  const id = randomUUID();
   const evidenceDirectory = join(temporary, "goriq-verifier-live-evidence");
   mkdirSync(evidenceDirectory, { mode: 0o700 }); // exclusive: never overwrite an old run
   const root = mkdtempSync(join(temporary, "goriq-verifier-live-"));
@@ -168,7 +200,7 @@ async function executeHostedCI() {
   const docker = (args, timeout = 60_000) => execFileSync("docker", args,
     { env: dockerEnv, cwd: root, encoding: "utf8", timeout, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
   const writeEvidence = (name, value) => writeFileSync(join(evidenceDirectory, name), JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-  let registryAttempted = false, image, outcome = { status: "FAILED", physicalAcceptanceVerified: false, baseRevision };
+  let registryAttempted = false, image, outcome = { status: "FAILED", physicalAcceptanceVerified: false, baseRevision, ...provenance };
   let evidenceReceiptFile = receiptFile;
   const savedEnv = Object.fromEntries(["GORIQ_VERIFIER_OPERATOR_ISOLATED", "GORIQ_VERIFIER_CONTAINER_IMAGE", "GORIQ_CI_PRIVATE_CANARY"].map(k => [k, process.env[k]]));
   try {
@@ -179,15 +211,13 @@ async function executeHostedCI() {
       "unix:///var/run/docker.sock", "LIVE_LOCAL_DOCKER_REQUIRED");
     const version = JSON.parse(docker(["version", "--format", "{{json .}}"]));
     writeEvidence("environment.json", { evidenceClass: "HOSTED_CONTAINER_CI", physicalAcceptanceVerified: false,
-      baseRevision, githubRunId: process.env.GITHUB_RUN_ID, node: process.version,
+      baseRevision, ...provenance, githubRunId: process.env.GITHUB_RUN_ID, node: process.version,
       registryImage, dockerClient: version.Client.Version, dockerServer: version.Server.Version,
       buildProfile: { id: "next-webpack-v1", command: "pnpm", args: ["build", "--webpack"] },
       limits: { timeoutMs: 180_000, timeoutMsByCheck: currentTimeouts,
         memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 } });
     const context = join(root, "image-context"); mkdirSync(context, { mode: 0o700 });
-    for (const file of ["package.json", "pnpm-lock.yaml"]) copyFileSync(join(repo, file), join(context, file));
-    copyFileSync(join(repo, "scripts/jarvis-verifier-offline-workspace.mjs"), join(context, "jarvis-verifier-offline-workspace.mjs"));
-    copyFileSync(join(repo, "tests/fixtures/verifier-image/Dockerfile"), join(context, "Dockerfile"));
+    for (const [name, path] of Object.entries(HOSTED_VERIFIER_IMAGE_INPUTS)) copyFileSync(join(repo, path), join(context, name));
     const tag = "goriq-verifier-ci:" + id;
     process.stdout.write("LIVE_STAGE:build-image\n");
     docker(["build", "--pull=false", "--tag", tag, context], 8 * 60_000);
@@ -224,6 +254,7 @@ async function executeHostedCI() {
       builderId: "ci-untrusted-container", verifierId: "ci-host-signer", baseRevision,
       sourceRevision: identity.candidateRevision, artifactDigest: identity.artifactDigest,
       targetPath, allowedUntracked: [targetPath, probePath], requiredChecks: [...CHECKS],
+      ...(historical ? { expiresAt: historical.expiresAt } : {}),
       candidateWorkspace: candidate, verifierWorkspace: runner, privateKeyFile, receiptFile };
     // This acknowledgement is scoped to ephemeral CI keys only. It is never
     // evidence of provisioned AI09 production signer/Builder OS principals.

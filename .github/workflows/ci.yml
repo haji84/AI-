@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   repository-guard:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1944-verify-921-candidate-1') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +29,7 @@ jobs:
           echo "Phase 0 control files present."
 
   project-checks:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1944-verify-921-candidate-1') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,6 +84,8 @@ jobs:
         run: node scripts/jarvis-verifier-resource-observer.mjs --observe
       - name: Real restricted-container six-check verification
         if: ${{ !cancelled() }}
+        env:
+          GORIQ_CI_VERIFY_921: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1944-verify-921-candidate-1' }}
         run: node scripts/jarvis-verifier-live-ci.mjs --execute-hosted-ci
       - name: Finalize bounded resource observer
         if: always()
@@ -105,6 +109,7 @@ jobs:
           retention-days: 14
 
   windows-runtime-byte-fixtures:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/1944-verify-921-candidate-1') }}
     runs-on: windows-latest
     timeout-minutes: 5
     steps:

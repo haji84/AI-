@@ -1075,7 +1075,7 @@
     },
     {
       "path": "scripts/jarvis-github-verifier-receipt.mjs",
-      "sha256": "29101b781f83a57fcc612922393f6b8bac26cee2fe0a3614c4f9004fb45bc519",
+      "sha256": "f4ee3411343b0f763cb5a617a340102127187c04eb53bdb11a804b60711d6652",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6487,7 +6487,7 @@
     },
     {
       "path": "scripts/jarvis-verifier-live-ci.mjs",
-      "sha256": "4e6d2bf029cca8ba48ab8022a6ec9d7d8ee13143a7355105d7d3369e9b93a95b",
+      "sha256": "d27bf14f4acff396bcdbd4187da17209dfd7b1dd41be3492aae5d0205acfbc80",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-010",

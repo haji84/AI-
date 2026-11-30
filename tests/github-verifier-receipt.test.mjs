@@ -126,8 +126,10 @@ function zip(files) {
   end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...entries, directory, end]);
 }
-function githubFixture({ runner = runnerBytes } = {}) {
-  const base = "1".repeat(40), published = "2".repeat(40), baseTree = "3".repeat(40), candidateTree = "4".repeat(40);
+function githubFixture({ runner = runnerBytes, historical = false } = {}) {
+  const base = historical ? "ff501ba9ecf6f63b764566228f5142a2c2760579" : "1".repeat(40);
+  const published = historical ? "c99f3e896f3e15385dd7c01a4a84f9ed0cafbfea" : "2".repeat(40);
+  const baseTree = "3".repeat(40), candidateTree = "4".repeat(40);
   const at = Date.now(), iso = delta => new Date(at + delta).toISOString();
   const original = Buffer.from("export const value = 1;\n"), changed = Buffer.from("export const value = 2;\n");
   const probe = Buffer.from("// owner-frozen normal profile probe, fixture only\n");
@@ -189,6 +191,24 @@ function githubFixture({ runner = runnerBytes } = {}) {
     [`${root}/actions/runs/200/attempts/1`, run], [`${root}/actions/runs/200/attempts/1/jobs?per_page=100`, { total_count: 1, jobs: [job] }],
     [`${root}/actions/artifacts/400`, artifact], [`${root}/actions/runs/200/artifacts?per_page=100`, { total_count: 1, artifacts: [artifact] }],
   ]);
+  if (historical) {
+    const policy = "a".repeat(40), policyTree = "b".repeat(40), branch = "codex/1944-verify-921-candidate-1";
+    const policyFiles = new Map(protectedPaths.map(path => [path, before.get(path)]));
+    policyFiles.set("scripts/jarvis-independent-check-runner.mjs", runnerBytes);
+    policyFiles.set(".github/workflows/ci.yml", Buffer.from("reviewed dedicated workflow"));
+    responses.set(root + "/git/commits/" + policy, { sha: policy, tree: { sha: policyTree } });
+    responses.set(root + "/git/trees/" + policyTree + "?recursive=1", { sha: policyTree, truncated: false,
+      tree: [...policyFiles].map(([path, bytes]) => ({ path, mode: "100644", type: "blob", sha: gitBlob(bytes), size: bytes.length })) });
+    for (const bytes of policyFiles.values()) {
+      responses.set(root + "/git/blobs/" + gitBlob(bytes), { sha: gitBlob(bytes), size: bytes.length, encoding: "base64", content: bytes.toString("base64") });
+    }
+    Object.assign(pins, { version: 2, policyCommit: policy });
+    Object.assign(run, { head_sha: policy, head_branch: branch });
+    job.head_sha = policy;
+    artifact.name = "independent-verifier-container-" + policy;
+    artifact.workflow_run.head_sha = policy;
+    for (const name of ["environment.json", "result.json"]) put(name, { ...JSON.parse(files.get(name)), policyRevision: policy });
+  }
   for (const bytes of [...before.values(), ...after.values()]) responses.set(`${root}/git/blobs/${gitBlob(bytes)}`, { sha: gitBlob(bytes), size: bytes.length, encoding: "base64", content: bytes.toString("base64") });
   let signCalls = 0; const calls = [];
   const transport = async (path) => {
@@ -215,6 +235,69 @@ function githubFixture({ runner = runnerBytes } = {}) {
     signerTransport: { publicKeyPem: pins.publicKeyPem, sign: bytes => { signCalls++; return sign(null, bytes, key.privateKey).toString("base64"); } },
     signCalls: () => signCalls };
 }
+
+test("the approved dispatch signs six old candidate results with separate authenticated policy provenance", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T09:00:00.000Z") });
+  const api = await adapter(), f = githubFixture({ historical: true, runner: Buffer.from("historical runner fixture") });
+  const provider = api.createGitHubVerifierProvider({ transport: f.transport, historicalFixtureRequestSha256: f.pins.requestSha256 });
+  const receipt = await api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+    provider, signerTransport: f.signerTransport });
+  const envelope = JSON.parse(receipt.envelopes.get("unit"));
+  assert.equal(f.signCalls(), 1);
+  assert.equal(receipt.receipt.payload.checks.length, 6);
+  assert.equal(envelope.github.commit, f.pins.candidateCommit);
+  assert.equal(envelope.github.policy.commit, f.pins.policyCommit);
+  assert.equal(envelope.ci.baseRevision, f.pins.candidateCommit);
+  const runner = "scripts/jarvis-independent-check-runner.mjs";
+  assert.equal(envelope.reviewedBase.protectedFileSha256[runner], hash(f.before.get(runner)));
+  assert.equal(envelope.github.policy.protectedFileSha256[runner], hash(runnerBytes));
+});
+
+test("mismatched workflow, policy audit, image or approved time prevents historical signing", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T09:00:00.000Z") });
+  const api = await adapter();
+  const replace = (f, name, patch) => {
+    const path = "/repos/haji84/AI-/actions/jobs/300/logs", oldDigest = f.artifact.digest.slice(7), oldSize = f.artifact.size_in_bytes;
+    f.files.set(name, Buffer.from(JSON.stringify({ ...JSON.parse(f.files.get(name)), ...patch }) + "\n"));
+    f.refresh();
+    f.responses.set(path, Buffer.from(f.responses.get(path).toString().replace(oldDigest, f.artifact.digest.slice(7))
+      .replace("Final size is " + oldSize + " bytes", "Final size is " + f.artifact.size_in_bytes + " bytes")));
+  };
+  for (const [change, code] of [
+    [f => { f.run.event = "pull_request"; }, "GITHUB_VERIFIER_RUN_MISMATCH"],
+    [f => { f.job.head_sha = f.pins.candidateCommit; }, "GITHUB_VERIFIER_JOB_MISMATCH"],
+    [f => { f.artifact.workflow_run.head_sha = f.pins.candidateCommit; }, "GITHUB_VERIFIER_ARTIFACT_MISMATCH"],
+    [f => replace(f, "environment.json", { policyRevision: f.pins.candidateCommit }), "GITHUB_VERIFIER_ENVIRONMENT_INVALID"],
+    [f => replace(f, "result.json", { policyRevision: f.pins.candidateCommit }), "GITHUB_VERIFIER_CI_OUTCOME_INVALID"],
+    [f => {
+      const tree = f.responses.get("/repos/haji84/AI-/git/trees/" + "b".repeat(40) + "?recursive=1");
+      tree.tree.find(row => row.path === "package.json").sha = tree.tree.find(row => row.path === "pnpm-lock.yaml").sha;
+    }, "GITHUB_VERIFIER_POLICY_IMAGE_MISMATCH"],
+    [f => { f.pins.expiresAt = "2026-12-01T00:00:00.000Z"; }, "GITHUB_VERIFIER_HOST_PINS_INVALID"],
+  ]) {
+    const f = githubFixture({ historical: true, runner: Buffer.from("historical runner fixture") });
+    const provider = api.createGitHubVerifierProvider({ transport: f.transport, historicalFixtureRequestSha256: f.pins.requestSha256 });
+    change(f);
+    await assert.rejects(api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+      provider, signerTransport: f.signerTransport }), { message: code });
+    assert.equal(f.signCalls(), 0);
+  }
+});
+
+test("a rewrapped transfer for a different job cannot use the historical approval", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-30T09:00:00.000Z") });
+  const api = await adapter(), f = githubFixture({ historical: true });
+  const historicalFixtureRequestSha256 = f.pins.requestSha256;
+  assert.throws(() => api.createGitHubVerifierProvider({ historicalFixtureRequestSha256 }), /GITHUB_VERIFIER_PROVIDER_INVALID/);
+  const provider = api.createGitHubVerifierProvider({ transport: f.transport, historicalFixtureRequestSha256 });
+  f.packet.request.jobId = f.pins.request.jobId = "other-job-with-identical-candidate-files";
+  const requestBytes = Buffer.from(JSON.stringify(f.packet) + "\n");
+  f.pins.requestSha256 = hash(requestBytes);
+  await assert.rejects(api.issueGitHubVerifierReceipt({ requestBytes, pins: f.pins, provider, signerTransport: f.signerTransport }),
+    /GITHUB_VERIFIER_HISTORICAL_REQUEST_NOT_APPROVED/);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.signCalls(), 0);
+});
 
 async function adapter() {
   try { return await import("../scripts/jarvis-github-verifier-receipt.mjs"); }
