@@ -276,6 +276,7 @@ export function createCognitiveGoalLoop(input: {
   core: CognitiveCore; goal?: Goal; contextSources: ContextSource[]; executor: CapabilityExecutor; verifier: Verifier;
   stateStore: StateStore; workStateStore?: WorkStateStore; approvalPolicy?: ApprovalPolicy; options?: GoalLoopOptions;
   deferCompletionWriteBack?: boolean;
+  beforeExecution?: () => Promise<void>;
 }): GoalDrivenLoop {
   const contexts: ContextSource[] = [input.core, ...input.contextSources];
   let executor = input.core.decorateExecutor(input.executor);
@@ -284,6 +285,13 @@ export function createCognitiveGoalLoop(input: {
     contexts.unshift(new WorkStateContextSource(input.workStateStore));
     executor = new WorkStateGuardedExecutor(executor, input.workStateStore, input.goal);
     authorityStore = new WorkStateWriteBackStore(authorityStore, input.workStateStore);
+  }
+  if (input.beforeExecution) {
+    const beforeExecution = input.beforeExecution, guarded = executor;
+    executor = { execute: async (action, context) => {
+      await beforeExecution();
+      return guarded.execute(action, context);
+    } };
   }
   // Authority commits first. An interrupted authority commit retains pending_action.
   const decorated = input.core.decorateStore(authorityStore);

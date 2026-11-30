@@ -114,7 +114,7 @@ export class LocalFileCapability implements WorkCapability {
     return { target, bytes, sha256: sha256(bytes) };
   }
 
-  async createBytes(path: unknown, bytes: Buffer): Promise<LocalFileCreateResult> {
+  async createBytes(path: unknown, bytes: Buffer, beforePublish?: () => Promise<void>): Promise<LocalFileCreateResult> {
     const { target, exists } = await this.secureWritePath(path);
     const requestedSha256 = sha256(bytes);
 
@@ -130,6 +130,7 @@ export class LocalFileCapability implements WorkCapability {
     const temp = resolve(target + `.jarvis-${process.pid}-${randomUUID()}.tmp`);
     try {
       await writeFile(temp, bytes, { flag: "wx" });
+      await beforePublish?.();
       try { await link(temp, target); }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;

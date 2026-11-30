@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, resolve, win32 } from "node:path";
+import { isArtifactWorkRequest } from "../orchestrator/owner-conversation.ts";
+import { ResidentExecutionStop } from "../orchestrator/resident-development-admission.ts";
 import { LocalFileCapability } from "../orchestrator/local-file-capability.ts";
 import { readResearchSource, type ResearchTransportOptions } from "../orchestrator/research-transport.ts";
 import { sourcePolicy, type SourcePolicy } from "../orchestrator/research-delegation.ts";
 import type { ActionResult, Goal, ProposedAction, Verifier } from "../orchestrator/goal-loop.ts";
 import type { CapabilityRegistry } from "../orchestrator/capabilities.ts";
-import type { WorkStateAction } from "../orchestrator/work-state-integration.ts";
+import { goalWorkStateId, type WorkStateAction } from "../orchestrator/work-state-integration.ts";
 import type { CognitiveCandidate } from "./cognitive-core.ts";
 import type { DefinitionOfDoneResult } from "../orchestrator/work-state.ts";
 import { assertCognitiveSafe, cognitiveDigest } from "./cognitive-state.ts";
@@ -18,8 +20,13 @@ export interface CognitivePublicResearchManifest {
   outcomes: Array<{ id: string; sourceId: string; fields: Array<{ jsonField: string; label: string }>;
     csvPath: string; memoPath: string; criteria: string[]; publishedAtField?: string }>;
 }
+export class PublicResearchContractUnavailable extends Error {
+  constructor() { super("PUBLIC_RESEARCH_EXECUTION_CONTRACT_UNAVAILABLE"); }
+}
+
 export interface CognitivePublicResearchOptions {
   sourcePolicyJson?: string;
+  beforeWork?: () => Promise<void>;
   transport?: Pick<ResearchTransportOptions, "resolve" | "fetchImpl" | "maxBytes" | "timeoutMs">;
 }
 type Outcome = CognitivePublicResearchManifest["outcomes"][number];
@@ -105,18 +112,22 @@ export class CognitivePublicResearchOutcomeCatalog {
   readonly #manifest: CognitivePublicResearchManifest;
   readonly #policy: SourcePolicy[];
   readonly #transport: CognitivePublicResearchOptions["transport"];
+  readonly #beforeWork?: () => Promise<void>;
   readonly #snapshots = new Map<string, Snapshot>();
   readonly #receipts = new WeakMap<ActionResult, { binding: string; digest: string; snapshot: Snapshot }>();
   readonly #verified = new Set<string>();
   readonly #canonical = new Map<string, CanonicalReceipt>();
   #completionEvidence: unknown[] = [];
-  constructor(root: string, manifest: CognitivePublicResearchManifest, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}) {
+  readonly requiresIntakeReceipt: boolean;
+  constructor(root: string, manifest: CognitivePublicResearchManifest, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}, requiresIntakeReceipt = false) {
+    this.requiresIntakeReceipt = requiresIntakeReceipt;
     this.#root = resolve(root); this.evaluationGoalDigest = cognitiveDigest(goal);
     assertCognitiveSafe(manifest); shape(manifest, ["version", "goalId", "goalDigest", "sources", "outcomes"]);
     if (manifest.version !== 1 || manifest.goalId !== goalId || manifest.goalDigest !== this.evaluationGoalDigest || !Array.isArray(manifest.sources)
       || !manifest.sources.length || manifest.sources.length > 8 || !Array.isArray(manifest.outcomes) || !manifest.outcomes.length || manifest.outcomes.length > 8) throw Error("Invalid research Goal or scope");
     this.#policy = sourcePolicy(options.sourcePolicyJson).map(source => ({ ...source, fields: [...source.fields] }));
     this.#transport = { ...options.transport };
+    this.#beforeWork = options.beforeWork;
     const ids = new Set<string>(), paths = new Set<string>(); let fields = 0;
     for (const source of manifest.sources) {
       shape(source, ["id", "url"]); id(source.id); text(source.url, 4096);
@@ -252,8 +263,10 @@ export class CognitivePublicResearchOutcomeCatalog {
     return boundedRead(await containedFile(this.#root, file), MAX_OUTPUT);
   }
   async #acquire(outcome: Outcome): Promise<Snapshot> {
+    await this.#beforeWork?.();
     const source = this.#manifest.sources.find(source => source.id === outcome.sourceId)!, policy = this.#policy.find(policy => policy.url === source.url)!;
     const response = await readResearchSource(source.url, { ...this.#transport, allowedOrigins: [new URL(source.url).origin], accept: "application/json" });
+    await this.#beforeWork?.();
     if (response.contentType !== "application/json") throw Error("Research requires JSON");
     const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response.bytes)); finiteJson(body);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw Error("Research requires top-level object");
@@ -284,12 +297,14 @@ export class CognitivePublicResearchOutcomeCatalog {
     return artifacts;
   }
   async #verifyArtifacts(snapshot: Snapshot, outcome: Outcome) {
+    await this.#beforeWork?.();
     const checks = [];
     for (const artifact of this.#render(snapshot, outcome)) {
       const actual = await this.#inspect(artifact.path);
       const ok = Boolean(actual?.equals(Buffer.from(artifact.text)));
       checks.push({ path: artifact.path, expectedSha256: sha(artifact.text), actualSha256: actual ? sha(actual) : null, semantic: ok });
     }
+    await this.#beforeWork?.();
     return { ok: checks.every(check => check.semantic), source: { url: snapshot.url, sourceClass: snapshot.sourceClass, responseSha256: snapshot.responseSha256,
       retrievedAt: snapshot.retrievedAt, retrievalTimestampTrust: snapshot.retrievalTimestampTrust,
       observedResponseSha256: snapshot.observedResponseSha256 ?? snapshot.responseSha256, observedAt: snapshot.observedAt, revalidatedAt: new Date().toISOString() }, checks };
@@ -305,12 +320,15 @@ export class CognitivePublicResearchOutcomeCatalog {
         for (const artifact of artifacts) { const existing = await this.#inspect(artifact.path, true); if (existing && !existing.equals(Buffer.from(artifact.text))) throw Error("Research output conflicts"); }
         for (const artifact of artifacts) {
           this.#binding(action);
-          if ((await new LocalFileCapability(this.#root).createBytes(artifact.path, Buffer.from(artifact.text))).status === "blocked") throw Error("Research output blocked");
+          if ((await new LocalFileCapability(this.#root).createBytes(artifact.path, Buffer.from(artifact.text), this.#beforeWork)).status === "blocked") throw Error("Research output blocked");
         }
         const result: ActionResult = { actionId: action.id, ok: true, summary: "Public research artifacts saved for independent verification",
           evidence: { refs: ["public-research-acquisition:" + cognitiveDigest({ binding, responseSha256: snapshot.responseSha256, retrievedAt: snapshot.retrievedAt })] } };
         this.#receipts.set(result, { binding, digest: cognitiveDigest(result), snapshot }); return result;
-      } catch { return { actionId: action.id, ok: false, summary: "Public research acquisition or artifact policy checks failed", blocker: "public_research_unavailable" }; }
+      } catch (error) {
+        if (error instanceof ResidentExecutionStop) throw error;
+        return { actionId: action.id, ok: false, summary: "Public research acquisition or artifact policy checks failed", blocker: "public_research_unavailable" };
+      }
     } });
   }
   verifier(fallback: Verifier, measureFailures = false): Verifier {
@@ -327,7 +345,10 @@ export class CognitivePublicResearchOutcomeCatalog {
           receipts: globalThis.structuredClone([...this.#canonical.values()]) };
         return { ok: evidence.ok, summary: evidence.ok ? "Acquired public projection and persisted artifacts independently verified" : "Public research artifacts did not match acquired projection",
           evidence: { ...boundEvidence, refs: evidence.ok ? ["public-research-verification:" + cognitiveDigest(boundEvidence)] : [] } };
-      } catch { return { ok: false, summary: "Public research independent verification failed", evidence: { refs: [], blocker: "public_research_verification_failed" } }; }
+      } catch (error) {
+        if (error instanceof ResidentExecutionStop) throw error;
+        return { ok: false, summary: "Public research independent verification failed", evidence: { refs: [], blocker: "public_research_verification_failed" } };
+      }
     } };
   }
   /** Current fields are acquired afresh; original provenance and immutable
@@ -352,17 +373,78 @@ export class CognitivePublicResearchOutcomeCatalog {
         const evidence = await this.#verifyArtifacts(snapshot, outcome); this.#completionEvidence.push(evidence);
         if (!evidence.ok) throw Error("Research revalidation mismatch");
         this.#snapshots.set(outcome.id, snapshot); this.#verified.add(outcome.id);
-      } catch { this.#verified.delete(outcome.id); this.#canonical.delete(outcome.id); this.#snapshots.delete(outcome.id); return false; }
+      } catch (error) {
+        if (error instanceof ResidentExecutionStop) throw error;
+        this.#verified.delete(outcome.id); this.#canonical.delete(outcome.id); this.#snapshots.delete(outcome.id);
+        return false;
+      }
     }
     return true;
   }
 }
 
+type HostResearchConfiguration = CognitivePublicResearchOptions & { manifestPath: string; dataRoot: string };
+
+function requestKey(request: string): string {
+  return request.normalize("NFKC").trim().replace(/[。.]$/, "");
+}
+
+function presetGoal(manifest: Record<string, unknown>): Goal & { description: string } {
+  shape(manifest, ["version", "request", "successCriteria", "constraints", "sources", "outcomes"]);
+  text(manifest.request, 500);
+  const request = manifest.request;
+  if (request !== request.trim() || /[\r\n\t]/.test(request) || !isArtifactWorkRequest(request)) throw Error("A single public research request is required");
+  const terms = (values: unknown, minimum: number): string[] => {
+    if (!Array.isArray(values) || values.length < minimum || values.length > 16 || new Set(values).size !== values.length) {
+      throw Error("Invalid public research Goal terms");
+    }
+    for (const value of values) {
+      text(value, 500);
+      if (value !== value.trim()) throw Error("Invalid public research Goal terms");
+    }
+    return values;
+  };
+  return { title: request.slice(0, 120), description: request, successCriteria: terms(manifest.successCriteria, 1),
+    constraints: terms(manifest.constraints, 0) };
+}
+
+async function readHostResearchManifest(path: string) {
+  const bytes = await boundedRead(path, 65_536);
+  const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  shape(value, ["version", "goalId", "goalDigest", "request", "successCriteria", "constraints", "sources", "outcomes"]);
+  return value;
+}
+
+async function catalogFromHostManifest(manifest: Record<string, unknown>, root: string, goalId: string, goal: Goal, options: CognitivePublicResearchOptions) {
+  const configured = await lstat(root);
+  if (!configured.isDirectory() || configured.isSymbolicLink()) throw Error("Unsafe configured research data root");
+  const actualRoot = await realpath(root);
+  if (manifest.version !== 2) {
+    return new CognitivePublicResearchOutcomeCatalog(actualRoot, manifest as unknown as CognitivePublicResearchManifest, goalId, goal, options);
+  }
+  const expected = presetGoal(manifest);
+  const goalDigest = cognitiveDigest(goal);
+  if (goalWorkStateId(expected) !== goalId || cognitiveDigest(expected) !== goalDigest) throw Error("Invalid research Goal or scope");
+  const bound = { version: 1, goalId, goalDigest, sources: manifest.sources, outcomes: manifest.outcomes } as CognitivePublicResearchManifest;
+  const catalog = new CognitivePublicResearchOutcomeCatalog(actualRoot, bound, goalId, goal, options, true);
+  const covered = new Set(bound.outcomes.flatMap(outcome => outcome.criteria));
+  if (covered.size !== goal.successCriteria.length) throw Error("Missing admitted public research criterion");
+  return catalog;
+}
+
+/** Match the host's one-sentence request before persisting a Goal. No source is acquired at intake. */
+export async function prepareCognitivePublicResearchIntake(config: HostResearchConfiguration, input: string) {
+  const manifest = await readHostResearchManifest(config.manifestPath);
+  if (manifest.version !== 2) return null;
+  const goal = presetGoal(manifest);
+  if (requestKey(goal.description) !== requestKey(input)) return null;
+  const goalId = goalWorkStateId(goal);
+  const catalog = await catalogFromHostManifest(manifest, config.dataRoot, goalId, goal, config);
+  return { goal, goalId, contractDigest: catalog.contractDigest };
+}
+
 /** Only an existing host-configured path is accepted; models/HTTP never choose
  * the manifest, source policy, data root, or transport implementation. */
 export async function loadCognitivePublicResearchOutcomes(manifestPath: string, root: string, goalId: string, goal: Goal, options: CognitivePublicResearchOptions = {}) {
-  const configured = await lstat(root);
-  if (!configured.isDirectory() || configured.isSymbolicLink()) throw Error("Unsafe configured research data root");
-  const bytes = await boundedRead(manifestPath, 65536);
-  return new CognitivePublicResearchOutcomeCatalog(await realpath(root), JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), goalId, goal, options);
+  return catalogFromHostManifest(await readHostResearchManifest(manifestPath), root, goalId, goal, options);
 }

@@ -975,7 +975,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
         const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
-        if (artifactRequest && !cognitiveOptions.materialIntake) {
+        const research = artifactRequest && cognitiveOptions.publicResearch
+          ? await (await import("../src/gai/cognitive-public-research-outcomes.ts")).prepareCognitivePublicResearchIntake(cognitiveOptions.publicResearch, text) : null;
+        if (research && (payload.goalContract !== undefined || residentGoalScheduling.kind !== "compass"
+          || shuttingDown || compass.getState().status === "PAUSED")) {
+          return json(response, 409, { accepted: false, message: "登録済みの調査条件と現在の実行状態を確認してください。" });
+        }
+        if (artifactRequest && !research && !cognitiveOptions.materialIntake) {
           return json(response, 503, { message: "このホストでは材料の登録を利用できません。" });
         }
         if (prepared.input && activeGoal && goalDecisions.isOwnerMaterialGoal(activeGoal.goalId)) {
@@ -988,18 +994,23 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         let requirement = ownerRequirements.capture(prepared, activeGoal?.goalId ?? null, rows);
         const decision = await goalController.handle({
           source: "jarvis",
-          text,
+          text: research?.goal.description ?? text,
           idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
           goalHint: requestedGoalHint || (artifactRequest ? undefined : activeGoal?.goalId),
-          goalContract,
-          ...(artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
+          goalContract: research?.goal ?? goalContract,
+          ...(research ? { sourceContext: { ownerPublicResearchContractDigest: research.contractDigest } }
+            : artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
         });
         const materialGoal = !!decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId);
-        if (decision.goalId && ((artifactRequest && !materialGoal) || (materialGoal && prepared.input))) {
+        if (decision.goalId && ((artifactRequest && !research && !materialGoal) || (materialGoal && prepared.input))) {
           throw new OwnerMaterialGoalConflict(decision.goalId);
         }
         if (requirement) requirement = ownerRequirements.bindGoal(requirement.id, decision.goalId ?? activeGoal?.goalId ?? null);
         const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
+        if (research && (decision.goalId !== research.goalId || !existingRun
+          || goalDecisions.getOwnerPublicResearchDigest(research.goalId) !== research.contractDigest)) {
+          throw Error("公開調査の受付記録を確認してください。");
+        }
         if (decision.goalId && !existingRun && !materialGoal) await workRuns.put(createQueuedWorkRun(decision.goalId));
         const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
         const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);

@@ -62,6 +62,7 @@ export interface GoalDecisionStore {
   get(idempotencyKey: string): Promise<GoalControllerDecision | null>;
   put(idempotencyKey: string, decision: GoalControllerDecision): Promise<void>;
   isOwnerMaterialGoal?(goalId: string): boolean;
+  getOwnerPublicResearchDigest?(goalId: string): string | null;
   /** A durable authority may bind Goal creation and its intake decision atomically. */
   createGoalAndPut?(
     registry: GoalRegistry,
@@ -121,6 +122,7 @@ export function assertIntakeReplayMatches(decision: GoalControllerDecision, inta
     || (decision.resolution.kind === "NO_GOAL" && intake.goalHint === accepted.goalHint)
     || intake.goalHint === decision.goalId || intake.goalHint === decision.resolution.goal?.goal.title;
   if (intake.text !== accepted.text || !sameTarget
+    || publicResearchIntakeDigest(intake) !== publicResearchIntakeDigest(accepted)
     || JSON.stringify(intake.goalContract ?? null) !== JSON.stringify(accepted.goalContract ?? null)) {
     throw new Error("INTAKE_IDEMPOTENCY_CONFLICT");
   }
@@ -133,6 +135,13 @@ const developmentPattern = /(実装|修正|直して|追加|変更|開発|implem
 const commandPattern = /(実行|削除|起動|停止|送信|run |delete|start|stop|send)/i;
 
 export const OWNER_MATERIAL_GOAL_REASON = "new_owner_material_goal";
+export const OWNER_PUBLIC_RESEARCH_GOAL_REASON = "new_owner_public_research_goal";
+
+export function publicResearchIntakeDigest(intake: NormalizedIntake): string | null {
+  const digest = intake.sourceContext.ownerPublicResearchContractDigest;
+  return intake.source === "jarvis" && intake.goalContract && typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest)
+    ? digest : null;
+}
 
 function isOwnerMaterialIntake(intake: NormalizedIntake): boolean {
   return intake.source === "jarvis" && intake.sourceContext.ownerMaterialIntake === true
@@ -199,8 +208,9 @@ export class GoalResolver {
       throw new Error("GOAL_HINT_NOT_FOUND");
     }
     const materialIntake = isOwnerMaterialIntake(intake);
+    const researchIntake = Boolean(publicResearchIntakeDigest(intake));
     let match = hinted;
-    if (materialIntake) {
+    if (materialIntake || researchIntake) {
       const targets = hinted ? [hinted] : active;
       match = targets.find(({ goal }) => intake.text === goal.description || intake.text === goal.title);
       if (!match && active[0]) throw new OwnerMaterialGoalConflict(active[0].goalId);
@@ -222,13 +232,13 @@ export class GoalResolver {
         intent,
         intake,
         goal: match,
-        reason: hinted ? "explicit_goal_hint" : materialIntake ? "exact_owner_material_goal" : "active_goal_similarity",
+        reason: hinted ? "explicit_goal_hint" : materialIntake ? "exact_owner_material_goal" : researchIntake ? "exact_owner_public_research_goal" : "active_goal_similarity",
       };
     }
     if (intent === "GOAL") {
       // Resolution is read-only: the controller commits creation with its
       // durable intake decision when the authority supports that transaction.
-      return { kind: "NEW_GOAL", intent, intake, reason: materialIntake ? OWNER_MATERIAL_GOAL_REASON : "new_goal_intent" };
+      return { kind: "NEW_GOAL", intent, intake, reason: materialIntake ? OWNER_MATERIAL_GOAL_REASON : researchIntake ? OWNER_PUBLIC_RESEARCH_GOAL_REASON : "new_goal_intent" };
     }
     return { kind: "STANDALONE_ACTION", intent, intake, reason: "no_related_active_goal" };
   }
@@ -281,6 +291,11 @@ export class GoalControllerRuntime {
     const resolution = await this.resolver.resolve(intake, intent);
     if (isOwnerMaterialIntake(intake) && resolution.goal
         && !this.decisionStore?.isOwnerMaterialGoal?.(resolution.goal.goalId)) {
+      throw new OwnerMaterialGoalConflict(resolution.goal.goalId);
+    }
+
+    const researchDigest = publicResearchIntakeDigest(intake);
+    if (researchDigest && resolution.goal && this.decisionStore?.getOwnerPublicResearchDigest?.(resolution.goal.goalId) !== researchDigest) {
       throw new OwnerMaterialGoalConflict(resolution.goal.goalId);
     }
 
