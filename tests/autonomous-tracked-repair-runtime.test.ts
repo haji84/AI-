@@ -36,7 +36,11 @@ function fixture(t:TestContext,bookkeeping=false,rows="valid",cleanup=true,paddi
   writeFileSync(join(repo,"tests/.keep"),"keep\n");const before="export const answer = 0;\n"+padding;
   writeFileSync(join(repo,"scripts/logic.mjs"),before);
   const mapPath="docs/jarvis-reverse-traceability.json",map=JSON.stringify({schema_version:1,scope:"unchanged",padding:"x".repeat(276713),surfaces:[{path:"scripts/logic.mjs",sha256:hash(before),classification:"INTERNAL_IMPLEMENTATION_DETAIL",requirement_ids:["CORE-014"],reason:"unchanged"}]},null,2)+"\n";
-  if(bookkeeping){mkdirSync(join(repo,"docs"));const doc=JSON.parse(map);if(rows==="missing")doc.surfaces=[];if(rows==="duplicate")doc.surfaces.push(structuredClone(doc.surfaces[0]));writeFileSync(join(repo,mapPath),JSON.stringify(doc,null,2)+"\n");}
+  if(bookkeeping){mkdirSync(join(repo,"docs"));const doc=JSON.parse(map);if(rows==="missing")doc.surfaces=[];if(rows==="duplicate")doc.surfaces.push(structuredClone(doc.surfaces[0]));
+    const text=JSON.stringify(doc,null,2)+"\n";
+    const formatted=rows==="noncanonical"?text.replace(/\[\n\s+"CORE-014"\n\s+\]/,'["CORE-014"]'):
+      rows==="repeated-property"?text.replace('"scope": "unchanged",','"scope": "ambiguous", "scope": "unchanged",'):text;
+    writeFileSync(join(repo,mapPath),formatted);}
   const git=(...args:string[])=>execFileSync("git",args,{cwd:repo,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
   git("init");git("config","user.name","Runtime test");git("config","user.email","runtime@example.invalid");git("config","core.autocrlf","false");git("add",".");git("commit","-m","base");
   const base=git("rev-parse","HEAD");git("worktree","add","--detach",workspace,base);git("worktree","add","--detach",baselineWorkspace,base);
@@ -847,6 +851,28 @@ test("host bookkeeping binds a large pinned map and preserves every field except
   await f.create({fetchImpl:async()=>{assert.fail("bookkeeping recovery must not infer");}}).run({goalId:f.goalId,goal:f.goal,context:[]});assert.equal(f.counts().calls,1);
 });
 
+test("host bookkeeping accepts pinned inline arrays and verifies the resulting canonical bytes", async t => {
+  const f = fixture(t, true, "noncanonical");
+  const path = "docs/jarvis-reverse-traceability.json";
+  const original = readFileSync(join(f.baselineWorkspace, path), "utf8");
+  assert.ok(original.includes('"requirement_ids": ["CORE-014"]'));
+  const expected = JSON.parse(original);
+  expected.surfaces[0].sha256 = hash("export const answer = 42;\n");
+
+  await f.create().run({ goalId: f.goalId, goal: f.goal, context: [] });
+
+  const updated = readFileSync(join(f.workspace, path), "utf8");
+  assert.equal(updated, JSON.stringify(expected, null, 2) + "\n");
+  assert.equal(readFileSync(join(f.baselineWorkspace, path), "utf8"), original);
+  const request = JSON.parse(readFileSync(f.manifest.verifier.receiptFile + ".request.json", "utf8"));
+  const entry = request.request.trackedEdits.files.find((file: { path: string }) => file.path === path);
+  assert.equal(entry.beforeSha256, hash(original));
+  assert.equal(entry.afterSha256, hash(updated));
+  await f.create({ fetchImpl: async () => assert.fail("bookkeeping recovery must not infer") })
+    .run({ goalId: f.goalId, goal: f.goal, context: [] });
+  assert.deepEqual(f.counts(), { calls: 1, templates: 1 });
+});
+
 test("bookkeeping prepared recovery rejects metadata tampering without invoking a model",async t=>{
   const f=fixture(t,true);await f.create().run({goalId:f.goalId,goal:f.goal,context:[]});
   const job=(await f.jobs().getByGoal(f.goalId))[0]!,file=join(f.stateRoot,"tracked-repair",hash(job.jobId)+".prepared.json");
@@ -861,7 +887,16 @@ test("bookkeeping cannot be used as a model slot or select an arbitrary docs pat
   assert.throws(()=>f.create(),/BOOKKEEPING/);
 });
 
-for(const rows of ["missing","duplicate"]){test(`bookkeeping refuses ${rows} source rows without materializing candidate`,async t=>{
+test("bookkeeping rejects duplicate JSON keys before invoking a model", async t => {
+  const f = fixture(t, true, "repeated-property");
+  await assert.rejects(() => f.create().run({ goalId: f.goalId, goal: f.goal, context: [] }),
+    /TRACKED_REPAIR_BOOKKEEPING_FORMAT_INVALID/);
+  assert.deepEqual(f.counts(), { calls: 0, templates: 0 });
+});
+
+for(const rows of ["missing","duplicate"]){test(`bookkeeping refuses ${rows} source rows before invoking a model`,async t=>{
   const f=fixture(t,true,rows);await assert.rejects(()=>f.create().run({goalId:f.goalId,goal:f.goal,context:[]}),/BOOKKEEPING_ROW_PIN_INVALID/);
-  assert.equal(readFileSync(join(f.workspace,"scripts/logic.mjs"),"utf8"),"export const answer = 0;\n");assert.equal(f.counts().calls,1);
+  assert.equal(readFileSync(join(f.workspace,"scripts/logic.mjs"),"utf8"),"export const answer = 0;\n");
+  assert.deepEqual(f.counts(),{calls:0,templates:0});
+  assert.equal(readdirSync(join(f.stateRoot,"tracked-repair")).some(file=>file.endsWith(".intent.json")),false);
 });}
