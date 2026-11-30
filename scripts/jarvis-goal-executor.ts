@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { PublicResearchContractUnavailable } from "../src/gai/cognitive-public-research-outcomes.ts";
+import { PublicResearchExecutionHold } from "../src/gai/cognitive-public-research-outcomes.ts";
 import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
 import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassGoalExecutionAdapter, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
@@ -423,10 +423,10 @@ async function main(): Promise<void> {
           const completionSource = await loadCompletionRuntimeHandoff(process.env, goalId, compassGoalToLoopGoal(record));
           if (!research) return { completionSource };
           const publicResearch = cognitiveHostOptions(process.env).publicResearch;
-          if (!publicResearch || completionSource || inspectionOnly) throw new PublicResearchContractUnavailable();
+          if (!publicResearch || completionSource || inspectionOnly) throw new PublicResearchExecutionHold();
           return { completionSource, publicResearch };
         } catch (error) {
-          if (research) throw new PublicResearchContractUnavailable();
+          if (research) throw new PublicResearchExecutionHold();
           throw error;
         }
       } finally { goalStore.close(); }
@@ -434,7 +434,7 @@ async function main(): Promise<void> {
     // Validate an explicit host handoff before inspecting text for development
     // intent. Invalid handoffs must never fall back to another model/controller.
     if ((completionSource || inspectionOnly || publicResearch) && (process.env.GORIQ_EXECUTION_HOST_MODE === "hosted" || process.env.GORIQ_HOSTED_ROUTING_FILE || process.env.GORIQ_HOSTED_ROUTING_SHA256)) {
-      if (publicResearch) throw new PublicResearchContractUnavailable();
+      if (publicResearch) throw new PublicResearchExecutionHold();
       throw Error("HOSTED_ROUTING_REQUIRES_RESIDENT_RUNTIME");
     }
     const residentAuthority = createCompassResidentExecutionAuthority({ compassPath });
@@ -495,7 +495,7 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    if (error instanceof PublicResearchContractUnavailable) {
+    if (error instanceof PublicResearchExecutionHold) {
       await updateWorkRun(compassPath, goalId, null, error.message);
       return;
     }

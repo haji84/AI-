@@ -301,3 +301,71 @@ test("missing research host configuration holds the original queued Work Run wit
   assert.equal(await new CompassWorkStateStoreAdapter(db).get(accepted.goalId), null);
  } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
 });
+
+for (const caseName of ["unchanged", "changed saved CSV", "changed official fields", "owner pause at verification commit", "owner blocker at verification commit"] as const) test("public research resumes after both files were saved, " + caseName, async t => {
+ const f = await fixture();
+ const { LocalFileCapability } = await import("../src/orchestrator/local-file-capability.ts");
+ const publish = LocalFileCapability.prototype.createBytes;
+ let published = 0;
+ const intercepted = t.mock.method(LocalFileCapability.prototype, "createBytes",
+  async function(this: InstanceType<typeof LocalFileCapability>, ...args: Parameters<typeof publish>) {
+   const result = await publish.call(this, ...args);
+   if (result.status === "created" && ++published === 2) {
+    const db = new CompassStore(f.dbPath);
+    try { db.updateState({ status: "PAUSED" }); } finally { db.close(); }
+   }
+   return result;
+  });
+ try {
+  assert.equal((await new CognitiveService(f.dbPath, f.options).continue(f.goalId)).stopReason, "paused");
+  assert.equal(published, 2);
+  intercepted.mock.restore();
+  const csvPath = join(f.dataRoot, "release.csv");
+  if (caseName === "changed saved CSV") await writeFile(csvPath, "foreign replacement");
+  if (caseName === "changed official fields") f.changeVersion();
+  const saved = await Promise.all([csvPath, join(f.dataRoot, "release.md")].map(file => readFile(file)));
+  const db = new CompassStore(f.dbPath);
+  try { db.updateState({ status: "continue" }); } finally { db.close(); }
+  const resumed = new CognitiveService(f.dbPath, f.options);
+  const held = caseName !== "unchanged";
+  if (caseName === "owner pause at verification commit" || caseName === "owner blocker at verification commit") {
+   const pause = caseName === "owner pause at verification commit";
+   const { CognitiveCore } = await import("../src/gai/cognitive-core.ts");
+   const reconcile = CognitiveCore.prototype.reconcileVerifiedAction;
+   t.mock.method(CognitiveCore.prototype, "reconcileVerifiedAction", async function(this: InstanceType<typeof CognitiveCore>, ...args: Parameters<typeof reconcile>) {
+    const stopped = new CompassStore(f.dbPath);
+    try { stopped.updateState(pause ? { status: "PAUSED" } : { blockers: ["owner_review_pending"] }); } finally { stopped.close(); }
+    return reconcile.call(this, ...args);
+   });
+   assert.equal((await resumed.continue(f.goalId)).stopReason, pause ? "paused" : "blocked");
+   const stopped = new CompassStore(f.dbPath);
+   try {
+    const work = await new CompassWorkStateStoreAdapter(stopped).get(f.goalId);
+    assert.ok(!work?.verificationResults.some(result => result.passed));
+    if (!pause) assert.deepEqual(stopped.getState().blockers, ["owner_review_pending"]);
+   } finally { stopped.close(); }
+  } else if (held) await assert.rejects(resumed.continue(f.goalId), /PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED/);
+  else assert.equal((await resumed.continue(f.goalId)).stopReason, "goal_complete");
+  assert.equal(f.counts().modelCalls, 1);
+  assert.deepEqual(await Promise.all([csvPath, join(f.dataRoot, "release.md")].map(file => readFile(file))), saved);
+  const checkpoint = await new CognitiveStateStore(join(f.root, "cognitive"), { tenantId: "local", principalId: "owner" }).get(f.goalId);
+  assert.equal(Boolean(checkpoint?.pending_action), held);
+  if (!held) assert.deepEqual(await resumed.output(f.goalId, "research-1-csv").then(value => value.bytes), saved[0]);
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test("a failed public acquisition retains its canonical WorkState outcome without publishing files", async () => {
+ const f = await fixture();
+ try {
+  f.options.publicResearch!.transport!.fetchImpl = async () => new Response(null, { status: 503 });
+  await new CognitiveService(f.dbPath, f.options).continue(f.goalId);
+  const db = new CompassStore(f.dbPath);
+  try {
+   const work = await new CompassWorkStateStoreAdapter(db).get(f.goalId);
+   assert.ok(work);
+   assert.ok(work.blockers.includes("public_research_unavailable"));
+   assert.ok(work.childWorkItems.some(item => item.status === "BLOCKED"));
+  } finally { db.close(); }
+  await assert.rejects(readFile(join(f.dataRoot, "release.csv")), { code: "ENOENT" });
+ } finally { await rm(f.root, { recursive: true, force: true }); }
+});

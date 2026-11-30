@@ -23,23 +23,26 @@ export function queueAcceptedWorkRun(active: unknown[], goalId: string): unknown
   return replaceWorkRun(active, createQueuedWorkRun(goalId), existing);
 }
 
+export function readStoredWorkRun(active: unknown[], goalId: string): WorkRunState | null {
+  const run = structuredClone(active.find(isEnvelope)?.runs.find(item => item.goalId === goalId) ?? null);
+  if (run?.phase === "COMPLETED") {
+    const pending = canonicalRequirementBlockers(active, goalId);
+    if (pending.length) {
+      run.phase = "BLOCKED";
+      run.blockers = [...new Set([...run.blockers, ...pending])];
+      run.nextAction = pending.join("; ");
+    }
+  }
+  return run;
+}
+
 export class CompassWorkRunStore implements WorkRunStore {
   private readonly compass: CompassStore;
 
   constructor(compass: CompassStore) { this.compass = compass; }
 
   async getByGoal(goalId: string) {
-    const active = this.compass.getState().active;
-    const run = structuredClone(active.find(isEnvelope)?.runs.find(item => item.goalId === goalId) ?? null);
-    if (run?.phase === "COMPLETED") {
-      const pending = canonicalRequirementBlockers(active, goalId);
-      if (pending.length) {
-        run.phase = "BLOCKED";
-        run.blockers = [...new Set([...run.blockers, ...pending])];
-        run.nextAction = pending.join("; ");
-      }
-    }
-    return run;
+    return readStoredWorkRun(this.compass.getState().active, goalId);
   }
 
   async put(state: WorkRunState) {

@@ -5,7 +5,7 @@ import { PersistentWorldModel } from "../gai/world-model.ts";
 import { evaluationPlanDigest, type CognitiveEvaluationPlan } from "../gai/cognitive-evaluation.ts";
 import { loadCognitiveLocalOutcomes, CognitiveLocalOutcomeCatalog } from "../gai/cognitive-local-outcomes.ts";
 import { loadCognitiveLocalWork } from "../gai/cognitive-local-work.ts";
-import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchContractUnavailable } from "../gai/cognitive-public-research-outcomes.ts";
+import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchExecutionHold, type CognitivePublicResearchOptions } from "../gai/cognitive-public-research-outcomes.ts";
 import type { ResearchTransportOptions } from "./research-transport.ts";
 import { resolve, dirname } from "node:path";
 import { CompassStore } from "../compass/store.ts";
@@ -29,7 +29,7 @@ import { residentDevelopmentGoalDigest } from "./resident-development-sequence.t
 import type { DefinitionOfDoneResult, WorkState } from "./work-state.ts";
 import type { CompletionSource } from './completion-execution.ts';
 import { acquireResidentExecutionWriter, isResidentExecutionWriter, ResidentExecutionStop, type ResidentDevelopmentRunInput, type ResidentExecutionWriter } from "./resident-development-admission.ts";
-import { CompassWorkRunStore } from "./compass-work-run-store.ts";
+import { CompassWorkRunStore, readStoredWorkRun } from "./compass-work-run-store.ts";
 import { CompassGoalDecisionStoreAdapter, ownerPublicResearchDigest } from "./compass-goal-controller.ts";
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
@@ -92,9 +92,10 @@ export interface DevelopmentRuntimeOptions {
 }
 
 /** Host-selected catalog shared by execution and read-only status validation. */
-export async function loadCognitiveRuntimeWork(options: CognitiveRuntimeOptions, goalId: string, goal: Goal, beforePublicResearchWork?: () => Promise<void>) {
+export async function loadCognitiveRuntimeWork(options: CognitiveRuntimeOptions, goalId: string, goal: Goal,
+  researchExecution?: Pick<CognitivePublicResearchOptions, "beforeWork" | "recordAcquisition">) {
   if ([options.localWork, options.localOutcomes, options.materialIntake, options.publicResearch].filter(Boolean).length > 1) throw Error("Choose one local work contract");
-  if (options.publicResearch) return loadCognitivePublicResearchOutcomes(options.publicResearch.manifestPath, options.publicResearch.dataRoot, goalId, goal, { sourcePolicyJson: options.publicResearch.sourcePolicyJson, transport: options.publicResearch.transport, beforeWork: beforePublicResearchWork });
+  if (options.publicResearch) return loadCognitivePublicResearchOutcomes(options.publicResearch.manifestPath, options.publicResearch.dataRoot, goalId, goal, { sourcePolicyJson: options.publicResearch.sourcePolicyJson, transport: options.publicResearch.transport, ...researchExecution });
   if (options.materialIntake) {
     if (!options.stateRoot || !options.partition) throw Error("Material intake state scope required");
     return (await new CognitiveMaterialIntake(options.stateRoot, options.materialIntake.dataRoot, options.partition).load(goalId, goal))?.catalog;
@@ -303,7 +304,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       }
       const researchDigest = ownerPublicResearchDigest(compass.getState().active, authoritativeGoalId);
       if (researchDigest && (this.cognitiveOptions.useCore !== true || !this.cognitiveOptions.publicResearch || this.developmentOptions)) {
-        throw new PublicResearchContractUnavailable();
+        throw new PublicResearchExecutionHold();
       }
       if (this.cognitiveOptions.publicResearch) {
         const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
@@ -394,30 +395,42 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         const workState = await workStateStore.get(authoritativeGoalId);
         return workState ? { ...report, goalEvaluation: evaluateGoalFromWorkState(workState) } : report;
       }
-      const assertResearchActivity = this.cognitiveOptions.publicResearch ? async () => {
+      const assertResearchCommit = this.cognitiveOptions.publicResearch ? (requireUnblocked = false) => {
         this.cognitiveOptions.writer?.assertHeld();
-        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
-        if (hold) throw new ResidentExecutionStop(hold.stopReason === "approval_required" ? "human_gate" : hold.stopReason, hold.blocker);
         const control = compass.getState();
-        if (canonicalRequirementBlockers(control.active, authoritativeGoalId).length
+        if (control.status === "PAUSED") throw new ResidentExecutionStop("paused", "project_paused");
+        const run = readStoredWorkRun(control.active, authoritativeGoalId);
+        if (run?.phase === "HUMAN_GATE") throw new ResidentExecutionStop("human_gate", "human_gate");
+        if ((requireUnblocked && control.blockers.length) || run?.blockers.length || run?.phase === "BLOCKED" || run?.phase === "FAILED"
+          || canonicalRequirementBlockers(control.active, authoritativeGoalId).length
           || !isDeepStrictEqual(compass.getGoal(), record) || ownerPublicResearchDigest(control.active, authoritativeGoalId) !== researchDigest) {
           throw new ResidentExecutionStop("blocked", "public_research_authority_changed");
         }
       } : undefined;
-      const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot: this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive"), partition: this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" } }, authoritativeGoalId, goal, assertResearchActivity)
-        .catch(error => { if (researchDigest) throw new PublicResearchContractUnavailable(); throw error; });
-      if (ownerMaterialGoal && !localWork) throw Error("完了条件に対応する材料を登録してください。");
-      if (localWork instanceof CognitivePublicResearchOutcomeCatalog
-        && (localWork.requiresIntakeReceipt || researchDigest) && localWork.contractDigest !== researchDigest) {
-        throw new PublicResearchContractUnavailable();
-      }
-      localWork?.register(registry);
-      const verifier = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.verifier(createRuntimeDevelopmentVerifier(), Boolean(this.cognitiveOptions.evaluation)) : localWork?.verifier(createRuntimeDevelopmentVerifier()) ?? createRuntimeDevelopmentVerifier();
-      const workStateStore = new CompassWorkStateStoreAdapter(compass);
-      const fallback = new RuntimeDevelopmentPlanner(new BaselinePlanner());
+      const assertResearchActivity = assertResearchCommit ? async () => assertResearchCommit(true) : undefined;
       const partition = this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" };
       const stateRoot = this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive");
       const state = new CognitiveStateStore(stateRoot, partition);
+      const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot, partition }, authoritativeGoalId, goal,
+        assertResearchActivity ? { beforeWork: assertResearchActivity, async recordAcquisition(receipt) {
+          await assertResearchActivity();
+          const checkpoint = await state.get(authoritativeGoalId);
+          const pending = checkpoint?.pending_action;
+          if (!checkpoint || !pending || pending.actionId !== receipt.actionId || pending.fingerprint !== receipt.actionFingerprint
+            || checkpoint.goal_digest !== receipt.goalDigest || checkpoint.execution_contract_digest !== receipt.contractDigest) {
+            throw Error("Research acquisition does not match the pending action");
+          }
+          await state.save({ ...checkpoint, pending_action: { ...pending, researchAcquisition: receipt } }, checkpoint.revision);
+        } } : undefined).catch(error => { if (researchDigest) throw new PublicResearchExecutionHold(); throw error; });
+      if (ownerMaterialGoal && !localWork) throw Error("完了条件に対応する材料を登録してください。");
+      if (localWork instanceof CognitivePublicResearchOutcomeCatalog
+        && (localWork.requiresIntakeReceipt || researchDigest) && localWork.contractDigest !== researchDigest) {
+        throw new PublicResearchExecutionHold();
+      }
+      localWork?.register(registry);
+      const verifier = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.verifier(createRuntimeDevelopmentVerifier(), Boolean(this.cognitiveOptions.evaluation)) : localWork?.verifier(createRuntimeDevelopmentVerifier()) ?? createRuntimeDevelopmentVerifier();
+      const workStateStore = new CompassWorkStateStoreAdapter(compass, assertResearchCommit);
+      const fallback = new RuntimeDevelopmentPlanner(new BaselinePlanner());
       // Bind before reconciliation, completion or any authoritative write. Old PASS cannot
       // certify a new source, target, root or host contract under an unchanged Goal ID.
       const checkpoint = await state.initialize(authoritativeGoalId, goal);
@@ -500,7 +513,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         contextSources: [contextSource, new EntryContextSource(input.context ?? [])],
         executor: registry,
         verifier,
-        stateStore: new CompassStateStoreAdapter(compass),
+        stateStore: new CompassStateStoreAdapter(compass, assertResearchCommit ? () => assertResearchCommit(true) : undefined),
         workStateStore,
         options: this.goalLoopOptions,
         deferCompletionWriteBack: true,
@@ -511,9 +524,11 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         const registered = await localWork.candidates(pending.attempts.filter(a => a.verified).map(a => a.actionId));
         const candidate = registered.find(c => c.id === pending.pending_action!.actionId);
         if (candidate) {
-          const result = { actionId: candidate.action.id, ok: true, summary: "Local artifact outcome recovered by independent readback" };
-          const verification = await verifier.verify({ goal, action: candidate.action, result, context: [] });
-          if (verification.ok) {
+          const result = localWork instanceof CognitivePublicResearchOutcomeCatalog
+            ? await localWork.recoverPendingResult(candidate.action, pending.pending_action.researchAcquisition)
+            : { actionId: candidate.action.id, ok: true, summary: "Local artifact outcome recovered by independent readback" };
+          const verification = result ? await verifier.verify({ goal, action: candidate.action, result, context: [] }) : null;
+          if (result && verification?.ok) {
             const bound = candidate.action as WorkStateAction;
             const work = await workStateStore.get(authoritativeGoalId);
             const child = work?.childWorkItems.find(item => item.id === "action-" + bound.id);
@@ -522,6 +537,9 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
               await core.reconcileVerifiedAction(recovered, goal, result, verification);
             }
           }
+        }
+        if (localWork instanceof CognitivePublicResearchOutcomeCatalog && (await state.get(authoritativeGoalId))?.pending_action) {
+          throw new PublicResearchExecutionHold("PUBLIC_RESEARCH_PENDING_RECONCILIATION_REQUIRED");
         }
       }
       const report = await runBoundedGoalLoop(loop, goal, { maxCycles: input.maxCycles ?? 3 });

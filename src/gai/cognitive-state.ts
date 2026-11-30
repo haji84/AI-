@@ -3,6 +3,7 @@ import { acquireCognitiveLease } from "./cognitive-lease.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import type { PublicResearchAcquisitionReceipt } from "./cognitive-public-research-outcomes.ts";
 import type { CognitiveExperience } from "./cognitive-core.ts";
 import type { Goal } from "../orchestrator/goal-loop.ts";
 
@@ -24,7 +25,8 @@ export interface CognitiveState {
   prediction_error: number | null; confidence: number; blockers: string[]; next_action: string | null;
   research_needed: boolean; external_expert_needed: boolean; learning_candidates: string[];
   mode: "LOCAL" | "DEGRADED" | "EXPERT"; attempts: CognitiveAttempt[]; external_ai_calls: number;
-  pending_action: { actionId: string; fingerprint: string; startedAt: string; learningOperation?: CognitiveOperation } | null;
+  pending_action: { actionId: string; fingerprint: string; startedAt: string; learningOperation?: CognitiveOperation;
+    researchAcquisition?: PublicResearchAcquisitionReceipt } | null;
   learning_outbox: CognitiveExperience | null;
   updated_at: string;
 }
@@ -69,6 +71,12 @@ function validate(state: CognitiveState, partition: CognitivePartition, goalId: 
   if (![state.research_needed, state.external_expert_needed].every(x => typeof x === "boolean") || !(state.prediction_error === null || probability(state.prediction_error))) throw new Error("invalid cognitive flags");
   if (state.pending_action?.learningOperation !== undefined) validateCognitiveOperation(state.pending_action.learningOperation);
   if (state.pending_action !== null && (!state.pending_action || !boundedText(state.pending_action.actionId, 200) || !/^[a-f0-9]{64}$/.test(state.pending_action.fingerprint) || !Number.isFinite(Date.parse(state.pending_action.startedAt)))) throw new Error("invalid cognitive pending action");
+  const acquisition = state.pending_action?.researchAcquisition;
+  if (acquisition !== undefined && (!acquisition || acquisition.actionId !== state.pending_action?.actionId
+    || acquisition.actionFingerprint !== state.pending_action.fingerprint || acquisition.goalDigest !== state.goal_digest
+    || acquisition.contractDigest !== state.execution_contract_digest || !Number.isFinite(Date.parse(acquisition.source?.retrievedAt))
+    || Date.parse(acquisition.source.retrievedAt) < Date.parse(state.pending_action.startedAt)
+    || Buffer.byteLength(JSON.stringify(acquisition)) > 8192)) throw Error("Invalid pending research acquisition");
   if (state.learning_outbox !== null) {
     const e = state.learning_outbox;
     if (e?.learningOperation !== undefined) validateCognitiveOperation(e.learningOperation);
@@ -134,6 +142,11 @@ export class CognitiveStateStore {
     try {
       const current = await this.get(state.goal_id);
       if ((current?.revision ?? null) !== expectedRevision) throw new Error("cognitive revision conflict");
+      const acquisition = current?.pending_action?.researchAcquisition;
+      if (acquisition && state.pending_action
+        && (!state.pending_action.researchAcquisition || cognitiveDigest(acquisition) !== cognitiveDigest(state.pending_action.researchAcquisition))) {
+        throw Error("The pending research acquisition is immutable");
+      }
       if (current?.evaluation_plan_digest && current.evaluation_plan_digest !== state.evaluation_plan_digest) throw Error("Evaluation plan is immutable; changed allocation rejected");
       if (state.evaluation_plan_digest && !current?.evaluation_plan_digest && (current?.attempts.length || current?.pending_action || current?.learning_outbox || state.attempts.length || state.pending_action || state.learning_outbox)) throw Error("Evaluation allocation requires pristine history");
       const next: CognitiveState = { ...state, revision: expectedRevision === null ? 0 : expectedRevision + 1, updated_at: new Date().toISOString() };

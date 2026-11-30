@@ -52,9 +52,11 @@ function validateCheckpoint(next: CompletionExecutionCheckpoint): void {
 
 export class CompassWorkStateStoreAdapter implements WorkStateStore {
   private readonly compass: CompassStore;
+  private readonly beforeWrite?: () => void;
 
-  constructor(compass: CompassStore) {
+  constructor(compass: CompassStore, beforeWrite?: () => void) {
     this.compass = compass;
+    this.beforeWrite = beforeWrite;
   }
 
   async get(goalId: string): Promise<WorkState | null> {
@@ -71,6 +73,7 @@ export class CompassWorkStateStoreAdapter implements WorkStateStore {
     this.compass.updateActive(active => {
       // A synchronous precondition observes state under the same SQLite write
       // transaction as the projection; a concurrent owner stop cannot slip in.
+      this.beforeWrite?.();
       beforeCommit?.();
       const existing = active.find(entry => isEnvelope(entry) && entry.goalId === state.goalId) as WorkStateEnvelope | undefined;
       const next: WorkStateEnvelope = {
