@@ -5,6 +5,7 @@ import { PcTaskObservations, projectPcObservation, assertPcObserver, PC_OBSERVAT
 import { DurableTaskRuntime, JsonFileDurableTaskStore } from "../src/gai/durable-task-runtime.ts";
 import { MATERIAL_REQUEST_BYTES } from "../src/gai/cognitive-material-intake.ts";
 import { cognitiveHostOptions } from "../src/gai/cognitive-host-config.ts";
+import { cognitiveStatusView } from "../src/orchestrator/cognitive-proxy.ts";
 import type { CognitiveService } from "../src/gai/cognitive-service.ts";
 import {requirementWorkflow,prepareOwnerPreview} from "./jarvis-requirement-workflow.mjs";
 import { createSpecificationPublisher } from "./jarvis-spec-publisher.mjs";
@@ -801,7 +802,11 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
     }
     if (path === "/api/jarvis/admin/cognitive") {
       try {
-        if (method === "GET") return json(response, 200, await (await getCognitive()).status());
+        if (method === "GET") {
+          const view = cognitiveStatusView(request.url);
+          if (!view) return json(response, 400, { message: "状態の取得条件が不正です" });
+          return json(response, 200, await (await getCognitive()).status(view));
+        }
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });
           const outcome = await (await getCognitive()).continue(payload.goalId);
