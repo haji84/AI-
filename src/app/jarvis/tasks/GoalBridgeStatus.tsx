@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CompletionCycle } from '../../../orchestrator/completion-path';
+import type { DevelopmentJobPhase } from "../../../orchestrator/development-job";
 
 type WorkRun = {
   runId: string;
@@ -21,9 +22,77 @@ type WorkResponse = {
   completion?: CompletionCycle | null;
   progress?: { determinate: boolean; value: number | null };
   goalAuthority?: { kind: "CURRENT_COMPASS_GOAL" | "HISTORICAL_WORK_RUN"; goalId: string; current: boolean };
+  jobReadback?: { kind: string; goalId: string; goalDigest: string | null; jobs: unknown };
   message?: string;
 };
 type Readback = { goalId: string; result: WorkResponse | null; error: string; loading: boolean };
+
+const jobPhaseLabels: Record<DevelopmentJobPhase, string> = {
+  QUEUED: "受付済み", PLANNING: "計画中", IMPLEMENTING: "実装中",
+  WAITING_FOR_CONNECTIVITY: "接続待ち", WAITING_FOR_RESOURCE: "リソース待ち", VERIFYING: "検証中",
+  RECOVERING: "復旧中", READY_TO_PUBLISH: "公開準備済み", PUBLISHING: "公開中",
+  HUMAN_GATE: "承認待ち", BLOCKED: "進行停止", COMPLETED: "完了", CANCELLED: "取消済み",
+};
+type LocalJob = { jobId: string; phase: DevelopmentJobPhase; approvalScope?: { expiresAt?: unknown } };
+
+function isCurrentGoal(result: WorkResponse | null | undefined, goalId: string): boolean {
+  const authority = result?.goalAuthority;
+  return result?.run?.goalId === goalId && authority?.kind === "CURRENT_COMPASS_GOAL"
+    && authority.current === true && authority.goalId === goalId;
+}
+
+function isLocalJob(value: unknown): value is LocalJob {
+  return value != null && typeof value === "object"
+    && "jobId" in value && typeof value.jobId === "string" && value.jobId.trim().length > 0 && value.jobId.length <= 128
+    && "phase" in value && typeof value.phase === "string" && Object.hasOwn(jobPhaseLabels, value.phase);
+}
+
+function observedLocalJobs(result: WorkResponse, goalId: string): LocalJob[] | null {
+  const readback = result.jobReadback;
+  if (!isCurrentGoal(result, goalId) || !readback || readback.goalId !== goalId
+    || typeof readback.goalDigest !== "string" || !/^[a-f0-9]{64}$/.test(readback.goalDigest)
+    || !Array.isArray(readback.jobs)) return null;
+  const { jobs } = readback;
+  if (readback.kind === "LOCAL_JOBS_NOT_OBSERVED" && jobs.length === 0) return [];
+  if (readback.kind !== "LOCAL_PERSISTED_JOBS" || jobs.length === 0 || jobs.length > 32 || !jobs.every(isLocalJob)
+    || new Set(jobs.map(job => job.jobId)).size !== jobs.length) return null;
+  return jobs;
+}
+
+export function GoalWorkDetails({ result, selectedId }: { result: WorkResponse; selectedId: string }) {
+  const run = result.run;
+  if (!run || run.goalId !== selectedId) return null;
+  const jobs = observedLocalJobs(result, selectedId);
+  const workRunCount = run.totalJobs != null ? `${run.completedJobs} / ${run.totalJobs}`
+    : run.completedJobs > 0 ? `${run.completedJobs}件` : "Job状態を確認できません";
+  return <>
+    <div className="jarvis-table-wrap"><table className="jarvis-table"><tbody>
+      <tr><th>Goal</th><td>{run.goalId}</td></tr>
+      <tr><th>状態</th><td>{run.phase}</td></tr>
+      <tr><th>現在の作業</th><td>{run.currentWork ?? "-"}</td></tr>
+      {jobs === null
+        ? <tr><th>WorkRunの完了Job</th><td>{workRunCount}</td></tr>
+        : <tr><th>この端末の完了Job</th><td>{jobs.length ? `${jobs.filter(job => job.phase === "COMPLETED").length}件` : "この端末ではJobを未確認"}</td></tr>}
+      <tr><th>Recovery</th><td>{run.recoveryCount}</td></tr>
+      <tr><th>Blocker / Gate</th><td>{run.blockers.length ? run.blockers.join(" / ") : "なし"}</td></tr>
+      <tr><th>次の自律Action</th><td>{run.nextAction === "verification_wait" ? "独立検証の証拠待ち" : run.nextAction ?? "-"}</td></tr>
+      <tr><th>Evidence</th><td>{run.evidenceRefs.length ? run.evidenceRefs.join(" / ") : "-"}</td></tr>
+      <tr><th>最終更新</th><td>{run.updatedAt}</td></tr>
+    </tbody></table></div>
+    {jobs && jobs.length > 0 && <section aria-label="この端末の保存済みJob"
+      style={{ color: "var(--jarvis-theme-text)", background: "var(--jarvis-theme-bg)", borderRadius: "12px", padding: "12px 16px" }}>
+      <h3>この端末の保存済みJob</h3>
+      <ul>{jobs.map(job => {
+        const expiresAt = job.approvalScope?.expiresAt;
+        return <li key={job.jobId}>
+          <strong>{jobPhaseLabels[job.phase]}</strong>{" "}<code style={{ overflowWrap: "anywhere" }}>{job.jobId}</code>
+          {typeof expiresAt === "string" && Number.isFinite(Date.parse(expiresAt)) &&
+            <p>実行承認期限 <time dateTime={expiresAt}>{new Date(expiresAt).toLocaleString("ja-JP")}</time></p>}
+        </li>;
+      })}</ul>
+    </section>}
+  </>;
+}
 
 export function CompletionDetails({ completion }: { completion: CompletionCycle }) {
   const labels = { PREPARED: '未読', DELIVERED: '表示済み・回答待ち', ANSWERED: '回答記録あり' };
@@ -42,7 +111,7 @@ export function CompletionDetails({ completion }: { completion: CompletionCycle 
   </div>;
 }
 
-export default function GoalBridgeStatus({ currentMaterialGoalId }: { currentMaterialGoalId: string | null | undefined }) {
+export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: string | null | undefined }) {
   const [storedGoalId, setStoredGoalId] = useState("");
   const [manual, setManual] = useState<{ input: string; selectedId: string } | null>(null);
   const [readback, setReadback] = useState<Readback | null>(null);
@@ -50,11 +119,11 @@ export default function GoalBridgeStatus({ currentMaterialGoalId }: { currentMat
   const panel = useRef<HTMLElement>(null);
   const requestSequence = useRef(0);
   // Wait for the owner-authenticated snapshot before falling back to the Home hint.
-  const defaultGoalId = currentMaterialGoalId === undefined ? "" : currentMaterialGoalId ?? storedGoalId;
+  const defaultGoalId = currentGoalId === undefined ? "" : currentGoalId ?? storedGoalId;
   const selectedId = manual?.selectedId ?? defaultGoalId;
   const goalId = manual?.input ?? defaultGoalId;
   const visible = readback?.goalId === selectedId ? readback : null;
-  const result = visible?.result;
+  const result = visible?.result?.run?.goalId === selectedId ? visible.result : null;
 
   const refresh = useCallback(async (value: string) => {
     const id = value.trim();
@@ -108,8 +177,7 @@ export default function GoalBridgeStatus({ currentMaterialGoalId }: { currentMat
 
   const run = result?.run;
   const authority = result?.goalAuthority;
-  const authorityCurrent = run != null && authority?.kind === "CURRENT_COMPASS_GOAL"
-    && authority.current === true && authority.goalId === run.goalId;
+  const authorityCurrent = isCurrentGoal(result, selectedId);
   const confirming = visible?.loading && selectedId === goalId.trim();
   function showGoal() {
     const input = goalId.trim();
@@ -136,16 +204,6 @@ export default function GoalBridgeStatus({ currentMaterialGoalId }: { currentMat
         : "Compass正本Goalとの照合が未確認です。記録を実行許可として扱わないでください。"}
     </p>}
     {result?.completion && <CompletionDetails completion={result.completion} />}
-    {run && <div className="jarvis-table-wrap"><table className="jarvis-table"><tbody>
-      <tr><th>Goal</th><td>{run.goalId}</td></tr>
-      <tr><th>状態</th><td>{run.phase}</td></tr>
-      <tr><th>現在の作業</th><td>{run.currentWork ?? "-"}</td></tr>
-      <tr><th>完了Job</th><td>{run.completedJobs}{run.totalJobs ? ` / ${run.totalJobs}` : ""}</td></tr>
-      <tr><th>Recovery</th><td>{run.recoveryCount}</td></tr>
-      <tr><th>Blocker / Gate</th><td>{run.blockers.length ? run.blockers.join(" / ") : "なし"}</td></tr>
-      <tr><th>次の自律Action</th><td>{run.nextAction ?? "-"}</td></tr>
-      <tr><th>Evidence</th><td>{run.evidenceRefs.length ? run.evidenceRefs.join(" / ") : "-"}</td></tr>
-      <tr><th>最終更新</th><td>{run.updatedAt}</td></tr>
-    </tbody></table></div>}
+    {result && <GoalWorkDetails result={result} selectedId={selectedId} />}
   </section>;
 }
