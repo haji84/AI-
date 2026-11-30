@@ -56,6 +56,7 @@ export interface ResidentDevelopmentReleaseState {
 export interface ResidentDevelopmentStages {
   builderId?: string;
   /** Only an explicitly opted-in local verifier may suspend on missing receipts. */
+  /** Wait for required independent check records that have not arrived. */
   deferMissingVerification?: boolean;
   build(input: { job: DevelopmentJob; goal: Goal; context: ContextItem[]; workItemId: string; beforeWrite?: () => Promise<void> }): Promise<DevelopmentChangeSet>;
   /** Optional independent RED attestation. The Builder cannot declare its own test failure. */
@@ -460,8 +461,10 @@ export class ResidentDevelopmentGoalHost {
         // Preserve the exact candidate and durable VERIFYING checkpoint rather
         // than rejecting a good artifact and rerunning a now-dirty Builder.
         // Only a genuine check failure may enter implementation recovery.
-        const outstanding = verification.reasons.every(reason => reason.startsWith("missing_evidence:"));
-        if (outstanding && this.stages.deferMissingVerification === true) {
+        const missingChecks = verification.reasons.some(reason => reason.startsWith("missing_evidence:"));
+        const checkOutcomesOnly = verification.reasons.every(reason =>
+          reason.startsWith("missing_evidence:") || reason.startsWith("check_not_passed:"));
+        if (this.stages.deferMissingVerification === true && missingChecks && checkOutcomesOnly) {
           return report(false, `independent_verifier_pending:${verification.reasons.join(",")}`);
         }
         const signature = createHash("sha256").update(verification.reasons.slice().sort().join("\n")).digest("hex");

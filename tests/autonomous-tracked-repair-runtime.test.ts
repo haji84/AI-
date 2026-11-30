@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import { createResidentReceiptWakes } from "../src/orchestrator/resident-receipt-wakes.ts";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, toNamespacedPath } from "node:path";
 import { tmpdir } from "node:os";
 import { createTrackedRepairResidentRuntime, type TrackedRepairManifest } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
@@ -101,6 +101,13 @@ async function fixtureReceipt(f:RuntimeFixture,file:string,failed=false,amend?:(
   amend?.(payload);
   const bytes=JSON.stringify({payload,signatureBase64:sign(null,Buffer.from(canonicalLocalVerifierPayload(payload)),fixtureKey).toString("base64")});
   writeFileSync(file,bytes,{flag:"wx"});return {bytes,job,change};
+}
+
+function interruptedChecks(payload: SignedLocalVerifierPayload) {
+  payload.checks = payload.checks.slice(0, 3);
+  payload.checks[0]!.status = "failed";
+  payload.checks[1]!.status = "failed";
+  payload.checks[2]!.status = "inconclusive";
 }
 
 function trackedSequenceFixture(t:TestContext,cleanup=true){
@@ -496,15 +503,31 @@ test("tracked recovery does not reissue interrupted second inference",async t=>{
   assert.equal(calls,1);assert.equal(f.repairCalls(),1);
 });
 
-test("tracked recovery partial receipts stay pending without freezing incomplete evidence",async t=>{
-  const f=recoveryFixture(t),input={goalId:f.goalId,goal:f.goal,context:[]};
-  await f.create({fetchImpl:f.repairFetch}).run(input);
-  await fixtureReceipt(f,f.manifest.verifier.receiptFile,false,p=>{p.checks=p.checks.slice(0,2);});
-  await f.create({fetchImpl:async()=>{assert.fail("pending is not permission to infer");}}).run(input);
-  assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase,"VERIFYING");
-  rmSync(f.manifest.verifier.receiptFile);await fixtureReceipt(f,f.manifest.verifier.receiptFile,true);
-  await f.create({fetchImpl:async()=>{assert.fail("consume only");}}).run(input);
-  assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase,"RECOVERING");
+test("an interrupted signed verifier keeps the exact candidate pending until a complete failure authorizes recovery", async t => {
+  const f = recoveryFixture(t), input = { goalId: f.goalId, goal: f.goal, context: [] };
+  const file = f.manifest.verifier.receiptFile;
+  await f.create({ fetchImpl: f.repairFetch }).run(input);
+  const request = readFileSync(file + ".request.json");
+  const interrupted = await fixtureReceipt(f, file, false, interruptedChecks);
+  const pending = await f.create({ fetchImpl: async () => { assert.fail("pending is not permission to infer"); } }).run(input);
+  const [held] = await f.jobs().getByGoal(f.goalId);
+  assert.equal(held!.phase, "VERIFYING");
+  assert.deepEqual(held, interrupted.job);
+  assert.deepEqual(await f.changes().get(interrupted.change.changeSetId), interrupted.change);
+  assert.match(pending.goalEvaluation!.remainingGaps[0]!, /^independent_verifier_pending:/);
+  assert.deepEqual(readFileSync(file + ".request.json"), request);
+  assert.equal(f.repairCalls(), 1);
+
+  const archived = file + ".interrupted";
+  renameSync(file, archived);
+  const failure = await fixtureReceipt(f, file, true);
+  await f.create({ fetchImpl: async () => { assert.fail("verification must record the failure before another model call"); } }).run(input);
+  const [recovering] = await f.jobs().getByGoal(f.goalId);
+  assert.equal(recovering!.phase, "RECOVERING");
+  assert.equal(recovering!.attempts.length, 1);
+  assert.equal(readFileSync(archived, "utf8"), interrupted.bytes);
+  assert.equal(failure.change.candidateRevision, interrupted.change.candidateRevision);
+  assert.equal(f.repairCalls(), 1);
 });
 
 test("hosted executor fences its authority file from every recovery workspace",async t=>{
@@ -730,12 +753,38 @@ for(const sequenced of [false,true])test(`authenticated Broker selects tracked $
   acceptedGoalId=accepted.goalId;
   await wait("tracked Job VERIFYING",async()=>{const jobs=await f.jobs().getByGoal(accepted.goalId);return jobs.length===1&&jobs[0]!.phase==="VERIFYING"&&existsSync(f.manifest.verifier.receiptFile+".request.json");});
   const before=(await f.jobs().getByGoal(accepted.goalId))[0]!;assert.equal(calls,1);const pid=child!.pid;
+  const currentRun = async () => {
+    const state = await (await fetch(url + "/work/" + accepted.goalId, { headers })).json() as
+      { run?: { nextAction?: string; updatedAt: string } };
+    return state.run;
+  };
+  if (sequence) {
+    const file = sequence.leaves[0]!.manifest.verifier.receiptFile;
+    await wait("initial verification wait", async () => (await currentRun())?.nextAction === "verification_wait");
+    const beforeReceipt = (await currentRun())!.updatedAt;
+    await fixtureReceipt({ ...f, goalId: accepted.goalId }, file, false, interruptedChecks, before.jobId);
+    await wait("Broker processed interrupted verifier evidence", async () => {
+      const run = await currentRun();
+      return run?.nextAction === "verification_wait" && run.updatedAt > beforeReceipt;
+    });
+    assert.deepEqual((await f.jobs().getByGoal(accepted.goalId))[0], before);
+    assert.equal(calls, 1);
+  }
+  const beforeRestart = sequence ? (await currentRun())!.updatedAt : null;
   await stop();start();await ready();assert.notEqual(child!.pid,pid);
-  await wait("same waiting Job",async()=>{const response=await fetch(url+"/work/"+accepted.goalId,{headers});const state=await response.json() as {run?:{nextAction?:string}};return state.run?.nextAction==="verification_wait";});
+  await wait("same waiting Job", async () => {
+    const run = await currentRun();
+    return run?.nextAction === "verification_wait" && (!beforeRestart || run.updatedAt > beforeRestart);
+  });
   assert.equal(calls,1);assert.equal((await f.jobs().getByGoal(accepted.goalId))[0]!.jobId,before.jobId);
   if(sequence){
-    await fixtureReceipt({...f,goalId:accepted.goalId},sequence.leaves[0]!.manifest.verifier.receiptFile,false,undefined,before.jobId);
+    assert.deepEqual((await f.jobs().getByGoal(accepted.goalId))[0], before);
+    const file = sequence.leaves[0]!.manifest.verifier.receiptFile;
+    const interrupted = readFileSync(file);
+    renameSync(file, file + ".interrupted");
+    await fixtureReceipt({...f,goalId:accepted.goalId},file,false,undefined,before.jobId);
     await wait("automatic next source Job",async()=>{const jobs=await f.jobs().getByGoal(accepted.goalId);return jobs.length===2&&jobs.some(j=>j.phase==="VERIFYING");});
+    assert.deepEqual(readFileSync(file + ".interrupted"), interrupted);
     const second=(await f.jobs().getByGoal(accepted.goalId)).find(j=>j.phase==="VERIFYING")!;assert.equal(calls,2);
     await stop();start();await ready();
     await wait("same successor after restart",async()=>{const state=await(await fetch(url+"/work/"+accepted.goalId,{headers})).json() as {run?:{nextAction?:string}};return state.run?.nextAction==="verification_wait";});
