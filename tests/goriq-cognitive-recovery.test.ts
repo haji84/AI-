@@ -81,25 +81,56 @@ test("crash while holding native recovery arbiter does not leave an anonymous re
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test("unfinished child cannot persist Goal completion or completed learning metrics",async()=>{
- const root=await mkdtemp(join(tmpdir(),"goriq-child-gate-"));
- try{
-  const dbPath=join(root,"compass.db"),stateRoot=join(root,"state"),dataRoot=join(root,"data"),manifestPath=join(root,"plan.json");await mkdir(dataRoot);
-  const db=new CompassStore(dbPath);const record=db.setGoal({title:"Finish all child work",successCriteria:["File contains 42"]});db.close();
-  const goalId=goalWorkStateId(compassGoalToLoopGoal(record));
-  await writeFile(manifestPath,JSON.stringify({version:1,goalId,steps:[{id:"save",operation:"create",path:"result.txt",text:"42",expectedSha256:createHash("sha256").update("42").digest("hex"),criteria:["criterion-1"]}]}));
-  const {CompassGoalExecutionAdapter}=await import("../src/orchestrator/compass-goal-execution-adapter.ts");
-  const options={useCore:true,stateRoot,localWork:{manifestPath,dataRoot}};
-  await new CompassGoalExecutionAdapter(dbPath,{},options).run(goalId,{maxCycles:1});
-  const opened=new CompassStore(dbPath);try{
-   const store=new CompassWorkStateStoreAdapter(opened);const work=await store.get(goalId);assert.ok(work);
-   work.childWorkItems.push({id:"unrelated-pending",objective:"remaining requirement",definitionOfDone:[],affectedScope:["local"],executionApproach:"review",verificationMethod:"readback",status:"IN_PROGRESS"});await store.put(work);
-  }finally{opened.close();}
-  const service=new CognitiveService(dbPath,options);const report=await service.continue(goalId);
-  assert.notEqual(report.stopReason,"goal_complete");assert.equal(report.goalEvaluation?.achieved,false);
-  const verify=new CompassStore(dbPath);try{assert.notEqual(verify.getState().status,"goal_complete");}finally{verify.close();}
-  assert.equal((await service.status()).metrics.completedGoals,0);
- }finally{await rm(root,{recursive:true,force:true});}
+test("unfinished child cannot persist Goal completion or completed learning metrics", async t => {
+  const root = await mkdtemp(join(tmpdir(), "goriq-child-gate-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dbPath = join(root, "compass.db"), stateRoot = join(root, "state");
+  const dataRoot = join(root, "data"), manifestPath = join(root, "plan.json");
+  await mkdir(dataRoot);
+  const db = new CompassStore(dbPath);
+  let goalId: string;
+  try {
+    const record = db.setGoal({ title: "Finish all child work", successCriteria: ["First file contains 42", "Second file contains 42"] });
+    goalId = goalWorkStateId(compassGoalToLoopGoal(record));
+  } finally {
+    db.close();
+  }
+  const paths = ["first.txt", "second.txt"];
+  const expectedSha256 = createHash("sha256").update("42").digest("hex");
+  await writeFile(manifestPath, JSON.stringify({
+    version: 1, goalId,
+    steps: paths.map((path, index) => ({
+      id: `save-${index + 1}`, operation: "create", path, text: "42", expectedSha256, criteria: [`criterion-${index + 1}`],
+    })),
+  }));
+  const service = new CognitiveService(dbPath, { stateRoot, localWork: { manifestPath, dataRoot } });
+  const initial = await service.continue(goalId, { maxCycles: 1 });
+  assert.equal(initial.stopReason, "cycle_budget_exhausted");
+  assert.equal((await service.status()).metrics.completedGoals, 0);
+  const opened = new CompassStore(dbPath);
+  try {
+    const store = new CompassWorkStateStoreAdapter(opened);
+    const work = await store.get(goalId);
+    assert.ok(work);
+    work.childWorkItems.push({
+      id: "unrelated-pending", objective: "remaining requirement", definitionOfDone: [],
+      affectedScope: ["local"], executionApproach: "review", verificationMethod: "readback", status: "IN_PROGRESS",
+    });
+    await store.put(work);
+  } finally {
+    opened.close();
+  }
+  const report = await service.continue(goalId);
+  assert.deepEqual(await Promise.all(paths.map(path => readFile(join(dataRoot, path), "utf8"))), ["42", "42"]);
+  assert.notEqual(report.stopReason, "goal_complete");
+  assert.equal(report.goalEvaluation?.achieved, false);
+  const verify = new CompassStore(dbPath);
+  try {
+    assert.notEqual(verify.getState().status, "goal_complete");
+  } finally {
+    verify.close();
+  }
+  assert.equal((await service.status()).metrics.completedGoals, 0);
 });
 
 test("concurrent local file creations cannot overwrite the winning content",async()=>{
