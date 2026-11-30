@@ -6,6 +6,7 @@ import { CognitiveMaterialIntake } from "./cognitive-material-intake.ts";
 import { CognitiveHistoricalLearningStore } from "./cognitive-history.ts";
 import { acquireCognitiveLease } from "./cognitive-lease.ts";
 import { CompassWorkStateStoreAdapter } from "../orchestrator/compass-work-state-store.ts";
+import { CompassGoalDecisionStoreAdapter } from "../orchestrator/compass-goal-controller.ts";
 import { dirname, resolve } from "node:path";
 import { CompassStore } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "../orchestrator/compass-state-store.ts";
@@ -70,6 +71,7 @@ export class CognitiveService {
         catch { configurationBlocker = "保存した材料のGoalまたは保存先を確認できません。再計画が必要です。"; }
       }
       return { goalId, goalDigest: goal ? cognitiveDigest(goal) : null,
+        ownerMaterialGoal: !!goalId && new CompassGoalDecisionStoreAdapter(compass).isOwnerMaterialGoal(goalId),
         criteria: goal?.successCriteria.map((description, i) => ({ id: `criterion-${i + 1}`, description })) ?? [],
         materialIntakeEnabled: Boolean(this.options.materialIntake), materials,
         goalRefinementAvailable: Boolean(this.options.materialIntake && goal && goalId && !configurationBlocker && !goal.successCriteria.length && !state && !(await new CompassWorkStateStoreAdapter(compass).get(goalId)) && !(await this.learning.hasGoalHistory(this.options.partition!, goalId)) && !compass.getState().decisions.some(v => v && typeof v === "object" && (v as {kind?:unknown}).kind === "goriq-cognitive-goal-refinement" && (v as {goalId?:unknown}).goalId === goalId)),

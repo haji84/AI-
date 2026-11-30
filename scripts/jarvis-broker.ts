@@ -11,6 +11,7 @@ import { createSpecificationPublisher } from "./jarvis-spec-publisher.mjs";
 import { fileURLToPath } from "node:url";
 import { loadCanonicalBundle, prepareSpecificationProposal } from "./jarvis-owner-spec-sync.mjs";
 import { OwnerRequirementIntake, matchRequirementCandidates } from "../src/orchestrator/owner-requirement-intake.ts";
+import { isArtifactWorkRequest } from "../src/orchestrator/owner-conversation.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
@@ -41,7 +42,7 @@ import { remoteDeviceInventory } from "../src/jarvis/remote-device-inventory.ts"
 import { PendingEnrollment } from "../src/jarvis/pending-enrollment.ts";
 import { CompassStore } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
-import { GoalControllerRuntime, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
+import { GoalControllerRuntime, OwnerMaterialGoalConflict, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
@@ -114,15 +115,17 @@ function getCognitive(): Promise<CognitiveService> {
 const ownerRequirements = new OwnerRequirementIntake(compass);
 const specificationPublisher = createSpecificationPublisher({root:fileURLToPath(new URL("../",import.meta.url)),intake:ownerRequirements,token:process.env.GITHUB_TOKEN});
 const goalWorkStates = new CompassWorkStateStoreAdapter(compass);
+const goalDecisions = new CompassGoalDecisionStoreAdapter(compass);
 const goalController = new GoalControllerRuntime({
   registry: new CompassGoalRegistryAdapter(compass, goalWorkStates),
   workStateStore: goalWorkStates,
-  decisionStore: new CompassGoalDecisionStoreAdapter(compass),
+  decisionStore: goalDecisions,
 });
 const deviceDevelopmentIntake = new DeviceDevelopmentIntake({
   inbox: new JsonFileDeviceDevelopmentInbox(join(dirname(compassPath), "self-development", "device-intake.json")),
   async submit(request) {
     const decision = await goalController.handle(request);
+    if (decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId)) throw new OwnerMaterialGoalConflict(decision.goalId);
     const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
     if (decision.goalId && !existingRun) await workRuns.put(createQueuedWorkRun(decision.goalId));
     const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
@@ -323,6 +326,7 @@ export function bindBrokerResidentAuthority(binding: SharedResidentGoalBinding):
 }
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
+  if (goalDecisions.isOwnerMaterialGoal(decision.goalId)) return false;
   if (residentGoalScheduling.kind === "compass" && compass.getState().status === "PAUSED") return false;
   if (residentGoalScheduling.isPending(decision.goalId) || activeGoalExecutions.has(decision.goalId)) return true;
   void residentGoalScheduling.schedule(decision, context).catch(error => console.error("[goriq-goal] scheduling_failed", error instanceof Error ? error.message : "unknown"));
@@ -771,7 +775,30 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
     if (method === "GET" && path.startsWith("/api/jarvis/admin/work/")) {
       const goalId = decodeURIComponent(path.slice("/api/jarvis/admin/work/".length));
       const run = await workRuns.getByGoal(goalId);
-      if (!run) return json(response, 404, { message: "Work Runがありません", goalId });
+      if (!run) {
+        if (!goalDecisions.isOwnerMaterialGoal(goalId)) return json(response, 404, { message: "Work Runがありません", goalId });
+        const record = compass.getGoal();
+        const status = await (await getCognitive()).status();
+        if (status.goalId !== goalId) return json(response, 404, { message: "現在のGoalと一致しません。", goalId });
+        if (!record || compass.getGoal()?.updatedAt !== record.updatedAt) {
+          return json(response, 409, { message: "現在のGoalを再読み込みしてください。", goalId });
+        }
+        const paused = compass.getState().status === "PAUSED";
+        const hostBlocker = !status.materialIntakeEnabled ? "このホストでは材料の登録を利用できません。" : null;
+        const blockers = paused ? ["Goalは一時停止中です。"] : hostBlocker ? [hostBlocker] : status.blockers;
+        const nextAction = blockers[0] ?? (status.goalComplete ? "検証済み成果物をプロジェクトで取得できます。"
+          : !status.criteria.length ? "プロジェクトで完了条件を登録してください。"
+          : !status.materials ? "プロジェクトで材料を登録してください。"
+          : status.nextAction ?? "プロジェクトで現在のGoalを続けてください。");
+        const materialRun = createQueuedWorkRun(goalId, record.createdAt);
+        materialRun.updatedAt = status.updatedAt ?? record.updatedAt;
+        materialRun.phase = blockers.length ? "BLOCKED" : status.goalComplete ? "COMPLETED" : status.busy ? "RUNNING" : "QUEUED";
+        materialRun.currentWork = nextAction;
+        materialRun.blockers = blockers;
+        materialRun.nextAction = status.goalComplete && !blockers.length ? null : nextAction;
+        return json(response, 200, { run: materialRun, progress: workRunProgress(materialRun), completion: null,
+          goalAuthority: { kind: "CURRENT_COMPASS_GOAL", goalId, current: true } });
+      }
       // Owner authentication protects both current and historical readback.
       // A persisted WorkRun alone never grants present Goal execution authority.
       const registry = new CompassGoalRegistryAdapter(compass);
@@ -892,6 +919,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if(payload.requirementReferenceId!==undefined&&typeof payload.requirementReferenceId!=="string")return json(response,400,{message:"invalid requirement reference"});
         const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
+        const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
+        if (artifactRequest && !cognitiveOptions.materialIntake) {
+          return json(response, 503, { message: "このホストでは材料の登録を利用できません。" });
+        }
+        if (prepared.input && activeGoal && goalDecisions.isOwnerMaterialGoal(activeGoal.goalId)) {
+          throw new OwnerMaterialGoalConflict(activeGoal.goalId);
+        }
         const rows = JSON.parse(readFileSync(new URL("../docs/jarvis-requirements.json", import.meta.url), "utf8")).requirements;
         if (prepared.input) matchRequirementCandidates(prepared.input, rows);
         // Write the receipt before creating/changing Goal state. An interrupted bind
@@ -901,14 +935,19 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           source: "jarvis",
           text,
           idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
-          goalHint: requestedGoalHint || activeGoal?.goalId,
+          goalHint: requestedGoalHint || (artifactRequest ? undefined : activeGoal?.goalId),
           goalContract,
+          ...(artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
         });
+        const materialGoal = !!decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId);
+        if (decision.goalId && ((artifactRequest && !materialGoal) || (materialGoal && prepared.input))) {
+          throw new OwnerMaterialGoalConflict(decision.goalId);
+        }
         if (requirement) requirement = ownerRequirements.bindGoal(requirement.id, decision.goalId ?? activeGoal?.goalId ?? null);
         const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
-        if (decision.goalId && !existingRun) await workRuns.put(createQueuedWorkRun(decision.goalId));
+        if (decision.goalId && !existingRun && !materialGoal) await workRuns.put(createQueuedWorkRun(decision.goalId));
         const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
-        const executionScheduled = !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);
+        const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);
         return json(response, 202, {
           accepted: true,
           executionScheduled,
@@ -917,10 +956,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           goalId: decision.goalId ?? null,
           action: decision.action,
           resolution: decision.resolution.kind,
-          nextAction: decision.nextAction ?? null,
+          nextAction: decision.nextAction ?? (materialGoal ? "プロジェクトで完了条件と材料を登録してください。" : null),
           remainingCriteria: decision.remainingCriteria ?? [],
         });
       } catch (error) {
+        if (error instanceof OwnerMaterialGoalConflict) return json(response, 409, {
+          accepted: false, executionScheduled: false, goalId: error.goalId, action: "CLARIFY_GOAL", message: error.message,
+        });
         return json(response, 409, { message: error instanceof Error ? error.message : "Goal受付に失敗しました" });
       }
     }

@@ -248,7 +248,7 @@ export class CompassStore {
     description?: string;
     successCriteria?: unknown[];
     constraints?: unknown[];
-  }, commitIntake?: (goal: GoalRecord, active: unknown[]) => unknown[]): GoalRecord {
+  }, commitIntake?: (goal: GoalRecord, active: unknown[], created: boolean) => unknown[]): GoalRecord {
     assertNonEmpty(input.title, "title");
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -265,7 +265,7 @@ export class CompassStore {
       // The intake decision and its Goal must commit together. A rejected key
       // or failed state write rolls back the prospective Goal as well.
       if (commitIntake) {
-        const active = commitIntake(goal, this.getState().active);
+        const active = commitIntake(goal, this.getState().active, existing === null);
         this.db.prepare("UPDATE state SET active = ?, updated_at = ? WHERE project_id = ?")
           .run(encode(active), nowIso(), PROJECT_ID);
       }

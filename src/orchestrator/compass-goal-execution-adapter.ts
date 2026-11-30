@@ -30,6 +30,7 @@ import type { DefinitionOfDoneResult, WorkState } from "./work-state.ts";
 import type { CompletionSource } from './completion-execution.ts';
 import { acquireResidentExecutionWriter, isResidentExecutionWriter, ResidentExecutionStop, type ResidentDevelopmentRunInput, type ResidentExecutionWriter } from "./resident-development-admission.ts";
 import { CompassWorkRunStore } from "./compass-work-run-store.ts";
+import { CompassGoalDecisionStoreAdapter } from "./compass-goal-controller.ts";
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
@@ -282,6 +283,15 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
       if (goalId !== authoritativeGoalId) {
         throw new Error(`Goal Controller goal mismatch: requested=${goalId} authoritative=${authoritativeGoalId}`);
       }
+      const ownerMaterialGoal = new CompassGoalDecisionStoreAdapter(compass).isOwnerMaterialGoal(authoritativeGoalId);
+      if (ownerMaterialGoal) {
+        const hold = await cognitiveCompletionHold(compass, authoritativeGoalId);
+        if (hold) return { cycles: [], stopReason: hold.stopReason };
+        if (this.cognitiveOptions.useCore !== true || !this.cognitiveOptions.materialIntake || this.developmentOptions) {
+          throw Error("材料の登録が有効なホストで続けてください。");
+        }
+        if (!goal.successCriteria.length) throw Error("作業を始める前に完了条件を登録してください。");
+      }
       // A stopped job never performs even read-only source revalidation.
       if (this.cognitiveOptions.publicResearch && compass.getState().status === "PAUSED") return { cycles: [], stopReason: "paused" };
 
@@ -369,6 +379,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
         return workState ? { ...report, goalEvaluation: evaluateGoalFromWorkState(workState) } : report;
       }
       const localWork = await loadCognitiveRuntimeWork({ ...this.cognitiveOptions, stateRoot: this.cognitiveOptions.stateRoot ?? resolve(dirname(this.dbPath), "cognitive"), partition: this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" } }, authoritativeGoalId, goal);
+      if (ownerMaterialGoal && !localWork) throw Error("完了条件に対応する材料を登録してください。");
       localWork?.register(registry);
       const verifier = localWork instanceof CognitiveLocalOutcomeCatalog ? localWork.verifier(createRuntimeDevelopmentVerifier(), Boolean(this.cognitiveOptions.evaluation)) : localWork?.verifier(createRuntimeDevelopmentVerifier()) ?? createRuntimeDevelopmentVerifier();
       const workStateStore = new CompassWorkStateStoreAdapter(compass);

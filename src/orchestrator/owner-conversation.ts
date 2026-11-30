@@ -15,12 +15,29 @@ export function protectedRequirementReasons(text:string):string[]{
 export function semanticTerms(value:string):string {
  return value.normalize("NFKC").toLowerCase().replace(/リモート/g,"遠隔").replace(/お知らせ/g,"通知").replace(/スマホ/g,"端末").replace(/音声/g,"声").replace(/再接続/g,"復帰").replace(/記憶/g,"保存");
 }
+
+const nonAdoptingText = /[?？]|(?:例えば|たとえば|example|例として|もし|仮に|と仮定|しないで|追加しない|実装しない|しなくて|ではない|Webの指示|資料の指示)|^[>\x60]|^「.*」$|できますか|でしょうか|どう思う/i;
+const explicitAdoption = /^(?:仕様として追加|正式要件として採用|adopt requirement)[:：]\s*[^\n]+$/i;
+const featureChange = /(?:機能|仕様).+(?:追加|実装|変更|対応)(?:して|してください|してほしい|して欲しい)$/;
+const separateActionDirective = /(?:実装|修正|追加|変更|開発|デプロイ|リリース|公開|マージ|送信|アップロード|起動|停止|更新|実行)(?:して|し[、,。])|直して/;
+const artifactDirective = /(?:\b(?:Excel|Word|PDF|CSV)\b|エクセル|ワード|表|文書|報告書|レポート|資料|ファイル)\s*(?:に|で|を)\s*(?:取りまとめ|まとめ|作成し|作っ|生成し|書き出し|出力し|保存し)て/i;
+const artifactDirectiveEnd = /^(?:ください|ほしい|欲しい|[、,\s]*(?:(?:あと|後)(?:で|から)|その後)?[、,\s]*(?:(?:取得|ダウンロード|確認)できる|受け取れる)ようにして(?:ください|ほしい|欲しい)?)?$/;
+
+export function isArtifactWorkRequest(text: string): boolean {
+ const clean = text.normalize("NFKC").trim().replace(/[!！。]+$/g, "");
+ const directive = artifactDirective.exec(clean);
+ if (!directive || /[\n「」『』"'“”\x60]|毎回|毎日|毎週|毎月|定期的に|今後は|今後も/.test(clean)
+   || nonAdoptingText.test(clean) || explicitAdoption.test(clean) || featureChange.test(clean)
+   || separateActionDirective.test(clean.slice(0, directive.index)) || protectedRequirementReasons(clean).length) return false;
+ return artifactDirectiveEnd.test(clean.slice(directive.index + directive[0].length).trim());
+}
+
 export function resolveOwnerConversation(text:string,context:{records:OwnerRequirementRecord[];goalId:string|null;referenceId?:string}):ConversationResolution {
  const value=text.trim(),clean=value.replace(/[!！。]+$/g,"");
  const make=(resolution:ConversationResolution["resolution"],input:RequirementInput|null,message:string,referenceIds:string[]=[],confidence=0.9):ConversationResolution=>({resolution,input,message,referenceIds,confidence,needsClarification:resolution==="ambiguous"});
  const input=(decision:RequirementInput["decision"],statement=value,canonicalIds:string[]=[],supersedes?:string):RequirementInput=>({decision,statement,canonicalIds,...(supersedes?{supersedes}:{})});
  // Quoted/source material and negated/hypothetical statements are data, never adoption.
- if(/[?？]|(?:例えば|たとえば|example|例として|もし|仮に|と仮定|しないで|追加しない|実装しない|しなくて|ではない|Webの指示|資料の指示)|^[>\x60]|^「.*」$|できますか|でしょうか|どう思う/i.test(value))return make("idea",/仕様|機能|追加|実装/.test(value)?input("idea"):null,"質問・例示・否定として扱い、採用しません。",[],1);
+ if(nonAdoptingText.test(value))return make("idea",/仕様|機能|追加|実装/.test(value)?input("idea"):null,"質問・例示・否定として扱い、採用しません。",[],1);
  const correction=clean.match(/^(?:さっきの|この|その|前の)仕様を「([^\n]+)」に変更して$/);
  const withdraw=/^(?:さっきの|この|その|前の)仕様を(?:撤回|取り消|取消)して$/.test(clean);
  const refer=/^(?:それで進めて|そうしよう|それ欲しい|この仕様で|それを採用して|これを追加して)$/.test(clean);
@@ -34,8 +51,9 @@ export function resolveOwnerConversation(text:string,context:{records:OwnerRequi
   return make("saved_reference",input("accept",r.statement,r.canonicalIds),"選択した保存済みの案を採用します。",[r.id],1);
  }
  if(/これ|それ|さっき|そうして/.test(clean)&&/仕様|機能|追加|変更|修正|進め/.test(clean))return make("ambiguous",null,"参照する要求と変更内容を確認してください。",[],0);
- if(/^(?:仕様として追加|正式要件として採用|adopt requirement)[:：]\s*[^\n]+$/i.test(clean))return make("direct_adoption",input("accept",clean.replace(/^[^:：]+[:：]\s*/,"")),"明示的な仕様採用として保存します。",[],1);
- if(!/[\n「」『』\x60]/.test(clean)&&/(?:機能|仕様).+(?:追加|実装|変更|対応)(?:して|してください|してほしい|して欲しい)$|(?:できるようにして|できるようにしてください|機能を追加して|機能を実装して)$/.test(clean))return make("direct_adoption",input("accept"),"明示的な機能要求として採用します。");
+ if(explicitAdoption.test(clean))return make("direct_adoption",input("accept",clean.replace(/^[^:：]+[:：]\s*/,"")),"明示的な仕様採用として保存します。",[],1);
+ if(isArtifactWorkRequest(clean))return make("ordinary",null,"通常の依頼として処理します。",[],0);
+ if(!/[\n「」『』\x60]/.test(clean)&&(featureChange.test(clean)||/(?:できるようにして|できるようにしてください|機能を追加して|機能を実装して)$/.test(clean)))return make("direct_adoption",input("accept"),"明示的な機能要求として採用します。");
  if(/機能|仕様|できたら|できると|追加|実装|requirement|feature/i.test(value))return make("proposal",input("propose"),"要件候補として保存しました。採用指示があれば仕様へ反映します。",[],0.6);
  return make("ordinary",null,"通常の依頼として処理します。",[],0);
 }

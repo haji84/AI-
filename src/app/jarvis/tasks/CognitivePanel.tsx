@@ -3,7 +3,7 @@ import CognitiveGoalCriteria from "./CognitiveGoalCriteria";
 import CognitiveMaterials, { type MaterialSnapshot } from "./CognitiveMaterials";
 import CognitiveLearning, { type LearningSnapshot } from "./CognitiveLearning";
 import { useEffect, useState } from "react";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
 export default function CognitivePanel() {
   const [state, setState] = useState<Snapshot | null>(null);
   const [message, setMessage] = useState("");
@@ -43,7 +43,7 @@ export default function CognitivePanel() {
     {state && !state.localActionsConfigured && <p className="muted">現在は状態確認が利用できます。ファイル処理には対象・成果物・検証条件を設定した作業が必要です。</p>}
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
-    <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
+    <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
     {state && <CognitiveLearning key={`learning:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     <p role="status" aria-live="polite">{message}</p>
   </section>;

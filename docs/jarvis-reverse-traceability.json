@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "e1604e78b47d533c01cfb67905980d45cd67da1cd3d2588fab7c865fb3bea000",
+      "sha256": "d6b4280fc3d71cf95f95e290d83a27d8e5e8d8f813084b7f9200efb2fe87bd49",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "e087020023411b3c2e9ec90694752665ed811b4506e191c5dbd5d66d5cee43cd",
+      "sha256": "c37bf0f21563a919d2600e3cbc587cd06faf23136856c03d641b29af6ac60490",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -2959,7 +2959,7 @@
     },
     {
       "path": "src/compass/store.ts",
-      "sha256": "3e2a4e988a84a7b055f61e7fe9f679c700acb429ea2b75a0af123b482a5ab701",
+      "sha256": "a31e4630863a876fa97a2b31b53ba261ae350fc8007686cb130958a3a2c88a3d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -3140,7 +3140,7 @@
     },
     {
       "path": "src/gai/cognitive-service.ts",
-      "sha256": "a2af58b7f30913a43505c404b5b782dccbd2e2e56373bfe07f1dfb6b1b781a8f",
+      "sha256": "9c59e3e2b50e003164f50d083677d9c933c67933531e133da9f473c1e59a8b80",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -4990,7 +4990,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-controller.ts",
-      "sha256": "067268df0c550f2564fc01f2e7fea4c7fe799325d71bb541833154d8a76cee80",
+      "sha256": "03278002e111c64f72aa74e64c4ef6cde5bffc6a0e745af473b025d428e0cd63",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5001,7 +5001,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
-      "sha256": "c221d4bc498c008abacd5b79dca63e81825d6e7a1ba362723403ba4e34beb282",
+      "sha256": "7a014a4d60086cd6827e9988ffb470cba0ff06bdddbedf5e7638fd9f7e62af15",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5412,7 +5412,7 @@
     },
     {
       "path": "src/orchestrator/goal-controller-runtime.ts",
-      "sha256": "079d12e77cb604d8c92e6bcceab2bdbe4e7892b6dad3b20cc97c5c45e660b4d7",
+      "sha256": "b013dcaf30f6ebb4d0ccd8b841fb5bd9c94833ba26ca1fd14095c47c07d3eb37",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-002",
@@ -5695,7 +5695,7 @@
         "GOV-025"
       ],
       "reason": "Issue1205 additive requirement inventory, saved conversation and owner-visible workflow; parent mapping does not claim functional/physical completion",
-      "sha256": "5acb2ca6e35c714f3960e15848059ea2bb5aac96d253d3cc4c7b95453acc35f1"
+      "sha256": "c70acacb3b07e298b8b0c8edd0f4e6af95246de24d90ab74f6bb922665c6ce53"
     },
     {
       "path": "src/orchestrator/owner-fleet-capability-pool.ts",

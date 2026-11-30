@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {CompassStore} from '../src/compass/store.ts';
 import {OwnerRequirementIntake} from '../src/orchestrator/owner-requirement-intake.ts';
 import {resolveOwnerConversation,protectedRequirementReasons} from '../src/orchestrator/owner-conversation.ts';
+import {deterministicIntent,normalizeIntake} from '../src/orchestrator/goal-controller-runtime.ts';
 const context={records:[],goalId:'goal'};
 test('Japanese adoption, questions, examples and negation stay distinct',()=>{
  assert.equal(resolveOwnerConversation('通知音を変更できる機能を追加して',context).input?.decision,'accept');
@@ -11,6 +12,43 @@ test('Japanese adoption, questions, examples and negation stay distinct',()=>{
  }
  assert.equal(resolveOwnerConversation('売上報告書を作って',context).input,null);
  assert.ok(protectedRequirementReasons('認証を無効化できるようにして').length);
+});
+
+const artifactRequests = [
+ 'PR #1959 の検査記録をExcelとWordにまとめて、あとから取得できるようにして',
+ '会議メモをWordにまとめて、あとで確認できるようにしてください',
+ '点検結果をExcelで作成してください',
+] as const;
+
+test('one-off file creation is ordinary work even when the owner also asks to retrieve the result',()=>{
+ for (const text of artifactRequests) {
+  const resolved=resolveOwnerConversation(text,context);
+  assert.equal(resolved.resolution,'ordinary',text);
+  assert.equal(resolved.input,null,text);
+ }
+ for (const text of ['検査記録をWordにまとめて受け取る機能を追加して','Excelに出力できるようにして',
+  '仕様として追加: 検査記録をWordにまとめて、あとで取得できるようにして',
+  '認証情報をExcelにまとめて、あとで取得できるようにして']) {
+  assert.equal(resolveOwnerConversation(text,context).input?.decision,'accept',text);
+ }
+ assert.equal(resolveOwnerConversation('通知を変更できる機能を追加して、設計記録をExcelにまとめて',context).input?.decision,'propose');
+});
+
+test('artifact requests enter the Goal classifier while examples and questions do not create work',()=>{
+ for (const text of artifactRequests) {
+  const sourceContext = { ownerMaterialIntake: true };
+  assert.equal(deterministicIntent(normalizeIntake({source:'jarvis',text,sourceContext})),'GOAL',text);
+  assert.notEqual(deterministicIntent(normalizeIntake({source:'chat',text,sourceContext})),'GOAL',text);
+ }
+ for (const text of ['例えば検査記録をExcelにまとめて、あとで取得できるようにして','検査記録をExcelにまとめて取得できますか？',
+  '検査記録をWordにまとめて受け取る機能を追加して','認証情報をExcelにまとめて、あとで取得できるようにして',
+  '通知を変更できる機能を追加して、設計記録をExcelにまとめて',
+  'PR #1959 をマージして、検査記録をExcelにまとめて',
+  '通知のバグを直して、検査記録をExcelにまとめて',
+  '点検記録をExcelにまとめてから退勤しました','"点検記録をExcelにまとめて"','毎回、点検記録をExcelにまとめて、ダウンロードできるようにして']) {
+  assert.notEqual(deterministicIntent(normalizeIntake({source:'jarvis',text,sourceContext:{ownerMaterialIntake:true}})),'GOAL',text);
+ }
+ assert.equal(resolveOwnerConversation('毎回、点検記録をExcelにまとめて、ダウンロードできるようにして',context).input?.decision,'accept');
 });
 test('saved referents, ambiguity and changed text cannot impersonate acceptance',()=>{
  const db=new CompassStore(':memory:');try{
