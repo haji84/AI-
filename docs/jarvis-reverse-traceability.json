@@ -5695,7 +5695,7 @@
         "GOV-025"
       ],
       "reason": "Issue1205 additive requirement inventory, saved conversation and owner-visible workflow; parent mapping does not claim functional/physical completion",
-      "sha256": "c70acacb3b07e298b8b0c8edd0f4e6af95246de24d90ab74f6bb922665c6ce53"
+      "sha256": "1b6522d2f9027c64db0a86d270b9581eb147f0f769d225506e017027ab9a36ea"
     },
     {
       "path": "src/orchestrator/owner-fleet-capability-pool.ts",
