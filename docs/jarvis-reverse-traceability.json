@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "449dce9aa2dafa56d9991b0336766f34e987a658b70d89032073367bc9bd9baa",
+      "sha256": "f69c865fb1e68b7c51f9110a3681d3e031594937121a7957e24d5411ac506072",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1624,7 +1624,7 @@
     },
     {
       "path": "src/app/api/jarvis/work/route.ts",
-      "sha256": "36341a850efe865bb1bb0c7a9c12a138c7d6508e59dc570114084a526751883f",
+      "sha256": "c23a181d0d13b32e27cf76f468fc0624e7b2948a28a2a54daf8f48e57f5260aa",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -2750,7 +2750,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/CognitivePanel.tsx",
-      "sha256": "e02112b73a263916f55f5ce28042e6d542f5ca58a18843eaa55cf628383d8e2e",
+      "sha256": "a7f7d478734082d1d4b9dbbb0263d1d3fb74048610890631431f047da25918fe",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -3140,7 +3140,7 @@
     },
     {
       "path": "src/gai/cognitive-service.ts",
-      "sha256": "dcb23e403a2786613c01cd88b600fb5a2c890bc53aa7a252ffbbdec051644d4e",
+      "sha256": "b97571e98f5a630cf964ec749effb55d86dd837759870c2d0441c2b8c02ce119",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-001"
@@ -6739,7 +6739,7 @@
     },
     {
       "path": "src/orchestrator/approved-next-work.ts",
-      "sha256": "90508317f4c3e30a46c35dab7e2988152b5f64762dba4de44f2dc77f586f52f1",
+      "sha256": "5556552e8cb1a01320973906664ba691dd423a5aa52dccd05c35f8f8973fb184",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -6851,7 +6851,7 @@
     },
     {
       "path": "src/gai/cognitive-public-research-outcomes.ts",
-      "sha256": "b5da464e5e546623ed41fe243d240437240e301e73023849b14560b4a2e3b319",
+      "sha256": "b999bcd4c351c1c639b7f771c42fe8cb177041f7584f14191d66b7a7b416c59b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."
