@@ -5941,7 +5941,7 @@
     },
     {
       "path": "src/orchestrator/resident-development-goal-host.ts",
-      "sha256": "d4159faafe3b568af04a83dcdb8285672a74ded4d3b8cc5f44561f236686f3e4",
+      "sha256": "d4f4f30547ded45b5048b7adfdc9d4500d8daaeb894cdc18eb540782ae6ea8c5",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
