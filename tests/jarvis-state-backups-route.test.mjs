@@ -100,23 +100,33 @@ test("real NextRequest normalization preserves strict HTTP Host-bound origin and
     const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
     const { RequestCookies } = await import("next/dist/compiled/@edge-runtime/cookies/index.js");
     const route = await import("../src/app/api/jarvis/state-backups/route.ts");
+    const work = await import("../src/app/api/jarvis/work/[goalId]/route.ts");
     const cookie = createOwnerSessionToken(secret, { nonce: "A".repeat(24) });
-    const invoke = headers => {
-      const request = new NextRequest("http://127.0.0.1:43367/api/jarvis/state-backups", { method: "POST", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", ...headers }, body: JSON.stringify({ operation: "create" }) });
+    const invoke = (path, post, body, headers) => {
+      const request = new NextRequest("http://127.0.0.1:43367" + path, { method: "POST", headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", ...headers }, body: JSON.stringify(body) });
       assert.equal(new URL(request.url).hostname, "localhost", "the real pinned NextRequest normalizes its internal URL");
-      return workAsyncStorage.run({ route: "/api/jarvis/state-backups", isStaticGeneration: false }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: new RequestCookies(new Headers({ cookie: `${OWNER_SESSION_COOKIE}=${cookie}` })) }, () => route.POST(request)));
+      return workAsyncStorage.run({ route: path, isStaticGeneration: false }, () => workUnitAsyncStorage.run({ type: "request", phase: "render", cookies: new RequestCookies(new Headers({ cookie: `${OWNER_SESSION_COOKIE}=${cookie}` })) }, () => post(request)));
     };
-    const legitimate = await invoke({ Host: "127.0.0.1:43367", Origin: "http://127.0.0.1:43367" });
+    const backup = headers => invoke("/api/jarvis/state-backups", route.POST, { operation: "create" }, headers);
+    const goalId = "goal-0000000000000001";
+    const research = headers => invoke("/api/jarvis/work/" + goalId,
+      request => work.POST(request, { params: Promise.resolve({ goalId }) }),
+      { action: "pause-research-wait" }, headers); // The incomplete action reaches validation without reaching the Broker.
+    const sameSite = { Host: "127.0.0.1:43367", Origin: "http://127.0.0.1:43367" };
+    const legitimate = await backup(sameSite);
     assert.equal(legitimate.status, 403);
     assert.equal((await legitimate.json()).code, "fresh_owner_confirmation_required", "matching real Host passes origin validation while ordinary Owner auth still cannot mutate");
+    assert.equal((await research(sameSite)).status, 400, "legitimate browser origin reaches the research command payload check");
     for (const headers of [
       { Host: "127.0.0.1:43367", Origin: "https://hostile.invalid" },
       { Host: "127.0.0.1:43367", Origin: "http://forwarded.invalid", "X-Forwarded-Host": "forwarded.invalid" },
       { Host: "127.0.0.1:43367", Origin: "https://127.0.0.1:43367", "X-Forwarded-Proto": "https" },
       { Host: "127.0.0.1:43367", Origin: "http://127.0.0.1:43367", "Sec-Fetch-Site": "cross-site" },
+      { Host: "127.0.0.1:43367" },
       ...["127.0.0.1:43367@hostile.invalid", "127.0.0.1:43367/path", "127.0.0.1:43367,hostile.invalid", "http://127.0.0.1:43367", "127.0.0.1:99999", "", "127.0.0.1:43367#hostile"].map(Host => ({ Host, Origin: "http://127.0.0.1:43367" })),
     ]) {
-      const response = await invoke(headers); assert.equal(response.status, 403); assert.equal((await response.json()).code, "same_origin_required");
+      const response = await backup(headers); assert.equal(response.status, 403); assert.equal((await response.json()).code, "same_origin_required");
+      assert.equal((await research(headers)).status, 403);
     }
   } finally { if (before === undefined) delete process.env.JARVIS_OWNER_SECRET; else process.env.JARVIS_OWNER_SECRET = before; }
 });

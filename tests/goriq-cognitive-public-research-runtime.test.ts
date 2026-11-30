@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { once } from "node:events";
 import { CompassStore } from "../src/compass/store.ts";
 import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
@@ -12,6 +13,114 @@ import { CognitivePublicResearchOutcomeCatalog } from "../src/gai/cognitive-publ
 import { cognitiveDigest, CognitiveStateStore } from "../src/gai/cognitive-state.ts";
 import type { PrimaryBrainAdapter } from "../src/gai/primary-brain.ts";
 import type { CognitiveRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
+
+test("the native owner can hold and release only the same registered research wait", async t => {
+ const f = await fixture();
+ const { createServer } = await import("node:net");
+ const { spawn } = await import("node:child_process");
+ const { setTimeout: delay } = await import("node:timers/promises");
+ const { CompassGoalDecisionStoreAdapter, CompassGoalRegistryAdapter } = await import("../src/orchestrator/compass-goal-controller.ts");
+ const { CompassWorkRunStore } = await import("../src/orchestrator/compass-work-run-store.ts");
+ const { GoalControllerRuntime } = await import("../src/orchestrator/goal-controller-runtime.ts");
+ const { acquireResidentExecutionWriter } = await import("../src/orchestrator/resident-development-admission.ts");
+ const { prepareCognitivePublicResearchIntake } = await import("../src/gai/cognitive-public-research-outcomes.ts");
+ const research = f.options.publicResearch!;
+ const request = "公式の最新版を調べて、出典付きCSVにまとめてください。";
+ await writeFile(f.manifestPath, JSON.stringify({ version: 2, request, successCriteria: ["最初のCSVとメモを照合", "次のCSVとメモを照合"],
+  constraints: ["承認済みの公開元を読む"], sources: f.manifest.sources,
+  outcomes: [{ ...f.manifest.outcomes[0], criteria: ["criterion-1"] },
+   { ...f.manifest.outcomes[0], id: "second", csvPath: "second.csv", memoPath: "second.md", criteria: ["criterion-2"] }] }));
+ const intake = await prepareCognitivePublicResearchIntake(research, request);
+ assert.ok(intake);
+ const dbPath = join(f.root, "owner-control.db"), db = new CompassStore(dbPath);
+ const runs = new CompassWorkRunStore(db);
+ await new GoalControllerRuntime({ registry: new CompassGoalRegistryAdapter(db), decisionStore: new CompassGoalDecisionStoreAdapter(db) })
+  .handle({ source: "jarvis", text: request, goalContract: intake.goal, sourceContext: { ownerPublicResearchContractDigest: intake.contractDigest } });
+ const queued = await runs.getByGoal(intake.goalId);
+ assert.ok(queued);
+ let acquisitions = 0;
+ const partial = await new CognitiveService(dbPath, { publicResearch: { ...research, transport: {
+  ...research.transport, async fetchImpl() {
+   if (++acquisitions === 1) return new Response(JSON.stringify({ tag_name: "v1.2.3", published_at: "2026-01-01T00:00:00Z" }),
+    { headers: { "content-type": "application/json" } });
+   return new Response(null, { status: 429, headers: { "Retry-After": "60" } });
+  },
+ } } }).continue(intake.goalId);
+ assert.ok(partial.goalEvaluation?.remainingGaps.includes("resource_wait:public_research_rate_limited"));
+ assert.equal(acquisitions, 2);
+ assert.equal(db.getState().status, "continue");
+ assert.equal((await new CompassWorkStateStoreAdapter(db).get(intake.goalId))?.verificationResults.filter(row => row.passed).length, 1);
+ const wait = (await runs.getByGoal(intake.goalId))?.resourceWait;
+ assert.ok(wait);
+ const address = createServer();
+ address.listen(0, "127.0.0.1");
+ await once(address, "listening");
+ const port = (address.address() as {port: number}).port;
+ await new Promise<void>(resolve => address.close(() => resolve()));
+ const owner = "owner-research-wait-fixture";
+ const base = "http://127.0.0.1:" + port + "/api/jarvis/admin";
+ const headers = { Authorization: "Bearer " + owner, "content-type": "application/json" };
+ const broker = spawn(process.execPath, ["scripts/jarvis-broker.ts"], {
+  env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, TMPDIR: f.root,
+   NODE_ENV: "test", JARVIS_BROKER_HOST: "127.0.0.1", JARVIS_BROKER_PORT: String(port), JARVIS_OWNER_TOKEN: owner,
+   JARVIS_DB_PATH: join(f.root, "broker.db"), JARVIS_COMPASS_DB_PATH: dbPath,
+   GORIQ_PUBLIC_RESEARCH_MANIFEST: f.manifestPath, GORIQ_LOCAL_DATA_ROOT: f.dataRoot, JARVIS_RESEARCH_SOURCE_POLICY_JSON: research.sourcePolicyJson },
+  stdio: ["ignore", "ignore", "pipe"],
+ });
+ const exit = once(broker, "exit");
+ let diagnostic = "";
+ broker.stderr?.on("data", chunk => { diagnostic = (diagnostic + chunk).slice(-1600); });
+ t.after(async () => {
+  try {
+   if (broker.exitCode === null && broker.signalCode === null) broker.kill("SIGTERM");
+   const force = setTimeout(() => { if (broker.exitCode === null && broker.signalCode === null) broker.kill("SIGKILL"); }, 3000);
+   try { await exit; } finally { clearTimeout(force); }
+  } finally { db.close(); await rm(f.root, { recursive: true, force: true }); }
+ });
+ type Control = { runId: string; revision: string; paused: boolean; retryAt: string };
+ const read = () => fetch(base + "/cognitive?view=progress", { headers, signal: AbortSignal.timeout(800) });
+ let view: { publicResearchWait?: Control; workInProgress?: boolean } | undefined;
+ for (const until = Date.now() + 8000; Date.now() < until && broker.exitCode === null;) {
+  const response = await read().catch(() => null);
+  if (response?.ok) { view = await response.json(); break; }
+  await delay(80);
+ }
+ assert.ok(view, diagnostic);
+ const initial = view.publicResearchWait;
+ assert.ok(initial, "the Projects readback must expose the current authorized research wait");
+ assert.equal(view.workInProgress, true);
+ assert.equal(initial.runId, queued.runId);
+ assert.equal(initial.retryAt, wait.retryAt);
+ assert.equal(initial.paused, false);
+ const command = (action: string, control: Control, authorization = headers, goalId = intake.goalId) =>
+  fetch(base + "/work/" + goalId, { method: "POST", headers: authorization,
+   body: JSON.stringify({ action, runId: control.runId, revision: control.revision }), signal: AbortSignal.timeout(2500) });
+ assert.equal((await command("pause-research-wait", initial, {Authorization: "", "content-type": "application/json"})).status, 401);
+ assert.equal((await command("pause-research-wait", initial, headers, "goal-0000000000000001")).status, 409);
+ const writer = await acquireResidentExecutionWriter(dbPath + ".cognitive-run.lock", intake.goalId);
+ try { assert.equal((await command("pause-research-wait", initial)).status, 409); }
+ finally { await writer.release(); }
+ const pausedResponse = await command("pause-research-wait", initial);
+ assert.equal(pausedResponse.status, 200);
+ const paused = (await pausedResponse.json()).publicResearchWait as Control;
+ assert.equal(paused.paused, true);
+ assert.equal((await (await read()).json()).workInProgress, false);
+ assert.notEqual(paused.revision, initial.revision);
+ assert.deepEqual((await runs.getByGoal(intake.goalId))?.resourceWait, wait);
+ assert.equal((await new CognitiveService(dbPath, f.options).continue(intake.goalId)).stopReason, "paused");
+ assert.deepEqual(f.counts(), { fetches: 0, modelCalls: 0 });
+ assert.equal((await command("resume-research-wait", initial)).status, 409);
+ db.updateState({ status: "PAUSED" });
+ assert.equal((await command("resume-research-wait", paused)).status, 409);
+ assert.equal(db.getState().status, "PAUSED");
+ db.updateState({ status: "IN_PROGRESS" });
+ const resumed = await command("resume-research-wait", paused);
+ assert.equal(resumed.status, 200);
+ assert.equal((await resumed.json()).publicResearchWait.paused, false);
+ assert.deepEqual((await runs.getByGoal(intake.goalId))?.resourceWait, wait);
+ assert.equal((await command("pause-research-wait", initial)).status, 409);
+ assert.equal((await command("resume-research-wait", paused)).status, 409);
+});
 
 // Deterministic transport/model fixtures test integration; these are not live AI/data evidence.
 async function fixture() {

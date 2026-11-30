@@ -7,7 +7,7 @@ import { loadCognitiveLocalOutcomes, CognitiveLocalOutcomeCatalog } from "../gai
 import { loadCognitiveLocalWork } from "../gai/cognitive-local-work.ts";
 import { loadCognitivePublicResearchOutcomes, CognitivePublicResearchOutcomeCatalog, PublicResearchAcquisitionBackoff, PublicResearchExecutionHold, type CognitivePublicResearchOptions } from "../gai/cognitive-public-research-outcomes.ts";
 import { ResearchSourceBackoff, type ResearchTransportOptions } from "./research-transport.ts";
-import { nextResourceWait, resourceWaitExhausted, type DevelopmentResourceWait } from "./development-resource-wait.ts";
+import { nextResourceWait, PUBLIC_RESEARCH_RETRY_REASON, resourceWaitExhausted, type DevelopmentResourceWait } from "./development-resource-wait.ts";
 import { resolve, dirname } from "node:path";
 import { CompassStore } from "../compass/store.ts";
 import { BaselinePlanner, createContextInspectCapability } from "./baseline-planner.ts";
@@ -35,9 +35,10 @@ import { CompassGoalDecisionStoreAdapter, ownerPublicResearchDigest } from "./co
 import { isDeepStrictEqual } from "node:util";
 import { assertResidentAuthority, type ResidentExecutionAuthority } from "./resident-execution-authority.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
+import { isPublicResearchWaitPaused } from "./work-run-state.ts";
 
 type CognitiveCompletionHold = { stopReason: "paused" | "approval_required" | "blocked"; blocker: string };
-export const PUBLIC_RESEARCH_RETRY_REASON = "public_research_rate_limited";
+export { PUBLIC_RESEARCH_RETRY_REASON } from "./development-resource-wait.ts";
 
 async function cognitiveCompletionHold(compass: CompassStore, goalId: string): Promise<CognitiveCompletionHold | undefined> {
   const run = await new CompassWorkRunStore(compass).getByGoal(goalId);
@@ -47,6 +48,7 @@ async function cognitiveCompletionHold(compass: CompassStore, goalId: string): P
   if (current.blockers.length || run?.phase === "BLOCKED" || run?.phase === "FAILED" || run?.blockers.length) {
     return { stopReason: "blocked", blocker: "cognitive_completion_blocked" };
   }
+  if (isPublicResearchWaitPaused(run)) return { stopReason: "paused", blocker: "public_research_wait_paused" };
 }
 
 function heldCognitiveCompletion(report: BoundedRunReport, evaluation: GoalEvaluation, hold: CognitiveCompletionHold): BoundedRunReport {
@@ -409,6 +411,7 @@ export class CompassGoalExecutionAdapter implements GoalExecutionAdapter {
           || !isDeepStrictEqual(compass.getGoal(), record) || ownerPublicResearchDigest(control.active, authoritativeGoalId) !== researchDigest) {
           throw new ResidentExecutionStop("blocked", "public_research_authority_changed");
         }
+        if (isPublicResearchWaitPaused(run)) throw new ResidentExecutionStop("paused", "public_research_wait_paused");
       } : undefined;
       const assertResearchActivity = assertResearchCommit ? async () => assertResearchCommit(true) : undefined;
       const partition = this.cognitiveOptions.partition ?? { tenantId: "local", principalId: "owner" };

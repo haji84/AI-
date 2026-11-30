@@ -105,3 +105,20 @@ export function verifyOwnerPasscode(secret: string, candidate: string): boolean 
   const actual = Buffer.from(candidate, "utf8");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
+
+export function isOwnerSameOrigin(request: Request): boolean {
+  try {
+    const internal = new URL(request.url);
+    const host = request.headers.get("host");
+    if (!["http:", "https:"].includes(internal.protocol)) return false;
+    // NextRequest normalizes loopback hostnames. Use the validated HTTP Host
+    // and the request protocol, without consulting forwarded headers.
+    if (host !== null && (host.length > 512 || !/^(?:\[[0-9a-fA-F:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::[0-9]{1,5})?$/.test(host))) {
+      return false;
+    }
+    const expected = host === null ? internal.origin : new URL(`${internal.protocol}//${host}`).origin;
+    return request.headers.get("origin") === expected && request.headers.get("sec-fetch-site") !== "cross-site";
+  } catch {
+    return false;
+  }
+}

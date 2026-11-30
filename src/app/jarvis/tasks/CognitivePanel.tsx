@@ -3,6 +3,7 @@ import CognitiveGoalCriteria from "./CognitiveGoalCriteria";
 import CognitiveMaterials, { type MaterialSnapshot } from "./CognitiveMaterials";
 import CognitiveLearning, { type LearningSnapshot } from "./CognitiveLearning";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { PublicResearchWaitView } from "../../../orchestrator/work-run-state";
 import "./requirements-panel.css";
 
 type Successor = {
@@ -12,7 +13,7 @@ type Successor = {
 };
 type WorkKind = "owner-material" | "owner-public-research";
 type StatusView = "live" | "progress";
-type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; workInProgress?: boolean; publicResearchSnapshotOnly?: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
+type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; ownerPublicResearchGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; publicResearchRequests?: string[]; publicResearchRefreshRequest?: string | null; publicResearchSuccessors?: Successor[] | null; publicResearchWait?: PublicResearchWaitView; workInProgress?: boolean; publicResearchSnapshotOnly?: boolean; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
 
 const workNames: Record<WorkKind, string> = { "owner-material": "材料作業", "owner-public-research": "公開調査" };
 const refreshResearchChoice = "refresh";
@@ -234,7 +235,7 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     setMessage(`次の${workNames[workKind]}の予約を受け付けました。`);
   }
   async function continueGoal() {
-    if (!state?.goalId || state.goalComplete || busy) return;
+    if (!state?.goalId || state.goalComplete || state.publicResearchWait?.paused || busy) return;
     setBusy(true); setMessage("ローカルの記憶・候補・検証結果を確認しています…");
     try {
       const r = await fetch("/api/jarvis/cognitive", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ goalId: state.goalId }) });
@@ -244,6 +245,25 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
       await refresh();
     } catch (e) { setMessage(e instanceof Error ? e.message : "状態を確認してください。自動では再送しません。"); }
     finally { setBusy(false); }
+  }
+  const researchWait = state?.publicResearchWait;
+  async function controlResearchWait() {
+    if (!state?.goalId || !researchWait || busy) return;
+    const { paused, runId, revision } = researchWait;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/jarvis/work/" + encodeURIComponent(state.goalId), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: paused ? "resume-research-wait" : "pause-research-wait", runId, revision }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.message || "公開調査の状態を確認してください。");
+      await refresh();
+      setMessage(paused ? "公開調査の待機を再開しました。" : "公開調査の待機を一時停止しました。");
+    } catch (error) {
+      await refresh();
+      setMessage(error instanceof Error ? error.message : "公開調査の状態を確認してください。");
+    } finally { setBusy(false); }
   }
   const rate = state?.metrics.externalAiFreeCompletionRate;
   return <section className="panel jarvis-section" aria-label="GORIQ Cognitive Core">
@@ -257,7 +277,13 @@ export default function CognitivePanel({ onCurrentMaterialGoal }: { onCurrentMat
     {state && !state.localActionsConfigured && <p className="muted">現在は状態確認が利用できます。ファイル処理には対象・成果物・検証条件を設定した作業が必要です。</p>}
     {state && <CognitiveGoalCriteria key={`criteria:${state.goalDigest}`} state={state} disabled={busy || state.busy} onSaved={refresh}/> }
     {state && <CognitiveMaterials key={`materials:${state.goalDigest}`} state={state} disabled={busy} onSaved={refresh}/> }
-    <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
+    <button className="button" disabled={busy || state?.busy || state?.goalComplete || state?.goalRefinementAvailable || state?.publicResearchWait?.paused || !state?.goalId || (state.ownerMaterialGoal && !state.materials)} onClick={() => void continueGoal()}>{state?.goalComplete ? "このGoalは完了しました" : busy ? "処理中…" : "現在のGoalを続ける"}</button>
+    {researchWait && <div>
+      <p role="status">{researchWait.paused ? "公開調査の取得待ちは一時停止中です。" : <>次の取得 <time dateTime={researchWait.retryAt}>{new Date(researchWait.retryAt).toLocaleString("ja-JP")}</time></>}</p>
+      <button className="button secondary" type="button" disabled={busy || state?.busy} onClick={() => void controlResearchWait()}>
+        {researchWait.paused ? "取得待ちを再開" : "取得待ちを一時停止"}
+      </button>
+    </div>}
     {state && reservations.map(({ workKind, enabled, successors, presets, refreshRequest, rows }) => {
       if (!(enabled && currentId) && rows.length === 0) return null;
       const name = workNames[workKind];

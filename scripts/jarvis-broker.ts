@@ -47,15 +47,16 @@ import { CompassStore } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
 import { GoalControllerRuntime, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
-import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
+import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
 import type { DevelopmentJob } from "../src/orchestrator/development-job.ts";
 import { residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
 import { CompassApprovedNextWork, approvedNextRuntimeReady, type VerifiedPublicResearchCompletion } from "../src/orchestrator/approved-next-work.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassGoalExecutionContextStore } from "../src/orchestrator/compass-goal-execution-context-store.ts";
-import { workRunProgress } from "../src/orchestrator/work-run-state.ts";
-import { createQueuedWorkRun } from "../src/orchestrator/work-run-state.ts";
+import { createQueuedWorkRun, isPublicResearchWaitPaused, parsePublicResearchWaitRequest, workRunProgress } from "../src/orchestrator/work-run-state.ts";
+import { publicResearchWaitView, setPublicResearchWaitPaused } from "../src/orchestrator/public-research-wait-control.ts";
+import { ResidentExecutionBusyError } from "../src/orchestrator/resident-development-admission.ts";
 import { ResourceWaitScheduler } from "../src/orchestrator/development-resource-scheduler.ts";
 import { validateWindowsVerificationDispatch } from "../src/orchestrator/windows-verification-dispatch.ts";
 import { DeviceDevelopmentIntake, JsonFileDeviceDevelopmentInbox } from "../src/orchestrator/device-development-intake.ts";
@@ -368,9 +369,15 @@ function scheduleGoalExecution(decision: GoalControllerDecision, context: unknow
   if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
   if (goalDecisions.isOwnerMaterialGoal(decision.goalId)) return false;
   if (residentGoalScheduling.kind === "compass" && compass.getState().status === "PAUSED") return false;
+  if (residentGoalScheduling.kind === "compass" && isPublicResearchWaitPaused(readStoredWorkRun(compass.getState().active, decision.goalId))) return false;
   if (residentGoalScheduling.isPending(decision.goalId) || activeGoalExecutions.has(decision.goalId)) return true;
   void residentGoalScheduling.schedule(decision, context).catch(error => console.error("[goriq-goal] scheduling_failed", error instanceof Error ? error.message : "unknown"));
   return true;
+}
+function localResearchWaitControlAvailable(): boolean {
+  const mode = process.env.GORIQ_EXECUTION_HOST_MODE?.trim();
+  return !shuttingDown && residentGoalScheduling.kind === "compass" && Boolean(cognitiveOptions.publicResearch)
+    && (!mode || mode === "owner") && !process.env.GORIQ_HOSTED_ROUTING_FILE && !process.env.GORIQ_HOSTED_ROUTING_SHA256;
 }
 const persisted = store.load();
 if (persisted) plane.restore(persisted);
@@ -805,7 +812,9 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (method === "GET") {
           const view = cognitiveStatusView(request.url);
           if (!view) return json(response, 400, { message: "状態の取得条件が不正です" });
-          return json(response, 200, await (await getCognitive()).status(view));
+          const status = await (await getCognitive()).status(view);
+          const wait = status.goalId && localResearchWaitControlAvailable() ? publicResearchWaitView(compass, status.goalId) : null;
+          return json(response, 200, wait ? { ...status, publicResearchWait: wait, workInProgress: !wait.paused && !status.blockers.length } : status);
         }
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });
@@ -905,6 +914,27 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
     if (method === "POST" && path.startsWith("/api/jarvis/admin/work/")) {
       if (body.length > 8_192) return json(response, 413, { message: 'notification receipt too large' });
       const goalId = decodeURIComponent(path.slice('/api/jarvis/admin/work/'.length));
+      if (Object.hasOwn(payload, "action")) {
+        const control = parsePublicResearchWaitRequest(payload);
+        if (!control || !/^goal-[a-f0-9]{16}$/.test(goalId)) return json(response, 400, { message: "調査の操作内容が不正です。" });
+        const conflict = () => json(response, 409, { message: "現在の公開調査の待機状態を確認してください。" });
+        if (!localResearchWaitControlAvailable()) return conflict();
+        let wait;
+        try { wait = await setPublicResearchWaitPaused(compass, compassPath, goalId, control, localResearchWaitControlAvailable); }
+        catch (error) {
+          if (!(error instanceof ResidentExecutionBusyError)) console.error("[goriq-goal] research_wait_control_failed", error);
+          return conflict();
+        }
+        if (!wait) return conflict();
+        if (!wait.paused) {
+          try { await resourceWaitScheduler.arm(goalId); }
+          catch (error) {
+            console.error("[goriq-goal] resource_resume_failed", error);
+            return json(response, 503, { message: "一時停止を解除しました。次の取得時刻を確認してください。" });
+          }
+        }
+        return json(response, 200, { publicResearchWait: wait });
+      }
       if (!(await workRuns.getByGoal(goalId))) return json(response, 404, { message: 'Work Runがありません' });
       try {
         const completion = await completionWorkState.acknowledgeCompletionNotifications(goalId, payload as unknown as { cycleId: string; notificationIds: string[] });

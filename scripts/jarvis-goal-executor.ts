@@ -12,7 +12,7 @@ import { ownerPublicResearchDigest } from "../src/orchestrator/compass-goal-cont
 import { CompassGoalExecutionAdapter, PUBLIC_RESEARCH_RETRY_REASON, type DevelopmentRuntimeOptions } from "../src/orchestrator/compass-goal-execution-adapter.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
-import { assertGoalContinuation, nextGoalContinuation, goalExecutionPhase, type GoalContinuationWait } from "../src/orchestrator/work-run-state.ts";
+import { assertGoalContinuation, nextGoalContinuation, goalExecutionPhase, isPublicResearchWaitPaused, type GoalContinuationWait } from "../src/orchestrator/work-run-state.ts";
 import { GoalControllerExecutionBridge } from "../src/orchestrator/goal-controller-execution-bridge.ts";
 import { createGoalBridgeEvent } from "../src/orchestrator/goal-bridge-events.ts";
 import type { GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
@@ -408,7 +408,8 @@ async function main(): Promise<void> {
     const compass = new CompassStore(compassPath);
     try {
       const current = await new CompassWorkRunStore(compass).getByGoal(goalId);
-      if (compass.getState().status === "PAUSED" || !current || !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(current.phase)) return;
+      if (compass.getState().status === "PAUSED" || !current || isPublicResearchWaitPaused(current) ||
+        !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(current.phase)) return;
       if(current.continuationWait){
         assertGoalContinuation(current.continuationWait);
         if(current.resourceWait)throw Error("GOAL_CONTINUATION_CONFLICTS_WITH_RESOURCE_WAIT");
