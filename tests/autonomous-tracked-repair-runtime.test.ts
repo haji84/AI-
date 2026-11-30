@@ -900,3 +900,41 @@ for(const rows of ["missing","duplicate"]){test(`bookkeeping refuses ${rows} sou
   assert.deepEqual(f.counts(),{calls:0,templates:0});
   assert.equal(readdirSync(join(f.stateRoot,"tracked-repair")).some(file=>file.endsWith(".intent.json")),false);
 });}
+
+test("tracked repair rejects impossible literal slots before taking model capacity", async t => {
+  const cases = [
+    { name: "missing", before: "not in the admitted source", padding: "" },
+    { name: "repeated", before: "0", padding: "// another 0\n" },
+    { name: "overlapping", before: "aa", padding: "export const sample = 'aaa';\n" },
+  ];
+  for (const { name, before, padding } of cases) {
+    await t.test(name, async t => {
+      const f = fixture(t, false, "valid", true, padding);
+      f.manifest.slots[0]!.before = before;
+      f.repin();
+      let admissions = 0;
+      const runtime = f.create({ resourceAdmission: async work => { admissions++; return work(); } });
+
+      await assert.rejects(runtime.run({ goalId: f.goalId, goal: f.goal, context: [] }), /TRACKED_REPAIR_SLOT_NOT_UNIQUE/);
+
+      assert.equal(admissions, 0);
+      assert.deepEqual(f.counts(), { calls: 0, templates: 0 });
+      assert.equal(readFileSync(join(f.workspace, "scripts/logic.mjs"), "utf8"), "export const answer = 0;\n" + padding);
+      assert.equal(readdirSync(join(f.stateRoot, "tracked-repair")).some(file => file.includes(".prepared.json")), false);
+      assert.equal(existsSync(f.manifest.verifier.receiptFile + ".request.json"), false);
+    });
+  }
+});
+
+test("tracked repair manifest requires an editable slot on the required target file", t => {
+  const f = fixture(t);
+  const target = "scripts/other-pinned-target.mjs";
+  f.manifest.targetPath = target;
+  f.manifest.trackedFiles.push({ path: target, beforeSha256: hash("export const other = 0;\n") });
+  f.manifest.sequence.jobs[0]!.targetFiles.push(target);
+  f.repin();
+
+  assert.throws(() => f.create(), /TRACKED_REPAIR_TARGET_SLOT_REQUIRED/);
+  assert.deepEqual(f.counts(), { calls: 0, templates: 0 });
+  assert.equal(existsSync(f.stateRoot), false);
+});

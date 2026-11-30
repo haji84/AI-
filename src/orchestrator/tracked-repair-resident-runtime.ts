@@ -19,7 +19,7 @@ import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-ru
 import { validateSignedLocalVerifierReceipt } from "./signed-local-verifier-receipt.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
 import { isDeepStrictEqual } from "node:util";
-import { describeRejectedSourceSyntax, renderTrackedRepairSources, validateTrackedRepairPromptContext, type TrackedRepairPromptContext } from "./tracked-repair-prompt-context.ts";
+import { describeRejectedSourceSyntax, locateTrackedRepairSlot, renderTrackedRepairSources, validateTrackedRepairPromptContext, type TrackedRepairPromptContext } from "./tracked-repair-prompt-context.ts";
 
 const hash=(bytes:string|Buffer)=>createHash("sha256").update(bytes).digest("hex");
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -97,6 +97,7 @@ export function readTrackedRepairManifest(env:Record<string,string|undefined>,go
     ||!Array.isArray(m.slots)||!m.slots.length||m.slots.length>8||m.slots.some(s=>!exact(s,"before,id,path")||!Number.isInteger(s.id)||s.id<1||s.id>32
       ||!m.trackedFiles.some(f=>f.path===s.path)||typeof s.before!=="string"||!s.before.length||s.before.length>12000)
     ||new Set(m.slots.map(s=>s.id)).size!==m.slots.length)throw Error("TRACKED_REPAIR_SCOPE_INVALID");
+  if(!m.slots.some(slot=>slot.path===m.targetPath))throw Error("TRACKED_REPAIR_TARGET_SLOT_REQUIRED");
   if(!exact(m.probe,"expectedRedText,file,sha256,targetPath")||!isAbsolute(m.probe.file??"")||!digest(m.probe.sha256)
     ||!/^tests\/[A-Za-z0-9_/-]+\.test\.(mjs|ts)$/.test(m.probe.targetPath??"")||typeof m.probe.expectedRedText!=="string"
     ||!m.probe.expectedRedText.trim()||m.probe.expectedRedText.length>2000)throw Error("TRACKED_REPAIR_PROBE_INVALID");
@@ -378,7 +379,9 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
           for(const edit of answer.edits){
             if(!exact(edit,"after,slot")||typeof edit.after!=="string"||!edit.after.length||edit.after.length>16000||typeof edit.slot!=="number"||seen.has(edit.slot))throw Error("TRACKED_REPAIR_EDIT_SCHEMA_INVALID");
             const slot=m.slots.find(s=>s.id===edit.slot);if(!slot)throw Error("TRACKED_REPAIR_EDIT_SCOPE_INVALID");seen.add(edit.slot);
-            const old=content.get(slot.path)!,replacement=edit.after;if(old.split(slot.before).length!==2)throw Error("TRACKED_REPAIR_SLOT_NOT_UNIQUE");content.set(slot.path,old.replace(slot.before,()=>replacement));
+            const old=content.get(slot.path)!;
+            const start=locateTrackedRepairSlot(old,slot.before);
+            content.set(slot.path,old.slice(0,start)+edit.after+old.slice(start+slot.before.length));
           }
           const changed=[...content].filter(([path,value])=>hash(value)!==m.trackedFiles.find(p=>p.path===path)!.beforeSha256).map(([path,content])=>({path,content}));
           if(!changed.some(f=>f.path===m.targetPath))throw Error("TRACKED_REPAIR_NO_TARGET_CHANGE");

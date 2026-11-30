@@ -80,18 +80,24 @@ function excerpt(label:string,source:Source,ranges:Array<[number,number]>,paddin
     lines.slice(first,last+1).join("")).join("\n[Unshown lines between excerpts]\n");
 }
 
+export function locateTrackedRepairSlot(content: string, before: string): number {
+  const start = content.indexOf(before);
+  if (start < 0 || content.indexOf(before, start + 1) >= 0) throw Error("TRACKED_REPAIR_SLOT_NOT_UNIQUE");
+  return start;
+}
+
 export function renderTrackedRepairSources(files:Source[],slots:Slot[],context:TrackedRepairPromptContext|undefined,previousFiles:Source[]):string {
-  if(!context)return files.map(f=>"SOURCE "+f.path+"\n"+(previousFiles.find(previous=>previous.path===f.path)?.content??f.content)).join("\n");
   const baseline=files.map(source=>{
     const selected=slots.filter(slot=>slot.path===source.path);
-    if(!selected.length)return "SOURCE "+source.path+"\n"+source.content;
     const ranges=selected.map(slot=>{
-      const start=source.content.indexOf(slot.before);
-      if(start<0||source.content.indexOf(slot.before,start+1)>=0)throw Error("TRACKED_REPAIR_SLOT_NOT_UNIQUE");
+      const start=locateTrackedRepairSlot(source.content,slot.before);
       return [start,start+slot.before.length-1] as [number,number];
     });
+    if(!context)return "SOURCE "+source.path+"\n"+(previousFiles.find(previous=>previous.path===source.path)?.content??source.content);
+    if(!ranges.length)return "SOURCE "+source.path+"\n"+source.content;
     return excerpt("SOURCE",source,ranges,context.paddingLines);
   }).join("\n");
+  if(!context)return baseline;
   const rejected=previousFiles.flatMap(source=>{
     const original=files.find(f=>f.path===source.path)?.content;
     if(original===undefined)throw Error("TRACKED_REPAIR_CONTEXT_SOURCE_UNKNOWN");
