@@ -2,8 +2,9 @@
 import { useState } from "react";
 type MaterialOutput = { id: string; format: string; criteria: string[] };
 type MaterialArchive = { goalId: string; title: string; retiredAt: string; outputs: MaterialOutput[] };
+type PublicResearchOutput = { id: string; format: "csv" | "md"; filename: string };
 const materialFormatLabel: Record<string,string> = { text:"テキスト","workbook-json":"Excel","document-json":"Word" };
-export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:MaterialOutput[]} | null; materialArchives?:MaterialArchive[] };
+export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:MaterialOutput[]} | null; materialArchives?:MaterialArchive[]; publicResearchOutputs?:PublicResearchOutput[] };
 type Draft = { name:string;content:string;format:"text"|"workbook-json"|"document-json";criteria:string[] };
 export default function CognitiveMaterials({state,disabled,onSaved}:{state:MaterialSnapshot;disabled:boolean;onSaved:()=>Promise<unknown>}) {
  const [drafts,setDrafts]=useState<Draft[]>([]),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -40,7 +41,8 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
   }catch(e){setMessage(e instanceof Error?e.message:"成果物を取得できません");}finally{setBusy(false);}
  }
  const archives=state.materialArchives??[];
- if(!state.materialIntakeEnabled&&!archives.length)return null;
+ const publicResearchOutputs=state.publicResearchOutputs??[];
+ if(!state.materialIntakeEnabled&&!archives.length&&!publicResearchOutputs.length)return null;
  const currentGoalId=state.goalId;
  return <section aria-label="ローカル作業の材料">
   {state.materialIntakeEnabled&&<><h3>材料から成果物を作る</h3>
@@ -56,6 +58,12 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
    {drafts.length>0&&<label style={{display:"block"}}><input type="checkbox" checked={ack} disabled={busy||disabled} onChange={e=>setAck(e.target.checked)}/>選んだ完了条件は、材料を保持したこの成果物の作成・検証で確認できます。</label>}
    <button className="button secondary" disabled={disabled||busy||state.busy||!ack||!drafts.length||drafts.some(d=>!d.criteria.length)} onClick={()=>void submit()}>材料と完了条件を登録</button>
   </>}</>}
+  {currentGoalId&&publicResearchOutputs.length>0&&<section aria-label="公開調査の検証済み成果物">
+   <h3>公開調査の検証済み成果物</h3>
+   <ul>{publicResearchOutputs.map(output=><li key={output.id}>{output.filename}{" "}
+    <button className="button secondary" type="button" disabled={disabled||busy||state.busy} aria-label={`${output.filename}を取得`} onClick={()=>void download(currentGoalId,output.id)}>成果物を取得</button>
+   </li>)}</ul>
+  </section>}
   {archives.length>0&&<section aria-label="過去の検証済み成果物">
    <h3>過去の検証済み成果物</h3>
    {archives.map(archive=><div key={archive.goalId}>

@@ -200,6 +200,41 @@ export class CognitivePublicResearchOutcomeCatalog {
     }
     return receipts;
   }
+
+  async #downloads(verifiedActionIds: readonly string[], results: readonly DefinitionOfDoneResult[]) {
+    const receipts = this.#canonicalReceipts(results);
+    const verified = new Set(verifiedActionIds);
+    const outputs = this.#manifest.outcomes.flatMap((outcome, index) => {
+      const receipt = receipts.get(outcome.id);
+      if (!receipt || !verified.has(receipt.actionId)) throw Error("Public research outputs must be independently verified");
+      return receipt.artifacts.map((artifact, artifactIndex) => {
+        const format = artifactIndex === 0 ? "csv" as const : "md" as const;
+        const id = `research-${index + 1}-${format}`;
+        const basename = path(artifact.path).split("/").at(-1)!;
+        const filename = /^[A-Za-z0-9_-]{1,80}\.(csv|md)$/.test(basename) ? basename : `${id}.${format}`;
+        return { id, format, filename, artifact };
+      });
+    });
+    return Promise.all(outputs.map(async ({ artifact, ...output }) => {
+      const bytes = await this.#inspect(artifact.path);
+      if (!bytes || sha(bytes) !== artifact.sha256) throw Error("Verified public research output changed");
+      return { ...output, bytes };
+    }));
+  }
+
+  /** Delivery serves the independently recorded snapshot at its retrieval time. */
+  async verifiedOutputs(verifiedActionIds: readonly string[], results: readonly DefinitionOfDoneResult[]) {
+    const outputs = await this.#downloads(verifiedActionIds, results);
+    return outputs.map(({ id, format, filename }) => ({ id, format, filename }));
+  }
+
+  async downloadVerifiedOutput(outputId: string, verifiedActionIds: readonly string[], results: readonly DefinitionOfDoneResult[]) {
+    const output = (await this.#downloads(verifiedActionIds, results)).find(item => item.id === outputId);
+    if (!output) throw Error("Unknown verified public research output");
+    return { bytes: output.bytes, filename: output.filename,
+      contentType: output.format === "csv" ? "text/csv; charset=utf-8" : "text/markdown; charset=utf-8" };
+  }
+
   #binding(action: ProposedAction): Outcome {
     const outcome = this.#manifest.outcomes.find(outcome => this.#candidate(outcome).id === action.id);
     if (!outcome || fingerprint(action) !== fingerprint(this.#candidate(outcome).action)) throw Error("Research action binding mismatch");

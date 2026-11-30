@@ -15,15 +15,20 @@ export function createCognitiveMaterialProxy(owner: () => Promise<boolean>, brok
   async GET(request: Request) {
    if(!await owner())return denied();
    const p=new URL(request.url).searchParams;
-   if([...p.keys()].some(k=>!["goalId","outputId"].includes(k))||p.getAll("goalId").length!==1||p.getAll("outputId").length!==1||!/^goal-[a-f0-9]{16}$/.test(p.get("goalId")!)||!/^output-[1-8]$/.test(p.get("outputId")!))return Response.json({message:"成果物の指定が不正です"},{status:400});
+   const outputId=p.get("outputId")??"", researchFormat=/^research-[1-8]-(csv|md)$/.exec(outputId)?.[1];
+   if([...p.keys()].some(k=>!["goalId","outputId"].includes(k))||p.getAll("goalId").length!==1||p.getAll("outputId").length!==1||!/^goal-[a-f0-9]{16}$/.test(p.get("goalId")!)||(!researchFormat&&!/^output-[1-8]$/.test(outputId)))return Response.json({message:"成果物の指定が不正です"},{status:400});
    try{
     const r=await broker("/api/jarvis/admin/cognitive/materials?"+p.toString(),{method:"GET",signal:AbortSignal.timeout(30_000)});
     const payload=JSON.parse(await boundedText(r.body,1_500_000));
     if(!r.ok)return Response.json({message:"検証済み成果物を取得できません"},{status:r.status});
-    if(typeof payload.contentBase64!=="string"||!/^[A-Za-z0-9+/]*={0,2}$/.test(payload.contentBase64)||typeof payload.filename!=="string"||!/^output-[1-8]\.(txt|xlsx|docx)$/.test(payload.filename))throw Error("Invalid output");
+    const filename=payload.filename;
+    const validFilename=typeof filename==="string"&&(researchFormat
+     ? /^[A-Za-z0-9_-]{1,80}\.(csv|md)$/.test(filename)&&filename.endsWith(`.${researchFormat}`)
+     : /^output-[1-8]\.(txt|xlsx|docx)$/.test(filename));
+    if(typeof payload.contentBase64!=="string"||!/^[A-Za-z0-9+/]*={0,2}$/.test(payload.contentBase64)||!validFilename)throw Error("Invalid output");
     const bytes=Buffer.from(payload.contentBase64,"base64");if(bytes.length>1_048_576||bytes.toString("base64")!==payload.contentBase64)throw Error("Output bound");
-    const types:Record<string,string>={txt:"text/plain; charset=utf-8",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"};
-    return new Response(bytes,{headers:{"Content-Type":types[payload.filename.split(".").pop()!],"Content-Disposition":`attachment; filename="${payload.filename}"`,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+    const types:Record<string,string>={txt:"text/plain; charset=utf-8",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",csv:"text/csv; charset=utf-8",md:"text/markdown; charset=utf-8"};
+    return new Response(bytes,{headers:{"Content-Type":types[filename.split(".").pop()!],"Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
    }catch{return failed();}
   },
  };
