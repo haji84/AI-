@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "1a1e96f2a2af248fcd2cdda2d2729da9483567d709c5fc6b4a615435f4b60ee9",
+      "sha256": "6561c7cb94e20e9ce851f0d9872331f7a3bdc5cc292b79cf9dfd623a53f3a06a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "4478c9824660949f0de812f68dfe139bb560271510de5f3baa7f5c771b37455c",
+      "sha256": "c1400aaf911907ff21024c5533b8a8fedaca32da43d6aefce8fc7ca54d494755",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -4990,7 +4990,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-controller.ts",
-      "sha256": "9642f1aea9df914017ed22a9146de1251619d8c4bbec9f12785f2fa8311805b2",
+      "sha256": "a59c96e6b4e4dacbcc2f63c2c04f9ec6333c48ae70ffbc20c7a92027a78b576f",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
@@ -5013,7 +5013,7 @@
     },
     {
       "path": "src/orchestrator/compass-goal-execution-context-store.ts",
-      "sha256": "033b82f13c8d736f891150a99c13c68cfb0594d735131f97dfd30279928ce1ea",
+      "sha256": "a7ca66928bc97a8c8a094bf17bf40032e8bdb2e8053fb5a686a2aefad2ce83ad",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",

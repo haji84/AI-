@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import type { CompassStore } from "../compass/store.ts";
+import { isDeepStrictEqual } from "node:util";
+import type { CompassStore, GoalRecord } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
 import { assertIntakeReplayMatches, decisionFromResolution, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON, OWNER_PUBLIC_RESEARCH_GOAL_REASON, publicResearchIntakeDigest } from "./goal-controller-runtime.ts";
 import type {
@@ -13,6 +14,8 @@ import type { SharedContextRecord, SharedContextStatus, SharedContextStore } fro
 import { queueAcceptedWorkRun } from "./compass-work-run-store.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
 import type { WorkStateStore } from "./work-state.ts";
+import { createTaskCompletionAuthorization, requestsTaskCompletion } from "./task-authorization.ts";
+import type { GoalExecutionContextRecord } from "./compass-goal-execution-context-store.ts";
 
 const DECISION_KIND = "gai-goal-controller-decisions";
 const CONTEXT_KIND = "gai-shared-context";
@@ -24,6 +27,7 @@ interface DecisionRecord {
   keyDigest: string;
   decision: GoalControllerDecision;
   updatedAt: string;
+  completionApprovalAt?: string | null;
 }
 
 interface DecisionEnvelope {
@@ -50,6 +54,40 @@ function decisionForPersistence(decision: GoalControllerDecision, keyDigest: str
   const persisted = clone(decision);
   persisted.resolution.intake.idempotencyKey = `sha256:${keyDigest}`;
   return persisted;
+}
+
+function canRecordCompletionApproval(decision: GoalControllerDecision): boolean {
+  const { intake, kind } = decision.resolution;
+  return Boolean(decision.goalId) && decision.action === "CONTINUE_GOAL" && (kind === "NEW_GOAL" || kind === "EXISTING_GOAL")
+    && (intake.source === "jarvis" || intake.source === "device") && requestsTaskCompletion(intake.text);
+}
+
+function completionApprovalAt(record: DecisionRecord): string | null {
+  // Older accepted decisions already carry their original immutable receipt time.
+  return record.completionApprovalAt === undefined
+    ? (canRecordCompletionApproval(record.decision) ? record.updatedAt : null) : record.completionApprovalAt;
+}
+
+type OwnerExecutionIntake = { source: "owner-work-intake" | "trusted-device-development-intake"; text: string; intakeId?: unknown };
+
+function ownerExecutionIntake(context: readonly unknown[]): OwnerExecutionIntake | undefined {
+  return context.findLast((item): item is OwnerExecutionIntake => {
+    if (!item || typeof item !== "object") return false;
+    const value = item as Partial<OwnerExecutionIntake>;
+    return typeof value.text === "string" && (value.source === "trusted-device-development-intake" || value.source === "owner-work-intake");
+  });
+}
+
+function acceptedOwnerExecution(records: DecisionRecord[], goal: ActiveGoal["goal"], owner: OwnerExecutionIntake): DecisionRecord | undefined {
+  if (typeof owner.intakeId !== "string" || !owner.intakeId) return undefined;
+  const source = owner.source === "owner-work-intake" ? "jarvis" : "device";
+  const goalId = goalWorkStateId(goal);
+  return records.find(({ decision }) => {
+    const { intake, kind, goal: acceptedGoal } = decision.resolution;
+    return intake.id === owner.intakeId && intake.source === source && intake.text === owner.text.trim()
+      && decision.action === "CONTINUE_GOAL" && (kind === "NEW_GOAL" || kind === "EXISTING_GOAL")
+      && decision.goalId === goalId && acceptedGoal?.goalId === goalId && isDeepStrictEqual(acceptedGoal.goal, goal);
+  });
 }
 
 function isDecisionEnvelope(value: unknown): value is DecisionEnvelope {
@@ -93,15 +131,20 @@ function recordDecision(active: unknown[], decision: GoalControllerDecision, act
     if (existing.decision.goalId !== decision.goalId) throw new Error("INTAKE_IDEMPOTENCY_CONFLICT");
     return { active, decision: clone(existing.decision) };
   }
-  const next: DecisionRecord = {
-    keyDigest, decision: decisionForPersistence(decision, keyDigest), updatedAt: new Date().toISOString(),
-  };
-  const records = [...envelope.records, next].slice(-MAX_DECISIONS);
+  const approved = new Set(envelope.records.filter(entry => completionApprovalAt(entry) !== null));
+  const updatedAt = new Date().toISOString();
+  const approvalAt = canRecordCompletionApproval(decision) && approved.size < MAX_DECISIONS ? updatedAt : null;
+  const next: DecisionRecord = { keyDigest, decision: decisionForPersistence(decision, keyDigest), updatedAt, completionApprovalAt: approvalAt };
+  if (approvalAt) approved.add(next);
+  const all = [...envelope.records, next];
+  const ordinary = all.filter(entry => !approved.has(entry)).slice(-MAX_DECISIONS);
   // Keep the active Goal's authorized intake route when ordinary receipts roll over.
   const origin = activeGoalId
     ? findMaterialOrigin(envelope.records, activeGoalId) ?? findResearchOrigin(envelope.records, activeGoalId)
     : undefined;
-  if (origin && !records.includes(origin)) records.splice(0, 1, origin);
+  if (origin && !approved.has(origin) && !ordinary.includes(origin)) ordinary.splice(0, 1, origin);
+  const keep = new Set([...approved, ...ordinary]);
+  const records = all.filter(entry => keep.has(entry));
   return { active: [...active.filter(entry => !isDecisionEnvelope(entry)), { ...envelope, records }], decision };
 }
 
@@ -211,6 +254,35 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
 
   getOwnerPublicResearchDigest(goalId: string): string | null {
     return ownerPublicResearchDigest(this.compass.getState().active, goalId);
+  }
+
+  taskCompletionAuthorizationForGoal(record: GoalRecord, context: readonly unknown[], scopeId: string) {
+    const goal = compassGoalToLoopGoal(record);
+    const owner = ownerExecutionIntake(context);
+    const createdAt = Date.parse(record.createdAt);
+    if (!Number.isFinite(createdAt)) return undefined;
+    if (owner?.intakeId === undefined) {
+      // A pre-intake Goal can retain only the original instruction and deadline.
+      if (record.updatedAt !== record.createdAt) return undefined;
+      return createTaskCompletionAuthorization(goal.description?.trim() || goal.title,
+        { scopeId, now: new Date(createdAt) });
+    }
+    const accepted = acceptedOwnerExecution(this.read().records, goal, owner);
+    const issuedAt = Date.parse(accepted ? completionApprovalAt(accepted) ?? "" : "");
+    if (!Number.isFinite(issuedAt) || issuedAt < createdAt) return undefined;
+    return createTaskCompletionAuthorization(owner.text, { scopeId, now: new Date(issuedAt) });
+  }
+
+  canReplaceExecutionContext(record: GoalRecord, saved: GoalExecutionContextRecord, context: readonly unknown[]): boolean {
+    const previous = ownerExecutionIntake(saved.context), proposed = ownerExecutionIntake(context);
+    if (previous?.intakeId === undefined || proposed?.intakeId === undefined) return true;
+    const goal = compassGoalToLoopGoal(record);
+    const receipts = this.read().records;
+    const next = acceptedOwnerExecution(receipts, goal, proposed);
+    if (!next) return false;
+    const current = acceptedOwnerExecution(receipts, goal, previous);
+    // A rolled-off non-approval can only be replaced by a later accepted intake.
+    return current ? receipts.indexOf(next) > receipts.indexOf(current) : Date.parse(next.updatedAt) > Date.parse(saved.updatedAt);
   }
 
   async createGoalAndPut(

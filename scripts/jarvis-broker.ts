@@ -142,7 +142,8 @@ const deviceDevelopmentIntake = new DeviceDevelopmentIntake({
     const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
     if (decision.goalId && !existingRun) await workRuns.put(createQueuedWorkRun(decision.goalId));
     const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
-    if (!terminal) scheduleGoalExecution(decision, [{ source: "trusted-device-development-intake", text: request.text, intent: decision.resolution.intent, ...request.sourceContext }]);
+    if (!terminal) scheduleGoalExecution(decision, [{ ...request.sourceContext, source: "trusted-device-development-intake",
+      text: request.text, intent: decision.resolution.intent, intakeId: decision.resolution.intake.id }]);
     return { goalId: decision.goalId, action: decision.action };
   },
 });
@@ -305,14 +306,14 @@ function scheduleLocalExecutorRetry(
   localExecutorRetryTimers.set(goalId, timer);
 }
 
-function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
+function dispatchLocalGoalExecution(decision: GoalControllerDecision): boolean {
   if (shuttingDown || compass.getState().status === "PAUSED") return false;
   if (decision.action !== "CONTINUE_GOAL" || !decision.goalId || expiredTrackedRepairHoldForGoalId(decision.goalId)) return false;
-  if (context.length) goalExecutionContexts.put(decision.goalId, context);
   const pendingRetry = localExecutorRetryTimers.get(decision.goalId);
   if (pendingRetry) { clearTimeout(pendingRetry); localExecutorRetryTimers.delete(decision.goalId); }
   if (activeGoalExecutions.has(decision.goalId)) return true;
   const goalId = decision.goalId;
+  const context = goalExecutionContexts.get(goalId);
   const receiptWake = decision.resolution.reason === receiptWakeReason;
   // Run autonomous continuation outside the Broker process. Goal execution can
   // perform many bounded cycles and synchronous local checks; keeping it in a
@@ -364,8 +365,8 @@ function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: u
 }
 const residentGoalScheduling = createBrokerResidentGoalScheduling({
   authority: createCompassResidentExecutionAuthority({ compassPath }),
-  async dispatchLocal(decision, context) {
-    if (!dispatchLocalGoalExecution(decision, context)) return false;
+  async dispatchLocal(decision) {
+    if (!dispatchLocalGoalExecution(decision)) return false;
     const child = activeGoalExecutions.get(decision.goalId!);
     if (!child) return false;
     return await new Promise<boolean>(resolve => {
@@ -392,7 +393,12 @@ function canScheduleGoalExecution(goalId: string): boolean {
     && !expiredTrackedRepairHoldForGoalId(goalId);
 }
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
-  if (decision.action !== "CONTINUE_GOAL" || !decision.goalId || !canScheduleGoalExecution(decision.goalId)) return false;
+  if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
+  if (residentGoalScheduling.kind === "compass" && context.length) {
+    const saved = goalExecutionContexts.getRecord(decision.goalId), goal = compass.getGoal();
+    if (!saved || (goal && goalDecisions.canReplaceExecutionContext(goal, saved, context))) goalExecutionContexts.put(decision.goalId, context);
+  }
+  if (!canScheduleGoalExecution(decision.goalId)) return false;
   if (residentGoalScheduling.isPending(decision.goalId) || activeGoalExecutions.has(decision.goalId)) return true;
   void residentGoalScheduling.schedule(decision, context).catch(error => console.error("[goriq-goal] scheduling_failed", error instanceof Error ? error.message : "unknown"));
   return true;
@@ -1126,7 +1132,8 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         }
         if (decision.goalId && !existingRun && !materialGoal) await workRuns.put(createQueuedWorkRun(decision.goalId));
         const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
-        const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text, intent: decision.resolution.intent }]);
+        const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text,
+          intent: decision.resolution.intent, intakeId: decision.resolution.intake.id }]);
         return json(response, 202, {
           accepted: true,
           executionScheduled,
