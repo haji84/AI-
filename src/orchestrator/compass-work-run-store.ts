@@ -45,7 +45,10 @@ export class CompassWorkRunStore implements WorkRunStore {
     return readStoredWorkRun(this.compass.getState().active, goalId);
   }
 
-  async put(state: WorkRunState) {
-    this.compass.updateActive(active => replaceWorkRun(active, state, active.find(isEnvelope)));
+  async put(state: WorkRunState, guard?: (active: unknown[]) => void) {
+    this.compass.updateActive(active => {
+      guard?.(active);
+      return replaceWorkRun(active, state, active.find(isEnvelope));
+    });
   }
 }

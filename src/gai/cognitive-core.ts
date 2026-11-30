@@ -9,6 +9,8 @@ import type { WorkStateStore } from "../orchestrator/work-state.ts";
 import { CognitiveStateStore, assertCognitiveSafe, cognitiveDigest, type CognitiveState, type CognitivePartition, type CognitiveSource } from "./cognitive-state.ts";
 import { validateBrainDecision, type PrimaryBrainAdapter, type PrimaryBrainContext, type PrimaryBrainDecision, type ExternalExpertProvider } from "./primary-brain.ts";
 import type { PersistentWorldModel } from "./world-model.ts";
+import { PUBLIC_RESEARCH_CAPABILITY } from "./cognitive-public-research-outcomes.ts";
+import { resourceWaitExhausted } from "../orchestrator/development-resource-wait.ts";
 
 export interface CognitiveCandidate {
   id: string; kind: "deterministic" | "skill" | "experiment" | "research";
@@ -69,6 +71,14 @@ function candidateValid(c: CognitiveCandidate): boolean {
   return Boolean(c && typeof c.id === "string" && c.id.length > 0 && c.id.length <= 200 && c.action && c.action.capability?.trim() && ["low", "medium", "high"].includes(c.action.risk));
 }
 
+function researchRetryPermits(pending: NonNullable<CognitiveState["pending_action"]>, action: ProposedAction): boolean {
+  const now = new Date();
+  return Boolean(pending.researchRetry && pending.researchSelection && !pending.researchAcquisition
+    && action.capability === PUBLIC_RESEARCH_CAPABILITY && action.id === pending.actionId && action.risk === "low"
+    && !action.irreversible && !action.externalSideEffect && pending.fingerprint === cognitiveActionFingerprint(action)
+    && !resourceWaitExhausted(pending.researchRetry.wait, now) && now.getTime() >= Date.parse(pending.researchRetry.wait.retryAt));
+}
+
 /** Planner and learning decorators around GoalDrivenLoop, not a second execution authority. */
 export class CognitiveCore implements Planner, ContextSource {
   readonly name = "goriq-cognitive-state";
@@ -96,6 +106,16 @@ export class CognitiveCore implements Planner, ContextSource {
     if (!state.pending_action && this.options.completion && await this.options.completion(state, input.goal, input.context)) return null;
     const raw = await this.options.candidates(input);
     if (!Array.isArray(raw) || raw.length > 64 || !raw.every(candidateValid) || new Set(raw.map(c => c.id)).size !== raw.length) throw new Error("invalid host cognitive candidate catalog");
+    const pending = state.pending_action;
+    if (pending?.researchRetry) {
+      const candidate = raw.find(candidate => candidate.id === pending.actionId && !candidate.requiresExternalAI);
+      const action = candidate && { ...candidate.action, completesBoundedCommand: false };
+      if (!action || !researchRetryPermits(pending, action) || this.options.evaluationPlan || state.attempts.length >= this.options.maxActions!) {
+        throw Error("Pending public research retry no longer matches the authorized action");
+      }
+      this.selection = { id: pending.actionId, source: pending.researchSelection!, started: Date.now(), externalCalls: 0 };
+      return action;
+    }
     const recall = this.options.learning ? await this.options.learning.recall({ partition: this.options.partition, goalId: this.options.goalId, task: input.goal.title, environment: this.options.environment }) : noRecall();
     assertCognitiveSafe(recall);
     const avoided = new Set([...recall.avoidActionIds, ...state.attempts.filter(a => !a.verified && a.environment === this.options.environment).map(a => a.actionId)]);
@@ -263,8 +283,18 @@ export class CognitiveCore implements Planner, ContextSource {
       if (!state) throw new Error("cognitive state missing before execution");
       if (this.selection.source !== "degraded") {
         if (this.options.evaluationPlan && !this.options.evaluationPlan.actions.some(a => a.actionId === this.selection!.id && a.fingerprint === cognitiveActionFingerprint(action))) throw Error("Evaluation execution action binding changed");
-        if (state.pending_action) return { actionId: action.id, ok: false, summary: "Prior action outcome requires reconciliation", blocker: "cognitive_pending_action" };
-        await this.options.state.save({ ...state, pending_action: { actionId: this.selection.id, ...(this.selection.learningOperation ? { learningOperation: this.selection.learningOperation } : {}), fingerprint: cognitiveActionFingerprint(action), startedAt: new Date().toISOString() } }, state.revision);
+        if (state.pending_action) {
+          if (!researchRetryPermits(state.pending_action, action)) return { actionId: action.id, ok: false, summary: "Prior action outcome requires reconciliation", blocker: "cognitive_pending_action" };
+          // Consume the observed retry authorization before the request. An
+          // interrupted dispatch retains the ordinary unknown-outcome guard.
+          await this.options.state.save({ ...state, pending_action: { ...state.pending_action, researchRetry: undefined } }, state.revision);
+        } else {
+          await this.options.state.save({ ...state, pending_action: {
+            actionId: this.selection.id, ...(this.selection.learningOperation ? { learningOperation: this.selection.learningOperation } : {}),
+            fingerprint: cognitiveActionFingerprint(action), startedAt: new Date().toISOString(),
+            ...(action.capability === PUBLIC_RESEARCH_CAPABILITY ? { researchSelection: this.selection.source } : {}),
+          } }, state.revision);
+        }
       }
       // If executor crashes, pending state remains and subsequent cycles cannot replay effects.
       return inner.execute(action, context);
