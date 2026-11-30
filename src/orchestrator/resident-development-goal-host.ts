@@ -26,6 +26,7 @@ import type { ContextItem, Goal } from "./goal-loop.ts";
 import type { TaskCompletionAuthorization } from "./task-authorization.ts";
 import {
   RESIDENT_SEQUENCE_EVIDENCE_KIND,
+  assertResidentDevelopmentSequenceActive,
   residentDevelopmentSequenceDigest,
   residentDevelopmentGoalDigest,
   residentDevelopmentSequenceJobId,
@@ -164,6 +165,7 @@ export class ResidentDevelopmentGoalHost {
     await input.assertExecutionAuthority?.();
     await this.admission?.assertAuthority({ goalId: input.goalId, goal: input.goal, writer: input.writer });
     input.writer?.assertHeld();
+    if (this.planning.sequence) assertResidentDevelopmentSequenceActive(this.planning.sequence);
   }
 
   async run(input: ResidentDevelopmentRunInput): Promise<BoundedRunReport> {

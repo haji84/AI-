@@ -14,7 +14,7 @@ import { ResidentExecutionStop } from "./resident-development-admission.ts";
 import type { DevelopmentJob } from "./development-job.ts";
 import type { DevelopmentChangeSet } from "./development-change-set.ts";
 import { createDevelopmentVerificationPlan, evaluateDevelopmentVerification } from "./development-verification-plan.ts";
-import { validateResidentDevelopmentSequence, type ResidentDevelopmentSequence } from "./resident-development-sequence.ts";
+import { assertResidentDevelopmentSequenceActive, validateResidentDevelopmentSequence, type ResidentDevelopmentSequence } from "./resident-development-sequence.ts";
 import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-runtime-files.ts";
 import { validateSignedLocalVerifierReceipt } from "./signed-local-verifier-receipt.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
@@ -75,7 +75,8 @@ export function assertTrackedRepairProfileExclusive(env:Record<string,string|und
       ||env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE||env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256))throw Error("TRACKED_REPAIR_MULTIPLE_RUNTIME_PROFILES");
 }
 
-export function readTrackedRepairManifest(env:Record<string,string|undefined>,goal?:Goal):{manifest:TrackedRepairManifest;pin:string}|null {
+/** Inspect the immutable pin and file bindings. Runtime creation uses the strict reader below. */
+export function inspectPinnedTrackedRepairManifest(env:Record<string,string|undefined>):{manifest:TrackedRepairManifest;pin:string}|null {
   const file=env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE?.trim(),pin=env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256?.trim();
   if(!file&&!pin)return null;
   if(!file||!isAbsolute(file)||!digest(pin))throw Error("TRACKED_REPAIR_MANIFEST_PIN_REQUIRED");
@@ -89,7 +90,7 @@ export function readTrackedRepairManifest(env:Record<string,string|undefined>,go
   const m=value as unknown as TrackedRepairManifest;
   validateTrackedRepairPromptContext(m.promptContext);
   if(!m.sequence||m.sequence.jobs?.length!==1||m.sequence.completionMode!=="verified-local-artifact"||m.sequence.maxRisk!=="low"
-    ||!Number.isFinite(Date.parse(m.sequence.expiresAt))||Date.parse(m.sequence.expiresAt)<=Date.now()
+    ||!digest(m.sequence.goalDigest)||typeof m.sequence.expiresAt!=="string"||!Number.isFinite(Date.parse(m.sequence.expiresAt))
     ||!isAbsolute(m.workspace??"")||!isAbsolute(m.baselineWorkspace??"")||contains(m.workspace,m.baselineWorkspace)||contains(m.baselineWorkspace,m.workspace)
     ||!path(m.targetPath)||!Array.isArray(m.trackedFiles)||!m.trackedFiles.length||m.trackedFiles.length>8
     ||m.trackedFiles.some(f=>!exact(f,"beforeSha256,path")||!path(f.path)||!digest(f.beforeSha256))
@@ -133,8 +134,16 @@ export function readTrackedRepairManifest(env:Record<string,string|undefined>,go
   if(hash(publicKey)!==m.verifier.publicKeySha256)throw Error("SIGNED_LOCAL_VERIFIER_PUBLIC_KEY_PIN_MISMATCH");
   if(!/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/.test(publicKey.toString("utf8"))
     ||createPublicKey(publicKey).asymmetricKeyType!=="ed25519")throw Error("TRACKED_REPAIR_PUBLIC_KEY_INVALID");
-  if(goal)validateResidentDevelopmentSequence(m.sequence,goal,{taskScopeId:m.sequence.taskScopeId,maxRisk:"low"});
   return {manifest:m,pin};
+}
+
+export function readTrackedRepairManifest(env:Record<string,string|undefined>,goal?:Goal):{manifest:TrackedRepairManifest;pin:string}|null {
+  const loaded=inspectPinnedTrackedRepairManifest(env);
+  if(!loaded)return null;
+  const {sequence}=loaded.manifest,now=Date.now();
+  assertResidentDevelopmentSequenceActive(sequence,now,"TRACKED_REPAIR_EXPIRED");
+  if(goal)validateResidentDevelopmentSequence(sequence,goal,{taskScopeId:sequence.taskScopeId,maxRisk:"low"},new Date(now));
+  return loaded;
 }
 
 export interface TrackedRepairRuntimeInput {env:Record<string,string|undefined>;runtimeRoot:string;compassPath:string;goal:Goal;
@@ -196,7 +205,7 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     if(existsSync(target)){if(hash(readBoundedRuntimeFile(target,131072))!==m.probe.sha256)throw Error("TRACKED_REPAIR_FROZEN_PROBE_CHANGED");}
     else writeFileSync(target,probe,{flag:"wx",mode:0o600});
   };
-  const scope=()=>{if(Date.parse(m.sequence.expiresAt)<=Date.now())throw Error("TRACKED_REPAIR_EXPIRED");};
+  const scope=()=>assertResidentDevelopmentSequenceActive(m.sequence,Date.now(),"TRACKED_REPAIR_EXPIRED");
   const redPath=(jobId:string)=>join(privateRoot,hash(jobId)+".red.json");
   const attemptSuffix=(attempt:number)=>attempt===1?"":"\0attempt:"+attempt;
   const preparedPath=(jobId:string,attempt=1)=>join(privateRoot,hash(jobId+attemptSuffix(attempt))+".prepared.json");

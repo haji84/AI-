@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { createResidentReceiptWakes } from "../src/orchestrator/resident-receipt-wakes.ts";
+import { createResidentReceiptWatch } from "../src/orchestrator/resident-receipt-wakes.ts";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -134,9 +134,145 @@ function trackedSequenceFixture(t:TestContext,cleanup=true){
   return {leaves,goal,goalId:goalWorkStateId(goal),manifest,env,repin,create,f};
 }
 
+for (const boundary of ["Broker", "executor"] as const) test(`an elapsed tracked approval keeps the same Job readable across the ${boundary} boundary`, {timeout:20000}, async t => {
+  const f = fixture(t, false, "valid", false);
+  let child: ChildProcess | undefined;
+  const stop = async () => {
+    if (child?.exitCode === null && child.signalCode === null) { const exited = once(child,"exit"); child.kill(); await exited; }
+  };
+  t.after(async () => { await stop(); rmSync(f.root,{recursive:true,force:true}); });
+  const db = new CompassStore(f.compassPath);
+  const goal = compassGoalToLoopGoal(db.setGoal({ title:f.goal.title, successCriteria:f.goal.successCriteria, constraints:f.goal.constraints }));
+  const goalId = goalWorkStateId(goal);
+  const run = { ...createQueuedWorkRun(goalId), phase:"RUNNING" as const, nextAction:"verification_wait" };
+  try { await new CompassWorkRunStore(db).put(run); } finally { db.close(); }
+  f.manifest.sequence.goalDigest = residentDevelopmentGoalDigest(goal);
+  f.repin();
+  await f.create({ goal }).run({ goalId, goal, context:[] });
+  const [job] = await f.jobs().getByGoal(goalId);
+  assert.equal(job?.phase, "VERIFYING");
+  const request = readFileSync(f.manifest.verifier.receiptFile + ".request.json");
+  const setStatus = (status: "READY" | "PAUSED") => {
+    const state = new CompassStore(f.compassPath);
+    try { state.updateState({status}); } finally { state.close(); }
+  };
+  setStatus("PAUSED");
+  const socket = createServer();
+  socket.listen(0, "127.0.0.1"); await once(socket, "listening");
+  const port = (socket.address() as {port:number}).port;
+  await new Promise<void>(resolve => socket.close(() => resolve()));
+  const appRoot = fileURLToPath(new URL("../", import.meta.url));
+  const launcherLog = join(f.root, "executor-started");
+  const clockExpired = join(f.root, "clock-at-deadline");
+  const expireInExecutor = join(f.root,"expire-in-executor");
+  const expiredExecutorExit = join(f.root,"expired-executor-exit");
+  const clock = Buffer.from(`
+    import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
+    const actualNow = Date.now;
+    const isExecutor = Boolean(process.env.JARVIS_GOAL_EXECUTION_GOAL_ID);
+    const deadlineInExecutor = isExecutor && existsSync(${JSON.stringify(expireInExecutor)});
+    if (isExecutor) appendFileSync(${JSON.stringify(launcherLog)}, 'executor started\\n');
+    if (deadlineInExecutor) process.once('exit', () => writeFileSync(${JSON.stringify(expiredExecutorExit)}, String(process.exitCode ?? 0)));
+    Date.now = () => {
+      if (deadlineInExecutor && !existsSync(${JSON.stringify(clockExpired)}) && new Error().stack?.includes('ResidentDevelopmentGoalHost.matches')) {
+        writeFileSync(${JSON.stringify(clockExpired)}, 'expiry after runtime construction inside executor');
+      }
+      return existsSync(${JSON.stringify(clockExpired)}) ? ${Date.parse(f.manifest.sequence.expiresAt)} : actualNow();
+    };
+  `).toString("base64");
+  const owner = "expired-tracked-fixture-owner";
+  let stderr = "";
+  const start = () => {
+    stderr = "";
+    child = spawn(process.execPath, [join(appRoot,"scripts","jarvis-broker.ts")], {
+      cwd:appRoot, windowsHide:true, stdio:["ignore","ignore","pipe"],
+      env:{ PATH:process.env.PATH??"", SystemRoot:process.env.SystemRoot??"", NODE_ENV:"test", ...f.env,
+        NODE_OPTIONS:`--import=data:text/javascript;base64,${clock}`, GORIQ_VERIFIER_RECEIPT_POLL_MS:"1000",
+        JARVIS_BROKER_HOST:"127.0.0.1", JARVIS_BROKER_PORT:String(port), JARVIS_OWNER_TOKEN:owner,
+        JARVIS_DB_PATH:join(f.root,"broker.sqlite"), JARVIS_COMPASS_DB_PATH:f.compassPath },
+    });
+    child.stderr?.on("data", bytes => { stderr = (stderr + bytes).slice(-3000); });
+  };
+  const url = `http://127.0.0.1:${port}/api/jarvis/admin`;
+  const headers = { Authorization:`Bearer ${owner}`, "Content-Type":"application/json" };
+  const inspect = async () => {
+    let status: Response | undefined;
+    const until = Date.now() + 5000;
+    while (!status && Date.now() < until) {
+      assert.equal(child?.exitCode, null, stderr);
+      try { status = await fetch(`${url}/work/${goalId}`, { headers, signal:AbortSignal.timeout(500) }); }
+      catch { await new Promise(resolve => setTimeout(resolve, 50)); }
+    }
+    assert.equal(status?.status, 200, stderr);
+    return await status!.json() as { run:typeof run; executionHold?:{reason:string;expiresAt:string}; jobReadback:{jobs:Array<{jobId:string;phase:string}>} };
+  };
+  start();
+  assert.equal((await inspect()).executionHold, undefined);
+  writeFileSync(boundary === "Broker" ? clockExpired : expireInExecutor, "fixture clock is at the pinned expiry");
+  const receipt = await fixtureReceipt({ ...f, goalId }, f.manifest.verifier.receiptFile);
+  setStatus("READY");
+  if (boundary === "executor") {
+    const limit = Date.now() + 5000;
+    while (!existsSync(expiredExecutorExit) && Date.now() < limit) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.match(readFileSync(clockExpired,"utf8"), /inside executor/);
+    assert.equal(readFileSync(expiredExecutorExit,"utf8"),"76");
+  }
+  const expectedHold = { reason:"TRACKED_REPAIR_SCOPE_EXPIRED", expiresAt:f.manifest.sequence.expiresAt };
+  const halted = await inspect();
+  assert.deepEqual(halted.executionHold, expectedHold);
+  if (boundary === "Broker") assert.deepEqual(halted.run, run);
+  else {
+    assert.equal(halted.run.phase,"RUNNING");
+    assert.deepEqual(halted.run.blockers,[]);
+  }
+  await new Promise(resolve => setTimeout(resolve, 1150));
+  await stop();
+  start();
+  const body = await inspect();
+  assert.deepEqual(body.run, halted.run);
+  assert.deepEqual(body.executionHold, expectedHold);
+  assert.equal(body.jobReadback.jobs[0]?.jobId, job?.jobId);
+  assert.equal(body.jobReadback.jobs[0]?.phase, "VERIFYING");
+  assert.equal((await fetch(`${url}/work/${goalId}`)).status, 401);
+  const direct = await fetch(`${url}/cognitive`, { method:"POST", headers, body:JSON.stringify({goalId}) });
+  assert.equal(direct.status, 409);
+  assert.equal((await direct.json()).code, "TRACKED_REPAIR_SCOPE_EXPIRED");
+  await new Promise(resolve => setTimeout(resolve, 1150));
+  if (boundary === "Broker") assert.equal(existsSync(launcherLog), false);
+  else assert.equal(readFileSync(launcherLog,"utf8"), "executor started\n");
+  assert.deepEqual(await f.jobs().getByGoal(goalId), [job]);
+  assert.deepEqual(readFileSync(f.manifest.verifier.receiptFile + ".request.json"), request);
+  assert.equal(readFileSync(f.manifest.verifier.receiptFile, "utf8"), receipt.bytes);
+});
+
+test("a pinned expired sequence exposes a closed scope while a bad pin or deadline stays invalid", async t => {
+  const f = trackedSequenceFixture(t);
+  const runtimeRoot = join(f.f.root,"runtime");
+  const { trackedScope, wakes } = createResidentReceiptWatch(f.env, runtimeRoot);
+  assert.equal(wakes.length, 2);
+  assert.deepEqual(trackedScope, { goalDigest:f.manifest.sequence.goalDigest, expiresAt:f.manifest.sequence.expiresAt });
+  const expiresAt = "2000-01-01T00:00:00.000Z";
+  f.manifest.sequence.expiresAt = expiresAt;
+  for (const [index, leaf] of f.leaves.entries()) {
+    leaf.manifest.sequence.expiresAt = expiresAt;
+    leaf.repin();
+    f.manifest.repairs[index]!.manifestSha256 = leaf.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256;
+  }
+  f.repin();
+  assert.throws(() => createResidentReceiptWatch({...f.env, GORIQ_TRACKED_REPAIR_SEQUENCE_SHA256:"f".repeat(64)}, runtimeRoot), /TRACKED_SEQUENCE_PIN_MISMATCH/);
+  assert.deepEqual(createResidentReceiptWatch(f.env, runtimeRoot), { wakes:[], trackedScope:{ goalDigest:f.manifest.sequence.goalDigest, expiresAt } });
+  await assert.rejects(f.create(), /TRACKED_REPAIR_EXPIRED/);
+  f.manifest.repairs[0]!.manifestSha256 = "f".repeat(64);
+  f.repin();
+  assert.throws(() => createResidentReceiptWatch(f.env, runtimeRoot), /TRACKED_REPAIR_MANIFEST_PIN_MISMATCH/);
+  f.manifest.sequence.expiresAt = "invalid";
+  f.repin();
+  assert.throws(() => createResidentReceiptWatch(f.env, runtimeRoot), /TRACKED_SEQUENCE_SCOPE_INVALID/);
+});
+
 test("tracked sequence reuses one Goal authority and starts a real source successor only after verified predecessor",async t=>{
   const f=trackedSequenceFixture(t),input={goalId:f.goalId,goal:f.goal,context:[]};
-  assert.equal(createResidentReceiptWakes(f.env,join(f.f.root,"runtime")).length,2,"both declared receipts must wake the existing runtime");
+  assert.equal(createResidentReceiptWatch(f.env,join(f.f.root,"runtime")).wakes.length,2,"both declared receipts must wake the existing runtime");
   await (await f.create()).run(input);assert.equal(f.f.counts().calls,1);
   assert.equal((await f.f.jobs().getByGoal(f.goalId)).length,1);
   await (await f.create()).run(input);assert.equal(f.f.counts().calls,1,"restart cannot repeat a prepared inference");
@@ -175,7 +311,7 @@ test("tracked sequence refuses changed pins, reused workspaces, receipts and mis
 
 test("tracked sequence rejects competing profiles instead of silently selecting another controller",t=>{
   const f=trackedSequenceFixture(t);
-  assert.throws(()=>createResidentReceiptWakes({...f.env,...f.leaves[0]!.env},join(f.f.root,"runtime")),/MULTIPLE_RUNTIME_PROFILES/);
+  assert.throws(()=>createResidentReceiptWatch({...f.env,...f.leaves[0]!.env},join(f.f.root,"runtime")),/MULTIPLE_RUNTIME_PROFILES/);
 });
 
 test("tracked sequence rejects Windows namespace aliases of another Job's workspace or receipt",{skip:process.platform!=="win32"},async t=>{
@@ -479,7 +615,7 @@ test("a signed syntax failure gives the restarted Builder a bounded diagnosis fo
 
 test("tracked recovery watches each pinned receipt and refuses path aliases before inference",t=>{
   const f=recoveryFixture(t);
-  assert.deepEqual(createResidentReceiptWakes(f.env,process.cwd()).map(w=>w.path),[f.manifest.verifier.receiptFile,f.recoveryReceipt]);
+  assert.deepEqual(createResidentReceiptWatch(f.env,process.cwd()).wakes.map(w=>w.path),[f.manifest.verifier.receiptFile,f.recoveryReceipt]);
   const attempts=(f.manifest as TrackedRepairManifest & {recoveryAttempts:Array<{workspace:string;receiptFile:string}>}).recoveryAttempts;
   attempts[0]!.receiptFile=f.root+"/alias/../receipt.json";f.repin();
   assert.throws(()=>f.create(),/OVERLAP/);assert.equal(f.repairCalls(),0);
@@ -646,7 +782,7 @@ test("tracked recovery refuses dirty pre-provisioned workspaces before inference
 });
 
 test("tracked repair profile is selected fail-closed before a Broker can ignore an incomplete host pin",()=>{
-  assert.throws(()=>createResidentReceiptWakes({GORIQ_TRACKED_REPAIR_MANIFEST_FILE:"/tmp/not-configured.json"},process.cwd()),/TRACKED_REPAIR_MANIFEST_PIN_REQUIRED/);
+  assert.throws(()=>createResidentReceiptWatch({GORIQ_TRACKED_REPAIR_MANIFEST_FILE:"/tmp/not-configured.json"},process.cwd()),/TRACKED_REPAIR_MANIFEST_PIN_REQUIRED/);
 });
 
 test("real durable host performs trusted RED then one bounded edit and waits for a bound receipt",async t=>{

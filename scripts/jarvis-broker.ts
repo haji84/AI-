@@ -18,7 +18,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createResidentReceiptWakes, residentReceiptPollIntervalMs } from "../src/orchestrator/resident-receipt-wakes.ts";
+import { createResidentReceiptWatch, residentReceiptPollIntervalMs } from "../src/orchestrator/resident-receipt-wakes.ts";
 import { OwnerInvitationStore, INVITATION_PREFIX } from "../src/jarvis/owner-invitation.ts";
 import { generateOwnerRecoveryCode, OwnerRecoveryRejectedError, TrustedDeviceRegistry } from "../src/jarvis/trusted-device-registry.ts";
 import { GoogleOwnerStateRegistry } from "../src/jarvis/google-owner-state-registry.ts";
@@ -45,6 +45,8 @@ import { WorkerRemoteMailbox } from "../src/jarvis/worker-remote-mailbox.ts";
 import { remoteDeviceInventory } from "../src/jarvis/remote-device-inventory.ts";
 import { PendingEnrollment } from "../src/jarvis/pending-enrollment.ts";
 import { CompassStore } from "../src/compass/store.ts";
+import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
+import { goalWorkStateId } from "../src/orchestrator/work-state-integration.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
 import { GoalControllerRuntime, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
@@ -305,8 +307,8 @@ function scheduleLocalExecutorRetry(
 
 function dispatchLocalGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (shuttingDown || compass.getState().status === "PAUSED") return false;
-  if (decision.goalId && context.length) goalExecutionContexts.put(decision.goalId, context);
-  if (decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
+  if (decision.action !== "CONTINUE_GOAL" || !decision.goalId || expiredTrackedRepairHoldForGoalId(decision.goalId)) return false;
+  if (context.length) goalExecutionContexts.put(decision.goalId, context);
   const pendingRetry = localExecutorRetryTimers.get(decision.goalId);
   if (pendingRetry) { clearTimeout(pendingRetry); localExecutorRetryTimers.delete(decision.goalId); }
   if (activeGoalExecutions.has(decision.goalId)) return true;
@@ -386,7 +388,8 @@ function canScheduleGoalExecution(goalId: string): boolean {
   if (shuttingDown || goalDecisions.isOwnerMaterialGoal(goalId)) return false;
   if (residentGoalScheduling.kind !== "compass") return true;
   const state = compass.getState();
-  return state.status !== "PAUSED" && !isPublicResearchWaitPaused(readStoredWorkRun(state.active, goalId));
+  return state.status !== "PAUSED" && !isPublicResearchWaitPaused(readStoredWorkRun(state.active, goalId))
+    && !expiredTrackedRepairHoldForGoalId(goalId);
 }
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (decision.action !== "CONTINUE_GOAL" || !decision.goalId || !canScheduleGoalExecution(decision.goalId)) return false;
@@ -838,6 +841,8 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         }
         if (method === "POST") {
           if (body.length > 512 || Object.keys(payload).some(k => k !== "goalId") || typeof payload.goalId !== "string") return json(response, 400, { message: "Invalid bounded cognitive request" });
+          const hold = expiredTrackedRepairHoldForGoalId(payload.goalId);
+          if (hold) return json(response, 409, { code: hold.reason, expiresAt: hold.expiresAt, message: "実行承認の期限が切れています。" });
           const outcome = await (await getCognitive()).continue(payload.goalId);
           if (outcome.stopReason === "goal_complete") setImmediate(requestApprovedNextWorkDrain);
           return json(response, 200, outcome);
@@ -907,8 +912,11 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
       const after = (await registry.listActive())[0];
       const current = expectedGoalDigest !== null && after?.goalId === goalId
         && residentDevelopmentGoalDigest(after.goal) === expectedGoalDigest;
+      const executionHold = current && residentGoalScheduling.kind === "compass" && !["COMPLETED", "FAILED", "BLOCKED", "HUMAN_GATE"].includes(run.phase)
+        ? expiredTrackedRepairHold(expectedGoalDigest) : null;
       return json(response, 200, {
         run, progress: workRunProgress(run), completion,
+        ...(executionHold ? { executionHold } : {}),
         goalAuthority: {
           kind: current ? "CURRENT_COMPASS_GOAL" : "HISTORICAL_WORK_RUN",
           goalId, current,
@@ -1447,14 +1455,33 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
 const server = createServer((request, response) => {
   handler(request, response).catch((error) => { console.error("[jarvis-broker] request failed", error); json(response, 500, { message: error instanceof Error ? error.message : "internal error" }); });
 });
-const verifierReceiptWakes = createResidentReceiptWakes(process.env, process.cwd());
+const { wakes: verifierReceiptWakes, trackedScope } = createResidentReceiptWatch(process.env, process.cwd());
 const verifierReceiptPollMs = residentReceiptPollIntervalMs(process.env);
 let verifierReceiptTimer: NodeJS.Timeout | undefined;
 let inspectingVerifierReceipts = false;
 
+function trackedRepairScopeElapsed(): boolean {
+  return trackedScope !== null && Date.parse(trackedScope.expiresAt) <= Date.now();
+}
+function expiredTrackedRepairHold(goalDigest: string | null) {
+  return trackedScope && goalDigest === trackedScope.goalDigest && trackedRepairScopeElapsed()
+    ? { reason: "TRACKED_REPAIR_SCOPE_EXPIRED", expiresAt: trackedScope.expiresAt } : null;
+}
+function expiredTrackedRepairHoldForGoalId(goalId: string) {
+  if (!trackedRepairScopeElapsed()) return null;
+  const record = compass.getGoal();
+  const goal = record ? compassGoalToLoopGoal(record) : null;
+  return goal && goalWorkStateId(goal) === goalId ? expiredTrackedRepairHold(residentDevelopmentGoalDigest(goal)) : null;
+}
+
 // Receipt bytes wake an accepted non-terminal Goal. The executor independently
 // checks the signature, artifact binding and all execution gates.
 function inspectVerifierReceipts(expectedGoalId?: string): void {
+  if (trackedRepairScopeElapsed()) {
+    if (verifierReceiptTimer) clearInterval(verifierReceiptTimer);
+    verifierReceiptTimer = undefined;
+    return;
+  }
   if (shuttingDown || inspectingVerifierReceipts || activeGoalExecutions.size > 0) return;
   inspectingVerifierReceipts = true;
   void (async () => {
@@ -1500,7 +1527,7 @@ server.listen(port, host, () => {
   // A Broker restart must resume it without another owner message.
   void (async () => {
     const active = (await new CompassGoalRegistryAdapter(compass).listActive())[0];
-    if (!active || compass.getState().status === "PAUSED") return;
+    if (!active || compass.getState().status === "PAUSED" || expiredTrackedRepairHold(residentDevelopmentGoalDigest(active.goal))) return;
     const run = await workRuns.getByGoal(active.goalId);
     if (!run || !["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].includes(run.phase)) return;
     if (await resourceWaitScheduler.arm(active.goalId)) return;
