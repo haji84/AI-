@@ -3,8 +3,9 @@ import { useState } from "react";
 type MaterialOutput = { id: string; format: string; criteria: string[] };
 type MaterialArchive = { goalId: string; title: string; retiredAt: string; outputs: MaterialOutput[] };
 type PublicResearchOutput = { id: string; format: "csv" | "md"; filename: string };
+type PublicResearchArchive = { goalId: string; title: string; retiredAt: string; outputs: PublicResearchOutput[] };
 const materialFormatLabel: Record<string,string> = { text:"テキスト","workbook-json":"Excel","document-json":"Word" };
-export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:MaterialOutput[]} | null; materialArchives?:MaterialArchive[]; publicResearchOutputs?:PublicResearchOutput[] };
+export type MaterialSnapshot = { goalId: string | null; goalDigest: string | null; busy: boolean; materialIntakeEnabled: boolean; criteria: {id:string;description:string}[]; materials: {id:string;outputs:MaterialOutput[]} | null; materialArchives?:MaterialArchive[]; publicResearchOutputs?:PublicResearchOutput[]; publicResearchArchives?:PublicResearchArchive[] };
 type Draft = { name:string;content:string;format:"text"|"workbook-json"|"document-json";criteria:string[] };
 export default function CognitiveMaterials({state,disabled,onSaved}:{state:MaterialSnapshot;disabled:boolean;onSaved:()=>Promise<unknown>}) {
  const [drafts,setDrafts]=useState<Draft[]>([]),[ack,setAck]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
@@ -42,7 +43,8 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
  }
  const archives=state.materialArchives??[];
  const publicResearchOutputs=state.publicResearchOutputs??[];
- if(!state.materialIntakeEnabled&&!archives.length&&!publicResearchOutputs.length)return null;
+ const researchArchives=state.publicResearchArchives??[];
+ if(!state.materialIntakeEnabled&&!archives.length&&!publicResearchOutputs.length&&!researchArchives.length)return null;
  const currentGoalId=state.goalId;
  return <section aria-label="ローカル作業の材料">
   {state.materialIntakeEnabled&&<><h3>材料から成果物を作る</h3>
@@ -70,6 +72,16 @@ export default function CognitiveMaterials({state,disabled,onSaved}:{state:Mater
     <h4>{archive.title}</h4>
     <p className="muted">切替日時 <time dateTime={archive.retiredAt}>{new Date(archive.retiredAt).toLocaleString("ja-JP")}</time></p>
     <ul>{archive.outputs.map(o=><li key={o.id}>{o.id}（{materialFormatLabel[o.format]??o.format}） <button className="button secondary" type="button" disabled={busy} aria-label={`${archive.title}の${o.id}を取得`} onClick={()=>void download(archive.goalId,o.id)}>成果物を取得</button></li>)}</ul>
+   </div>)}
+  </section>}
+  {researchArchives.length>0&&<section aria-label="過去の公開調査の検証済み成果物">
+   <h3>過去の公開調査の検証済み成果物</h3>
+   {researchArchives.map(archive=><div key={archive.goalId}>
+    <h4>{archive.title}</h4>
+    <p className="muted">切替日時 <time dateTime={archive.retiredAt}>{new Date(archive.retiredAt).toLocaleString("ja-JP")}</time></p>
+    <ul>{archive.outputs.map(output=><li key={output.id}>{output.filename}{" "}
+     <button className="button secondary" type="button" disabled={busy} aria-label={`${archive.title}の${output.filename}を取得`} onClick={()=>void download(archive.goalId,output.id)}>成果物を取得</button>
+    </li>)}</ul>
    </div>)}
   </section>}
   <p role="status" aria-live="polite">{message}</p>
