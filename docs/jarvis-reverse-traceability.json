@@ -1614,7 +1614,7 @@
     },
     {
       "path": "src/app/api/jarvis/work/[goalId]/route.ts",
-      "sha256": "4cbedf68fe68e816561c774f5f534d04e525aec7bd8920c3a16500721f6c84d3",
+      "sha256": "bc62182dec6d6a524272d614726499c1cfa9e15355a8455260c199560642d4f9",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -2923,7 +2923,7 @@
     },
     {
       "path": "src/app/owner-auth.ts",
-      "sha256": "bd781e423ecdb94e891f42e9601672cc3e1fad2201f4f11a2b7a12a7de17ac29",
+      "sha256": "6cbe016adfbd376f40406ca478ad8cc3806582b1db62d37d17965fedb97f0015",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-005",
@@ -6773,7 +6773,7 @@
     },
     {
       "path": "src/app/api/jarvis/state-backups/route.ts",
-      "sha256": "1cb79a94843a20c2226a6816d1adb9c6c413fab058d18c205387c236789c98ba",
+      "sha256": "8432cc0c7f41a1e599e1dd69160ecfc3d9c534b29344d95199cbf5f14baaf7b0",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OPS-015",

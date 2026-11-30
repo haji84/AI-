@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { OWNER_SESSION_COOKIE } from "../../../owner-auth.ts";
+import { isOwnerSameOrigin, OWNER_SESSION_COOKIE } from "../../../owner-auth.ts";
 import { jarvisBrokerFetch, jarvisOwnerSecret, requireJarvisOwner, verifyFreshTrustedOwnerSessionAccess } from "../broker.ts";
 import type { LocalStateBackupGeneration, LocalStateBackupListing } from "../../../../jarvis/local-state-backups.ts";
 
@@ -12,18 +12,6 @@ const COVERAGE = { included: ["broker-sqlite", "compass-sqlite"], excluded: ["pc
 const reply = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const timestamp = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) && Number.isFinite(Date.parse(value));
-
-function sameOrigin(request: Request): boolean {
-  try {
-    const internal = new URL(request.url), host = request.headers.get("host");
-    if (!["http:", "https:"].includes(internal.protocol)) return false;
-    // NextRequest normalizes loopback URL hostnames. Bind to the actual HTTP Host,
-    // never untrusted forwarded-host/proto headers; native Request can omit Host.
-    if (host !== null && (host.length > 512 || !/^(?:\[[0-9a-fA-F:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?::[0-9]{1,5})?$/.test(host))) return false;
-    const expected = host === null ? internal.origin : new URL(`${internal.protocol}//${host}`).origin;
-    return request.headers.get("origin") === expected && request.headers.get("sec-fetch-site") !== "cross-site";
-  } catch { return false; }
-}
 
 function generation(value: unknown): LocalStateBackupGeneration {
   if (!object(value) || typeof value.id !== "string" || !ID.test(value.id) || !timestamp(value.createdAt) || !["ready", "verified", "incomplete"].includes(String(value.status)) || value.activationAuthorized !== false || !Array.isArray(value.stores) || value.stores.length !== (value.status === "incomplete" ? 0 : 2)) throw new Error("invalid response");
@@ -67,7 +55,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   if (!(await requireJarvisOwner())) return reply({ code: "owner_required" }, 401);
-  if (!sameOrigin(request)) return reply({ code: "same_origin_required" }, 403);
+  if (!isOwnerSameOrigin(request)) return reply({ code: "same_origin_required" }, 403);
   // Display mode only restricts an already authenticated operation; it never grants authority.
   const mode = request.headers.get("x-jarvis-operation-mode");
   if (mode && mode !== "standard") return reply({ code: "read_only" }, 403);

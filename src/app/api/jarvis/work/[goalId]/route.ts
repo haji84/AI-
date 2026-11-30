@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";import { jarvisBrokerFetch,requireJarvisOwner } from "../../broker.ts";
 import { parsePublicResearchWaitRequest } from "../../../../../orchestrator/work-run-state.ts";
+import { isOwnerSameOrigin } from "../../../../owner-auth.ts";
 export async function GET(_request:Request,{params}:{params:Promise<{goalId:string}>}){if(!(await requireJarvisOwner()))return NextResponse.json({message:"オーナー認証が必要です"},{status:401});const{goalId}=await params;if(!goalId)return NextResponse.json({message:"Goal IDが必要です"},{status:400});try{const response=await jarvisBrokerFetch(`/api/jarvis/admin/work/${encodeURIComponent(goalId)}`);const body=await response.json().catch(()=>({message:"JARVISから不正な応答を受信しました"}));return NextResponse.json(body,{status:response.status})}catch(error){return NextResponse.json({message:"JARVIS Runtimeに接続できません",detail:error instanceof Error?error.message:"unknown error"},{status:503})}}
 
 export async function POST(request: Request, { params }: { params: Promise<{ goalId: string }> }) {
   if (!(await requireJarvisOwner())) return NextResponse.json({ message: 'オーナー認証が必要です' }, { status: 401 });
-  if (request.headers.get('origin') !== new URL(request.url).origin) return NextResponse.json({ message: '同じ画面からの操作が必要です' }, { status: 403 });
+  if (!isOwnerSameOrigin(request)) return NextResponse.json({ message: '同じ画面からの操作が必要です' }, { status: 403 });
   const { goalId } = await params;
   const raw = await request.text();
   if (!goalId || raw.length > 8192) return NextResponse.json({ message: '通知の表示情報が不正です' }, { status: 400 });
