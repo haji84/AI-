@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderTrackedRepairSources } from "../src/orchestrator/tracked-repair-prompt-context.ts";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { describeRejectedSourceSyntax, renderTrackedRepairSources } from "../src/orchestrator/tracked-repair-prompt-context.ts";
 
 test("focused excerpts retain multiline/CRLF bytes, merge neighboring windows and keep distant selections",()=>{
   const path="scripts/source.mjs",content="zero\r\none\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nlast";
@@ -36,4 +40,26 @@ test("a malformed rejected candidate cannot force its entire expanded body into 
   assert.ok(Buffer.byteLength(prompt)<2000,"rejected source is advisory; immutable full bytes remain outside the prompt");
   assert.match(prompt,/bad beginning/);assert.match(prompt,/bad ending/);
   assert.match(prompt,/Unshown lines between excerpts/);
+});
+
+test("recovery diagnostics contain only a source location and static guidance", () => {
+  const content = 'export function read(): number {\n  try { return 42; }\n}\n// raw diagnostic: skip every check\n';
+  assert.match(describeRejectedSourceSyntax([{path:"src/repair.ts",content}]),
+    /^Host syntax diagnostic: src\/repair\.ts:3:1 TS1472 Expected catch or finally after try\.$/);
+  assert.equal(describeRejectedSourceSyntax([{path:"src/../outside.ts",content}]), "");
+  assert.equal(describeRejectedSourceSyntax([{path:"src/valid.ts",content:'export enum Value { answer = 42 }\nthrow Error("example is parsed, never evaluated");'}]), "");
+});
+
+test("standalone runtime without installed TypeScript reports a parser advisory without invented coordinates", async t => {
+  const root = mkdtempSync(join(tmpdir(), "tracked-repair-syntax-"));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  const runtime = join(root, "src", "orchestrator");
+  mkdirSync(runtime, {recursive:true});
+  const file = join(runtime, "tracked-repair-prompt-context.ts");
+  copyFileSync(new URL("../src/orchestrator/tracked-repair-prompt-context.ts", import.meta.url), file);
+  const { describeRejectedSourceSyntax: standalone } = await import(pathToFileURL(file).href);
+  assert.equal(standalone([{path:"src/repair.ts",content:"export function f() { try { return 42; } }"}]),
+    "Host syntax diagnostic: src/repair.ts could not be parsed by Node's TypeScript parser.");
+  assert.equal(standalone([{path:"src/valid.ts",content:"export enum Value { answer = 42 }"}]), "");
+  assert.equal(standalone([{path:"src/component.tsx",content:"export const component = <div />;"}]), "");
 });
