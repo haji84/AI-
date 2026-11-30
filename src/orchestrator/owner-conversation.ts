@@ -20,16 +20,33 @@ const nonAdoptingText = /[?？]|(?:例えば|たとえば|example|例として|�
 const explicitAdoption = /^(?:仕様として追加|正式要件として採用|adopt requirement)[:：]\s*[^\n]+$/i;
 const featureChange = /(?:機能|仕様).+(?:追加|実装|変更|対応)(?:して|してください|してほしい|して欲しい)$/;
 const separateActionDirective = /(?:実装|修正|追加|変更|開発|デプロイ|リリース|公開|マージ|送信|アップロード|起動|停止|更新|実行)(?:して|し[、,。])|直して/;
-const artifactDirective = /(?:\b(?:Excel|Word|PDF|CSV)\b|エクセル|ワード|表|文書|報告書|レポート|資料|ファイル)\s*(?:に|で|を)\s*(?:取りまとめ|まとめ|作成し|作っ|生成し|書き出し|出力し|保存し)て/i;
+const artifactAction = /\s*(?:に|で|を)\s*(?:取りまとめ|まとめ|作成し|作っ|生成し|書き出し|出力し|保存し)て/;
+const artifactDirective = new RegExp(/(?:\b(?:Excel|Word|PDF|CSV)\b|エクセル|ワード|表|文書|報告書|レポート|資料|ファイル)/.source + artifactAction.source, "i");
+const csvMemoDirective = new RegExp(/\bCSV\s*と\s*メモ/.source + artifactAction.source, "i");
+const csvMemoResearchBlocker = /毎(?:朝|晩|夜|時|[月火水木金土日]曜)|定期|定例|繰り返し|都度|API\s*(?:キー|鍵)|シークレット|送って|転送|共有して/i;
 const artifactDirectiveEnd = /^(?:ください|ほしい|欲しい|[、,\s]*(?:(?:あと|後)(?:で|から)|その後)?[、,\s]*(?:(?:取得|ダウンロード|確認)できる|受け取れる)ようにして(?:ください|ほしい|欲しい)?)?$/;
 
-export function isArtifactWorkRequest(text: string): boolean {
- const clean = text.normalize("NFKC").trim().replace(/[!！。]+$/g, "");
- const directive = artifactDirective.exec(clean);
+function normalizeArtifactRequest(text: string): string {
+ return text.normalize("NFKC").trim().replace(/[!！。]+$/g, "");
+}
+
+function matchesArtifactDirective(clean: string, pattern: RegExp): boolean {
+ const directive = pattern.exec(clean);
  if (!directive || /[\n「」『』"'“”\x60]|毎回|毎日|毎週|毎月|定期的に|今後は|今後も/.test(clean)
    || nonAdoptingText.test(clean) || explicitAdoption.test(clean) || featureChange.test(clean)
    || separateActionDirective.test(clean.slice(0, directive.index)) || protectedRequirementReasons(clean).length) return false;
  return artifactDirectiveEnd.test(clean.slice(directive.index + directive[0].length).trim());
+}
+
+export function isArtifactWorkRequest(text: string): boolean {
+ return matchesArtifactDirective(normalizeArtifactRequest(text), artifactDirective);
+}
+
+/** Callers resolve the exact registered research contract before admitting work. */
+export function isPublicResearchWorkRequest(text: string): boolean {
+ const clean = normalizeArtifactRequest(text);
+ return matchesArtifactDirective(clean, artifactDirective)
+   || (!csvMemoResearchBlocker.test(clean) && matchesArtifactDirective(clean, csvMemoDirective));
 }
 
 export function resolveOwnerConversation(text:string,context:{records:OwnerRequirementRecord[];goalId:string|null;referenceId?:string}):ConversationResolution {

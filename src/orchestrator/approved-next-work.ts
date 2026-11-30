@@ -7,7 +7,7 @@ import { compassGoalToLoopGoal } from "./compass-state-store.ts";
 import { goalWorkStateId } from "./work-state-integration.ts";
 import { normalizeIntake, publicResearchIntakeDigest, type GoalContractSeed, type NormalizedIntake } from "./goal-controller-runtime.ts";
 import { canonicalRequirementBlockers } from "./owner-requirement-canonical.ts";
-import { isArtifactWorkRequest } from "./owner-conversation.ts";
+import { isArtifactWorkRequest, isPublicResearchWorkRequest } from "./owner-conversation.ts";
 import type { WorkState } from "./work-state.ts";
 
 const KIND="jarvis-approved-next-work",VERSION=1;
@@ -185,7 +185,7 @@ export class CompassApprovedNextWork {
    ||input.idempotencyKey!==undefined&&(typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||input.idempotencyKey.length>256)
    ||typeof input.expiresAt!=="string"||!Number.isFinite(Date.parse(input.expiresAt))||new Date(input.expiresAt).toISOString()!==input.expiresAt)throw Error("NEXT_WORK_INVALID");
   if (input.workKind === "owner-public-research") {
-   if (!research || input.goalContract !== undefined || !isArtifactWorkRequest(input.text) || !matchesPublicResearchRequest(research.goal.description, input.text)
+   if (!research || input.goalContract !== undefined || !isPublicResearchWorkRequest(input.text) || !matchesPublicResearchRequest(research.goal.description, input.text)
      || !/^[a-f0-9]{64}$/.test(research.contractDigest)
      || research.refreshFromGoalId !== (input.refreshResearch === true ? input.afterGoalId : undefined)
      || research.goalId !== goalWorkStateId(research.goal)) throw Error("NEXT_WORK_PUBLIC_RESEARCH_NOT_ADMITTED");
