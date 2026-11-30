@@ -77,12 +77,12 @@ export class CognitiveService {
         .filter(entry => entry.goalId !== goalId).reverse()
         .map(({ goalId, record, retiredAt, material }) => ({ goalId, title: record.title, retiredAt,
           outputs: material.outputs.map(({ id, format, criteria }) => ({ id, format, criteria })) })) : [];
-      let materialSuccessors: Array<Pick<ApprovedNextWorkRecord, "id" | "afterGoalId" | "targetGoalId" | "status" | "expiresAt">> | null = [];
+      let materialSuccessors: Array<Pick<ApprovedNextWorkRecord, "id" | "afterGoalId" | "targetGoalId" | "status" | "expiresAt" | "holdReason">> | null = [];
       if (this.options.materialIntake && goalId) {
         try {
           materialSuccessors = new CompassApprovedNextWork(compass).list(control.active)
             .filter(entry => entry.afterGoalId === goalId || entry.targetGoalId === goalId)
-            .map(({ id, afterGoalId, targetGoalId, status, expiresAt }) => ({ id, afterGoalId, targetGoalId, status, expiresAt }));
+            .map(({ id, afterGoalId, targetGoalId, status, expiresAt, holdReason }) => ({ id, afterGoalId, targetGoalId, status, expiresAt, holdReason }));
         } catch { materialSuccessors = null; }
       }
       const goalRefinementAvailable = Boolean(this.options.materialIntake && goal && goalId && !configurationBlocker && !goal.successCriteria.length && !state

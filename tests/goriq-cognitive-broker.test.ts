@@ -107,11 +107,13 @@ for (const contractMode of ["steps", "outcomes", "intake"] as const) test("authe
     const store = new CompassStore(dbPath);
     try { store.updateState({status:value}); } finally { store.close(); }
    };
-   const queuedInput = {afterGoalId:goalId,taskScopeId:"issue:1944",text:"次の会議記録をExcelにまとめて",
+   const queuedInput = {afterGoalId:goalId,taskScopeId:"issue:1944",text:"再起動後の会議記録をExcelにまとめて",
     goalContract:{successCriteria:["Output contains 99"],constraints:[]},idempotencyKey:"material-followup",
     expiresAt:new Date(Date.now()+60_000).toISOString(),workKind:"owner-material"};
    const wrongKind = await submitWork({...queuedInput,text:"通知の機能を実装して"});
    assert.equal(wrongKind.status,400);
+   const protectedAction = await submitWork({...queuedInput,text:"端末を再起動して、結果をWordにまとめて"});
+   assert.ok([400,409].includes(protectedAction.status));
    assert.deepEqual((await status()).materialSuccessors,[]);
    updateStatus("PAUSED");
    const queued = await submitWork(queuedInput);
@@ -162,6 +164,11 @@ for (const contractMode of ["steps", "outcomes", "intake"] as const) test("authe
    await writeFile(outputPath,"changed after archival");
    assert.equal((await fetch(archivedUrl,{headers:ownerHeaders})).status,409);
    assert.equal((await status()).goalId,next.goalId);
+   const archivedDuplicate = await submitWork({...queuedInput,afterGoalId:next.goalId,
+    text:"PR #1959 の検査記録をExcelとWordにまとめて、あとから取得できるようにして",idempotencyKey:"repeat-archived-description"});
+   assert.equal(archivedDuplicate.status,409);
+   assert.equal((await archivedDuplicate.json()).message,"NEXT_WORK_TARGET_ALREADY_EXISTS");
+   assert.equal((await status()).materialSuccessors.length,1);
   }
  }finally{await stop();await rm(dir,{recursive:true,force:true});}
 });

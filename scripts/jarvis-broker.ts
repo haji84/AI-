@@ -880,11 +880,12 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
       try {
         if (body.length > 64_000) return json(response, 413, { message: "work input too large" });
         if (Object.hasOwn(payload, "afterGoalId")) {
-          if (typeof payload.text !== "string" || parseDailyDriverDeviceCommand(payload.text).kind !== "not-device") {
+          const materialReservation = payload.workKind === "owner-material";
+          if (typeof payload.text !== "string" || (!materialReservation && parseDailyDriverDeviceCommand(payload.text).kind !== "not-device")) {
             return json(response, 409, { accepted: false, message: "次案件はGoalとして受け付けます。端末操作は既存の個別Gateを使用してください。" });
           }
           const materialRequest = isArtifactWorkRequest(payload.text);
-          if (payload.workKind === "owner-material" && !materialRequest) {
+          if (materialReservation && !materialRequest) {
             return json(response, 400, { accepted: false, message: "ExcelやWordなどにまとめる単発の資料作成を入力してください。" });
           }
           if (materialRequest && !cognitiveOptions.materialIntake) {

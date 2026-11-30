@@ -99,8 +99,21 @@ test("equivalent criterion objects remain verified regardless of JSON property o
  const f=await fixture();try{await f.states.put({...f.work,definitionOfDone:[{required:true,description:"candidate verified",id:"criterion-1"}]});const a=f.next.accept(f.request);assert.ok(f.next.promote(a.id));}finally{f.compass.close();}
 });
 
-test("a historical target WorkRun cannot be inherited even when its WorkState is absent",async()=>{
- const f=await fixture();try{const a=f.next.accept(f.request);await f.runs.put({...createQueuedWorkRun(a.targetGoalId),phase:"COMPLETED"});assert.throws(()=>f.next.promote(a.id),/TARGET_ALREADY_EXISTS/);assert.deepEqual(f.compass.getGoal(),f.predecessor);}finally{f.compass.close();}
+test("a newly conflicting reservation is held and does not stop the next valid reservation", async () => {
+ const f = await fixture();
+ try {
+  const first = f.next.accept(f.request);
+  await f.runs.put({...createQueuedWorkRun(first.targetGoalId),phase:"COMPLETED"});
+  const second = f.next.accept({...f.request,text:"Verified unrelated next job",idempotencyKey:"distinct-next"});
+  assert.equal(f.next.promote(first.id),null);
+  const held = f.next.list().find(row=>row.id===first.id);
+  assert.equal(held?.status,"HELD");
+  assert.equal(held?.holdReason,"TARGET_GOAL_ALREADY_EXISTS");
+  assert.deepEqual(f.next.accept(f.request),held,"exact replay returns the original reservation's status");
+  assert.deepEqual(f.compass.getGoal(),f.predecessor);
+  assert.deepEqual(f.next.pending().map(row=>row.id),[second.id]);
+  assert.equal(f.next.promote(second.id)?.targetGoalId,second.targetGoalId);
+ } finally { f.compass.close(); }
 });
 
 test("blocked, Human-required and unknown global control states never promote",async()=>{

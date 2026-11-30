@@ -8,6 +8,7 @@ import "./requirements-panel.css";
 type Successor = {
   id: string; afterGoalId: string; targetGoalId: string; expiresAt: string;
   status: "QUEUED" | "PROMOTED" | "STARTED" | "HELD";
+  holdReason?: string;
 };
 type Snapshot = MaterialSnapshot & LearningSnapshot & { goalRefinementAvailable?: boolean; ownerMaterialGoal?: boolean; goalId: string | null; goalTitle: string | null; busy: boolean; goalComplete: boolean; mode: string; attempts: number; nextAction: string | null; blockers: string[]; externalAIEnabled: boolean; localActionsConfigured: boolean; materialSuccessors?: Successor[] | null; metrics: { goals: number; completedGoals: number; externalAiFreeCompletionRate: number | null; externalAiCallsPerGoal: number | null } };
 
@@ -15,6 +16,7 @@ const nextWorkErrors: Record<string, string> = {
   NEXT_WORK_EXPIRED: "予約期限が過ぎています。入力を確認して予約し直してください。",
   NEXT_WORK_PREDECESSOR_MISMATCH: "現在のGoalが変わりました。最新の状態を確認してください。",
   NEXT_WORK_SAME_GOAL: "現在のGoalと同じ内容です。次の作業内容や完了条件を確認してください。",
+  NEXT_WORK_TARGET_ALREADY_EXISTS: "同じ依頼文の案件が保存済みです。対象日や資料名を加えて、新しい作業として入力してください。",
   NEXT_WORK_INVALID: "Issue番号、作業内容、完了条件を確認してください。作業内容の例「材料からWordの報告書を作成して」",
   NEXT_WORK_MATERIAL_REQUEST_REQUIRED: "材料から成果物を1回作る依頼を入力してください。例「材料からWordの報告書を作成して」",
   NEXT_WORK_STORAGE_REVIEW_REQUIRED: "予約を追加できる件数に達しました。保存済みの予約を確認してください。",
@@ -25,7 +27,8 @@ const nextWorkErrors: Record<string, string> = {
 function nextWorkStatus(row: Successor, now: number, goalComplete: boolean, currentId: string | null | undefined) {
   switch (row.status) {
     case "STARTED": return row.targetGoalId === currentId ? "次の材料作業が現在のGoalになりました。" : "次のGoalへ切替中です。";
-    case "HELD": return "引き継ぎは保留中です。現在のGoalの状態を確認してください。";
+    case "HELD": return row.holdReason === "TARGET_GOAL_ALREADY_EXISTS"
+      ? nextWorkErrors.NEXT_WORK_TARGET_ALREADY_EXISTS : "引き継ぎは保留中です。現在のGoalの状態を確認してください。";
     case "PROMOTED": return "次のGoalへ切替中です。";
     case "QUEUED":
       if (Date.parse(row.expiresAt) <= now) return "予約は期限切れです。";
