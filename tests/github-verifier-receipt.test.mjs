@@ -361,6 +361,72 @@ test("only the pinned independent job's single matching upload group can link th
     await assert.rejects(() => api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
       provider: api.createGitHubVerifierProvider({ transport: f.transport }), signerTransport: f.signerTransport }), /UPLOAD/);
     assert.equal(f.signCalls(), 0);
+    assert.equal(f.calls.some(path => path.endsWith("/attempts/1/logs")), false);
+  }
+});
+
+test("a failed direct log read uses the authenticated archive for the pinned attempt", async () => {
+  const api = await adapter(), f = githubFixture();
+  const jobPath = "/repos/haji84/AI-/actions/jobs/300/logs";
+  const attemptPath = "/repos/haji84/AI-/actions/runs/200/attempts/1/logs";
+  const log = Buffer.concat([Buffer.from("\x1b[32mverifier complete\x1b[0m\r\n"), f.responses.get(jobPath)]);
+  f.responses.set(attemptPath, zip(new Map([
+    ["3_independent-verifier-container.txt", log],
+    ["independent-verifier-container/1_Set up job.txt", Buffer.from("step log")],
+    ["4_unrelated-job.txt", f.responses.get(jobPath)],
+  ])));
+  const transport = path => {
+    if (path === jobPath) throw Error("GITHUB_VERIFIER_JOB_LOG_TERMINAL_ESCAPE");
+    return f.transport(path);
+  };
+  const result = await api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+    provider: api.createGitHubVerifierProvider({ transport }), signerTransport: f.signerTransport });
+  assert.deepEqual(f.calls.filter(path => path.endsWith("/logs")), [attemptPath]);
+  assert.equal(JSON.parse(result.envelopes.get("lint")).github.jobLogSha256, hash(log));
+  assert.equal(f.signCalls(), 1);
+});
+
+test("a missing, ambiguous, damaged or mismatched archived verifier log cannot reach the signer", async () => {
+  const api = await adapter();
+  const jobPath = "/repos/haji84/AI-/actions/jobs/300/logs";
+  const attemptPath = "/repos/haji84/AI-/actions/runs/200/attempts/1/logs";
+  const member = "3_independent-verifier-container.txt";
+  const cases = [
+    [log => zip(new Map([["4_unrelated-job.txt", log]])), /JOB_LOG_ARCHIVE_MATCH/],
+    [log => zip(new Map([[member, log], ["4_independent-verifier-container.txt", log]])), /JOB_LOG_ARCHIVE_MATCH/],
+    [log => {
+      const bytes = zip(new Map([[member, log]]));
+      bytes[30 + bytes.readUInt16LE(26)] ^= 1;
+      return bytes;
+    }, /ARCHIVE_CRC_INVALID/],
+    [log => zip(new Map([[member, Buffer.from(log.toString().replace("Artifact ID 400", "Artifact ID 401"))]])), /UPLOAD/],
+  ];
+  for (const [makeArchive, expected] of cases) {
+    const f = githubFixture();
+    f.responses.set(attemptPath, makeArchive(f.responses.get(jobPath)));
+    const transport = path => {
+      if (path === jobPath) throw Error("GITHUB_VERIFIER_JOB_LOG_TERMINAL_ESCAPE");
+      return f.transport(path);
+    };
+    await assert.rejects(() => api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+      provider: api.createGitHubVerifierProvider({ transport }), signerTransport: f.signerTransport }), expected);
+    assert.equal(f.signCalls(), 0);
+  }
+});
+
+test("ordinary read failures and oversized direct job logs do not fetch the attempt archive", async () => {
+  const api = await adapter();
+  const jobPath = "/repos/haji84/AI-/actions/jobs/300/logs";
+  for (const [directRead, expected] of [
+    [() => { throw Error("GITHUB_VERIFIER_AUTHENTICATED_READ_FAILED"); }, /AUTHENTICATED_READ_FAILED/],
+    [maxBytes => Buffer.alloc(maxBytes + 1), /DATA_BOUND/],
+  ]) {
+    const f = githubFixture();
+    const transport = (path, { maxBytes }) => path === jobPath ? directRead(maxBytes) : f.transport(path);
+    await assert.rejects(() => api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+      provider: api.createGitHubVerifierProvider({ transport }), signerTransport: f.signerTransport }), expected);
+    assert.equal(f.calls.some(path => path.endsWith("/attempts/1/logs")), false);
+    assert.equal(f.signCalls(), 0);
   }
 });
 
