@@ -6722,11 +6722,11 @@
         "CORE-014"
       ],
       "reason": "Host-pinned bounded source presentation for the existing tracked repair Builder; no new execution authority or feature completion claim",
-      "sha256": "09dd66823577ab1372151a71ef1c1b87315475c8d388d1c74fcae3a8045c49e9"
+      "sha256": "8796b8b46fc7967591b55429d3de07ffeb171321785b45857ec146ce915ab97f"
     },
     {
       "path": "src/orchestrator/tracked-repair-resident-runtime.ts",
-      "sha256": "4ef60b03618bf0e2965b2a1ebddc83c4d4173705feb33132a82b8262d22bc942",
+      "sha256": "4355a720e79beee57f772f0232dabd8dcef72e202371836be3c58776f8b4c559",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
