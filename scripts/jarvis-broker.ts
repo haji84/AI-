@@ -32,10 +32,12 @@ import {
   verifyWorkerRequest,
   type JarvisCapability,
   type JarvisNode,
+  type JarvisTask,
   type JarvisSignedWorkerRequest,
   type JarvisWorkerIdentity,
 } from "../src/jarvis/index.ts";
 import { JarvisEnrollmentPairingWindow } from "../src/jarvis/enrollment-pairing-window.ts";
+import { ANDROID_STATUS_WINDOW_MS, jarvisDispatchDeadline } from "../src/jarvis/types.ts";
 import { JarvisDeviceReplacementTransport } from "../src/jarvis/device-replacement-transport.ts";
 import { WorkerRemoteMailbox } from "../src/jarvis/worker-remote-mailbox.ts";
 import { remoteDeviceInventory } from "../src/jarvis/remote-device-inventory.ts";
@@ -483,6 +485,18 @@ const androidTaskCapabilities: Record<string, JarvisCapability> = {
   "open-url": "open-url", "open-app": "open-app", "launch-settings": "launch-settings", "wake-device": "wake-device",
   "device-status": "device-status", "show-notification": "show-notification", "lock-device": "lock-device", reboot: "reboot", "ui-sequence": "ui-automation",
 };
+
+function savedDeviceStatusMessage(task: JarvisTask, now: Date): string | undefined {
+  if (task.status === "completed") return "このAndroid端末の状態確認は完了しています。";
+  const deadline = jarvisDispatchDeadline(task);
+  if (deadline !== undefined && ["queued", "leased", "waiting-connectivity", "cancelled"].includes(task.status)
+      && !(deadline > now.getTime())) {
+    return "前回の端末確認は応答待ちの期限を過ぎました。必要ならもう一度お試しください。";
+  }
+  if (task.status === "failed" || task.status === "cancelled") return "前回の端末確認は完了しませんでした。端末の接続を確認してください。";
+  if (task.status === "waiting-human") return "端末確認は利用者の確認待ちです。";
+  if (task.status === "waiting-connectivity") return "端末確認は接続待ちです。";
+}
 function validatedAndroidTask(type: string, payload: Record<string, unknown>): Record<string, unknown> {
   if (!(type in androidTaskCapabilities)) throw new Error(`unsupported Android task type: ${type}`);
   if (type === "open-url") {
@@ -882,26 +896,50 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           let cleanPayload: Record<string, unknown>;
           try { cleanPayload = validatedAndroidTask(type, deviceIntent.task.payload); }
           catch (error) { return json(response, 400, { message: error instanceof Error ? error.message : "invalid device task" }); }
-          const capability = androidTaskCapabilities[type];
           const fingerprint = JSON.stringify({ type, cleanPayload, source: "daily-driver" });
-          const task = plane.enqueueTask({
-            idempotencyKey: idempotencyKey || `daily-driver:${createHash("sha256").update(fingerprint).digest("hex")}`,
+          const taskKey = idempotencyKey || `daily-driver:${createHash("sha256").update(fingerprint).digest("hex")}`;
+          const placement = {
             type,
+            requiredCapabilities: [androidTaskCapabilities[type]],
+            preferredKinds: ["android" as const],
+          };
+          const statusRequest = type === "device-status";
+          const now = new Date();
+          const previous = statusRequest ? plane.queue.findByIdempotencyKey(taskKey, Boolean(idempotencyKey)) : undefined;
+          if (previous && (previous.type !== type || previous.targetNodeId)) {
+            return json(response, 409, { accepted: false, message: "この受付キーは別の依頼に使われています。" });
+          }
+          const savedMessage = previous && savedDeviceStatusMessage(previous, now);
+          if (savedMessage) return json(response, 200, {
+            accepted: true, executionScheduled: false, goalId: null,
+            action: "DEVICE_STATUS_OBSERVATION", resolution: "STANDALONE_ACTION",
+            message: savedMessage, task: previous,
+          });
+          if (statusRequest && previous?.status !== "running" && previous?.status !== "leased" && !plane.fleet.select(placement, now)) {
+            const registered = plane.fleet.list().filter(node => node.kind === "android").length;
+            return json(response, 200, {
+              accepted: true, executionScheduled: false, goalId: null,
+              action: "DEVICE_STATUS_OBSERVATION", resolution: "STANDALONE_ACTION",
+              message: `現在応答できるAndroid端末はありません（登録${registered}台）。端末画面で最終接続を確認できます。`,
+            });
+          }
+          const task = previous ?? plane.enqueueTask({
+            idempotencyKey: taskKey,
             payload: cleanPayload,
-            requiredCapabilities: [capability],
-            preferredKinds: ["android"],
+            ...placement,
+            ...(statusRequest ? { dispatchBefore: new Date(now.getTime() + ANDROID_STATUS_WINDOW_MS).toISOString() } : {}),
             priority: "normal",
             requiresOnline: true,
             maxAttempts: 3,
-          });
-          persist();
+          }, now);
+          if (!previous) persist();
           return json(response, 202, {
             accepted: true,
             executionScheduled: true,
             goalId: null,
             action: "DEVICE_ACTION",
             resolution: "STANDALONE_ACTION",
-            nextAction: "端末タスクを実行中",
+            nextAction: statusRequest ? "Android端末の状態確認を受け付けました。" : "端末タスクを実行中",
             task,
           });
         }
