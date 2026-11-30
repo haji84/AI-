@@ -59,6 +59,16 @@ test("Goal Bridge follows the authenticated current Goal and projects scoped Job
     assert.doesNotMatch(html, /<button|verification_wait/);
   });
 
+  await t.test("an expired execution scope replaces the active wait without erasing the saved Job", () => {
+    const result = sample();
+    result.executionHold = { reason: "TRACKED_REPAIR_SCOPE_EXPIRED", expiresAt: periodEnd };
+    const html = details(result);
+    assert.match(html, /実行承認の期限切れ/);
+    assert.match(html, /再開には新しい承認が必要です/);
+    assert.match(html, /job-awaiting-evidence/);
+    assert.doesNotMatch(html, /独立検証の証拠待ち/);
+  });
+
   await t.test("historical, wrong-Goal, malformed, and unobserved snapshots stay distinct", () => {
     const historical = sample();
     historical.goalAuthority = { kind: "HISTORICAL_WORK_RUN", goalId: successor, current: false };

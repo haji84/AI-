@@ -33,6 +33,7 @@ import { createSequencedResidentRuntime } from "../src/orchestrator/sequenced-re
 import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
 import { createTrackedRepairSequenceRuntime, readTrackedRepairSequence } from "../src/orchestrator/tracked-repair-sequence.ts";
 import { readResidentExecutionManifest } from "../src/orchestrator/resident-execution-manifest.ts";
+import { ResidentDevelopmentSequenceExpired } from "../src/orchestrator/resident-development-sequence.ts";
 import { createRuntimeResidentAdmission } from "../src/orchestrator/runtime-resident-admission.ts";
 import { acquireResidentExecutionWriter, ResidentExecutionBusyError, type ResidentExecutionWriter } from "../src/orchestrator/resident-development-admission.ts";
 import type { Goal } from "../src/orchestrator/goal-loop.ts";
@@ -499,6 +500,12 @@ async function main(): Promise<"deferred" | void> {
       console.error("[goriq-goal-executor]", goalId, result.reason);
     }
   } catch (error) {
+    if (error instanceof ResidentDevelopmentSequenceExpired && (process.env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE || process.env.GORIQ_TRACKED_REPAIR_SEQUENCE_FILE)) {
+      if (process.env.JARVIS_GOAL_EXECUTION_RECEIPT_WAKE === "1") return "deferred";
+      console.error("[goriq-goal-executor]", goalId, error.message);
+      process.exitCode = 1;
+      return;
+    }
     // The losing process is not the owner. It must not overwrite the live
     // executor's WorkRun, resource wait or terminal result with BLOCKED.
     if (error instanceof ResidentExecutionBusyError) {

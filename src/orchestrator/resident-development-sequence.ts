@@ -26,6 +26,25 @@ export interface ResidentDevelopmentSequence {
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const RESIDENT_SEQUENCE_EVIDENCE_KIND = "resident-development-sequence:v1";
 
+export type ResidentDevelopmentSequenceScope = Readonly<Pick<ResidentDevelopmentSequence, "goalDigest" | "expiresAt">>;
+
+export class ResidentDevelopmentSequenceExpired extends Error {
+  readonly scope: ResidentDevelopmentSequenceScope;
+  constructor({ goalDigest, expiresAt }: ResidentDevelopmentSequenceScope, reason: string) {
+    super(reason);
+    this.name = "ResidentDevelopmentSequenceExpired";
+    this.scope = { goalDigest, expiresAt };
+  }
+}
+
+export function assertResidentDevelopmentSequenceActive(
+  scope: ResidentDevelopmentSequenceScope, now = Date.now(), reason = "SEQUENCE_EXPIRED",
+): void {
+  const expiresAt = Date.parse(scope.expiresAt);
+  if (!Number.isFinite(expiresAt)) throw Error("SEQUENCE_EXPIRED");
+  if (expiresAt <= now) throw new ResidentDevelopmentSequenceExpired(scope, reason);
+}
+
 export function residentDevelopmentGoalDigest(goal: Goal): string {
   return digest({ title: goal.title, description: goal.description, successCriteria: goal.successCriteria, constraints: goal.constraints });
 }
@@ -39,12 +58,12 @@ export function residentDevelopmentSequenceDigest(sequence: ResidentDevelopmentS
 }
 
 export function validateResidentDevelopmentSequence(sequence: ResidentDevelopmentSequence, goal: Goal,
-  scope: { taskScopeId: string; maxRisk: DevelopmentRisk }, now = new Date()): void {
+  scope: { taskScopeId: string; maxRisk: DevelopmentRisk }, now = new Date(Date.now())): void {
   if (!sequence || sequence.version !== 1 || sequence.goalDigest !== residentDevelopmentGoalDigest(goal)) throw Error("SEQUENCE_GOAL_MISMATCH");
   if (sequence.executionContractDigest !== undefined && !/^[a-f0-9]{64}$/.test(sequence.executionContractDigest)) throw Error("SEQUENCE_EXECUTION_CONTRACT_INVALID");
   if (sequence.taskScopeId !== scope.taskScopeId || !sequence.taskScopeId.trim()
     || sequence.maxRisk !== scope.maxRisk || !["low", "medium", "high", "critical"].includes(sequence.maxRisk)) throw Error("SEQUENCE_SCOPE_MISMATCH");
-  if (!Number.isFinite(Date.parse(sequence.expiresAt)) || Date.parse(sequence.expiresAt) <= now.getTime()) throw Error("SEQUENCE_EXPIRED");
+  assertResidentDevelopmentSequenceActive(sequence, now.getTime());
   if (!["release", "verified-local-artifact"].includes(sequence.completionMode)
     || (sequence.completionMode === "verified-local-artifact" && sequence.maxRisk !== "low")) throw Error("SEQUENCE_COMPLETION_MODE_INVALID");
   if (!Array.isArray(sequence.jobs) || !sequence.jobs.length || sequence.jobs.length > 32

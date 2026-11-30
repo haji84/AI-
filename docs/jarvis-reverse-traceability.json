@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "91df167420cf1c871b462716905d5cfd17fefdf834c580e385441fc14b62f95a",
+      "sha256": "1a1e96f2a2af248fcd2cdda2d2729da9483567d709c5fc6b4a615435f4b60ee9",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "dff1b3a58ff3bd94519c921f6dddf0a894159bdb118ae2e1ee6aa00c42e84a48",
+      "sha256": "4478c9824660949f0de812f68dfe139bb560271510de5f3baa7f5c771b37455c",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -2759,7 +2759,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/GoalBridgeStatus.tsx",
-      "sha256": "e3f1d8698343e085b68bd1e0f8be2d6362b954f5cd591a2208c23b1a08c0f5b4",
+      "sha256": "b79ed425d6c626f080f28490b3579ca9b21647467becc00b036c7866b968b182",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -5941,7 +5941,7 @@
     },
     {
       "path": "src/orchestrator/resident-development-goal-host.ts",
-      "sha256": "d4f4f30547ded45b5048b7adfdc9d4500d8daaeb894cdc18eb540782ae6ea8c5",
+      "sha256": "437d1a7f89a5b0f9fb34112eb94719b48c0e9e6628e4c2cdddb3a38ff5233bda",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6600,7 +6600,7 @@
     },
     {
       "path": "src/orchestrator/resident-development-sequence.ts",
-      "sha256": "64b9a3d10e6cabbef09e1f057c0952b26beb657f4f5333b702353ce95960b11e",
+      "sha256": "0e2411721abecbaf74233661393a52de6773140b75ee4cdd9179f6fb0b7e34bf",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6624,7 +6624,7 @@
     },
     {
       "path": "src/orchestrator/resident-receipt-wakes.ts",
-      "sha256": "43a3e538dedacfe1533a56d79796b343b0df6a578aa02fce68475b8f25735eb0",
+      "sha256": "d9ab88666b033a557a1d1e54b432c4b8e5dfab701d24e0aaf6614483ebd3613e",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6726,7 +6726,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-resident-runtime.ts",
-      "sha256": "4355a720e79beee57f772f0232dabd8dcef72e202371836be3c58776f8b4c559",
+      "sha256": "7e5dce75d057b38aa47f3e1a027d6dc086c45201fa902d39b25b1b25ce196f2a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6841,7 +6841,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-sequence.ts",
-      "sha256": "3a51e1c6f2c2f073a1fed242c92dab4a563b617859fba20dc68b4c529cd78275",
+      "sha256": "6113823df7c80e1a28b8075d5dafda903799094fba2782b688a47705fa9690b2",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",

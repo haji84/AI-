@@ -23,6 +23,7 @@ type WorkResponse = {
   progress?: { determinate: boolean; value: number | null };
   goalAuthority?: { kind: "CURRENT_COMPASS_GOAL" | "HISTORICAL_WORK_RUN"; goalId: string; current: boolean };
   jobReadback?: { kind: string; goalId: string; goalDigest: string | null; jobs: unknown };
+  executionHold?: { reason: string; expiresAt: string };
   message?: string;
 };
 type Readback = { goalId: string; result: WorkResponse | null; error: string; loading: boolean };
@@ -63,19 +64,21 @@ export function GoalWorkDetails({ result, selectedId }: { result: WorkResponse; 
   const run = result.run;
   if (!run || run.goalId !== selectedId) return null;
   const jobs = observedLocalJobs(result, selectedId);
+  const scopeExpired = isCurrentGoal(result, selectedId) && result.executionHold?.reason === "TRACKED_REPAIR_SCOPE_EXPIRED";
   const workRunCount = run.totalJobs != null ? `${run.completedJobs} / ${run.totalJobs}`
     : run.completedJobs > 0 ? `${run.completedJobs}件` : "Job状態を確認できません";
   return <>
     <div className="jarvis-table-wrap"><table className="jarvis-table"><tbody>
       <tr><th>Goal</th><td>{run.goalId}</td></tr>
-      <tr><th>状態</th><td>{run.phase}</td></tr>
+      <tr><th>状態</th><td>{scopeExpired ? "実行承認の期限切れ" : run.phase}</td></tr>
       <tr><th>現在の作業</th><td>{run.currentWork ?? "-"}</td></tr>
       {jobs === null
         ? <tr><th>WorkRunの完了Job</th><td>{workRunCount}</td></tr>
         : <tr><th>この端末の完了Job</th><td>{jobs.length ? `${jobs.filter(job => job.phase === "COMPLETED").length}件` : "この端末ではJobを未確認"}</td></tr>}
       <tr><th>Recovery</th><td>{run.recoveryCount}</td></tr>
       <tr><th>Blocker / Gate</th><td>{run.blockers.length ? run.blockers.join(" / ") : "なし"}</td></tr>
-      <tr><th>次の自律Action</th><td>{run.nextAction === "verification_wait" ? "独立検証の証拠待ち" : run.nextAction ?? "-"}</td></tr>
+      <tr><th>次の自律Action</th><td>{scopeExpired ? "再開には新しい承認が必要です。"
+        : run.nextAction === "verification_wait" ? "独立検証の証拠待ち" : run.nextAction ?? "-"}</td></tr>
       <tr><th>Evidence</th><td>{run.evidenceRefs.length ? run.evidenceRefs.join(" / ") : "-"}</td></tr>
       <tr><th>最終更新</th><td>{run.updatedAt}</td></tr>
     </tbody></table></div>
@@ -188,7 +191,8 @@ export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: str
   return <section ref={panel} className="panel jarvis-section">
     <div className="section-heading">
       <div><p className="section-kicker">DIRECT GOAL BRIDGE</p><h2>ChatGPT / GORIQ Goal状態</h2></div>
-      <span className="count-badge neutral">{run?.phase ?? "未選択"}</span>
+      <span className="count-badge neutral">{authorityCurrent && result?.executionHold?.reason === "TRACKED_REPAIR_SCOPE_EXPIRED"
+        ? "実行承認の期限切れ" : run?.phase ?? "未選択"}</span>
     </div>
     <p className="muted">同じGoal IDで、外部入口から受けた仕事の実行状態・Recovery・Evidence・次の自律ActionをGORIQ側にも表示します。</p>
     <div className="jarvis-task-form">
