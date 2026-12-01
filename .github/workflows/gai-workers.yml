@@ -53,5 +53,6 @@ jobs:
         with:
           name: issue-1984-zbook-local-agent
           path: goriq-issue-1984-${{ github.run_id }}-${{ github.run_attempt }}/.gai-results/issue-1984-zbook-local-agent.json
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14

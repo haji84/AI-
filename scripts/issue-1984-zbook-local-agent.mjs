@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
-import { resolve } from "node:path";
+import { resolve, parse } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { probeWorkerResources } from "../src/gai/worker-resource-probe.ts";
@@ -59,12 +59,22 @@ const usableRecord = model => localName.test(model?.name || "") &&
   !/(?:^|[:/.-])cloud(?:$|[:/.-])/i.test(model.name) && digest.test(model.digest || "") &&
   Number.isSafeInteger(model.size) && model.size>0 && !model.remote_host && !model.remote_model;
 const vram = command("nvidia-smi", ["--query-gpu=memory.total","--format=csv,noheader,nounits"]);
+const diskInventory = command("powershell.exe", ["-NoLogo","-NoProfile","-NonInteractive","-Command",
+  "Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | Select-Object DeviceID,Size,FreeSpace | ConvertTo-Json -Compress"]);
+let fixedDisks = [];
+try {
+  const parsed = JSON.parse(diskInventory);
+  fixedDisks = (Array.isArray(parsed) ? parsed : [parsed])
+    .filter(row=>/^[A-Z]:$/.test(row?.DeviceID) && Number.isSafeInteger(row.FreeSpace) && Number.isSafeInteger(row.Size))
+    .map(row=>({drive:row.DeviceID,freeBytes:row.FreeSpace,totalBytes:row.Size}));
+} catch { /* Unavailable native data stays unknown. */ }
 const report = {
   revision:env.GITHUB_SHA, runId:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT, startedAt,
   host:"ZBook", platform:process.platform, arch:process.arch, physicalRamBytes:totalmem(),
   vramTotalMiB:/^[0-9]+(?:\r?\n[0-9]+)*$/.test(vram)?vram.split(/\r?\n/).map(Number):null,
   node:process.version, python:command("python",["--version"]).match(/^Python \d+\.\d+\.\d+$/)?.[0]??null,
-  resources:inventory.resources, ollamaVersion:null, candidates:[], results:[],
+  resources:inventory.resources, fixedDisks, checkoutDrive:parse(process.cwd()).root.slice(0,2),
+  runnerTempDrive:env.RUNNER_TEMP?parse(env.RUNNER_TEMP).root.slice(0,2):null, ollamaVersion:null, candidates:[], results:[],
   endpointClass:"local-loopback", meteredApiCalls:0, inferenceRequests:0,
   engine:"Ollama direct", workload:"Mac pilot cases, same content, direct-output transport",
   contextLimit, outputLimit, state:"INVENTORY_ONLY",
@@ -86,23 +96,26 @@ try {
   const tags = await local("/api/tags");
   assert.ok(Array.isArray(tags.models), "OLLAMA_MODEL_LIST_INVALID");
   const installed = tags.models.filter(usableRecord);
+  report.ollamaResidentBefore = (await local("/api/ps")).models.length;
   report.candidates = installed.map(model=>({model:model.name,digest:model.digest,sizeBytes:model.size}));
   if (env.ISSUE_1984_PROBE_MODE === "inventory") {
     report.state="INVENTORY_OK";
   } else {
     assert.equal(env.ISSUE_1984_PROBE_MODE, "qualification");
-    const model = ["qwen3:4b","qwen2.5-coder:7b","qwen2.5:7b","qwen3:8b","qwen2.5:3b"]
+    const model = ["qwen2.5-coder:7b","qwen3:8b","qwen2.5:7b","qwen3:4b","qwen2.5-coder:3b","qwen2.5:3b"]
       .map(name=>installed.find(candidate=>candidate.name===name))
-      .find(candidate=>candidate && inventory.resources.memoryAvailableMb >= 2048+candidate.size/2**20+768);
+      .find(candidate=>candidate && (inventory.resources.gpuMemoryAvailableMb >= candidate.size/2**20+768 ||
+        inventory.resources.memoryAvailableMb >= 2048+candidate.size/2**20+768));
     assert.ok(model, "NO_COMPATIBLE_INSTALLED_MODEL");
     report.model = { name:model.name, digest:model.digest, sizeBytes:model.size };
     const details = await local("/api/show",{model:model.name});
     assert.ok(details.model_info?.["general.architecture"] && details.details?.quantization_level &&
       !details.remote_host && !details.remote_model, "LOCAL_MODEL_MANIFEST_UNVERIFIED");
-    report.state="QUALIFICATION_EXECUTED";
+    report.state="QUALIFICATION_PENDING";
     for (const fixture of fixtures) {
       const prompt = fixture.prompt+"\nCurrent "+fixture.filename+":\n"+fixture.base;
-      const row = { id:fixture.id, promptSha256:sha(prompt), baselineSha256:sha(fixture.base),
+      const sentPrompt = prompt+"\nReturn only the complete replacement file, with no explanatory chat.";
+      const row = { id:fixture.id, promptSha256:sha(sentPrompt), baselineSha256:sha(fixture.base),
         status:"REFUSED", completion:null, usage:null, inferenceMs:null };
       report.results.push(row);
       const before = performance.now();
@@ -116,7 +129,7 @@ try {
             model:model.name, stream:false, think:false, keep_alive:0,
             options:{num_ctx:contextLimit,num_predict:outputLimit,temperature:0,seed:7},
             ...(fixture.json?{format:"json"}:{}),
-            messages:[{role:"user",content:prompt+"\nReturn only the complete replacement file, with no explanatory chat."}]
+            messages:[{role:"user",content:sentPrompt}]
           },50000); }
           finally { row.inferenceMs=Math.round(performance.now()-inferenceStarted); }
           const output = result.message?.content;
@@ -125,7 +138,8 @@ try {
             modelWorkNs:result.total_duration??null, modelLoadNs:result.load_duration??null
           };
           row.doneReason = ["stop","length","load","unload"].includes(result.done_reason) ? result.done_reason : null;
-          if (!result.done || typeof output!=="string" || Buffer.byteLength(output)>18000 || result.message?.tool_calls?.length) {
+          row.responseModel = result.model===model.name ? result.model : null;
+          if (!result.done || row.doneReason!=="stop" || !row.responseModel || typeof output!=="string" || Buffer.byteLength(output)>18000 || result.message?.tool_calls?.length) {
             row.status="RESPONSE_REJECTED";
             return;
           }
@@ -138,13 +152,15 @@ try {
           /^OLLAMA_[A-Z0-9_]+$/.test(error.message) ? error.message : "LOCAL_RUN_REFUSED";
         if (error instanceof ResourceWaitError) row.resourceWait = error.outcome;
       } finally { row.elapsedMs=Math.round(performance.now()-before); }
-      if (row.status==="WAITING_FOR_RESOURCE" || row.status==="OLLAMA_ALREADY_IN_USE") break;
+      if (["WAITING_FOR_RESOURCE","OLLAMA_ALREADY_IN_USE","OLLAMA_TIMEOUT","OLLAMA_RESIDENCY_UNVERIFIED"].includes(row.status)) break;
     }
     try {
       const after = await local("/api/tags");
       report.modelPinStable = after.models.some(candidate=>candidate.name===model.name && candidate.digest===model.digest);
       report.residentAfterCount = (await local("/api/ps")).models.length;
     } catch { report.modelPinStable=null; }
+    report.state=report.results.length===fixtures.length && report.results.every(row=>row.status==="RESPONSE_CAPTURED") &&
+      report.modelPinStable===true && report.residentAfterCount===0 ? "THREE_OUTPUTS_READY_FOR_SCORING" : "QUALIFICATION_INCOMPLETE";
   }
 } catch (error) {
   report.state=/^(?:OLLAMA_[A-Z0-9_]+|NO_COMPATIBLE_INSTALLED_MODEL|LOCAL_MODEL_MANIFEST_UNVERIFIED)$/.test(error.message) ?
