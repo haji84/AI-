@@ -241,6 +241,19 @@ export async function reuseStagedRelease(options) {
   try {await verifyDashboardRelease(options);return true;}catch{return false;}
 }
 
+export async function sealDashboardRelease({release,revision,seal,node}) {
+  const artifacts=Object.fromEntries(await Promise.all(artifactPaths.map(async path=>
+    [path,blob(await readFile(join(release,path)))])));
+  const encoded=JSON.stringify({version:1,revision,
+    buildId:hash(await readFile(join(release,'.next','BUILD_ID'))),artifacts,
+    inventory:await releaseInventory(release),node:{path:node,sha256:await fileDigest(node)}});
+  await writeFile(join(release,'release-manifest.json'),encoded,{flag:'wx',mode:0o600});
+  const manifestSha256=hash(encoded);
+  await writeFile(seal,JSON.stringify({version:1,revision,artifacts,manifestSha256}),{flag:'wx',mode:0o600});
+  const verified=await verifyDashboardRelease({release,revision,seal,node,artifacts});
+  return {manifestSha256,files:verified.inventory.length};
+}
+
 async function main(phase) {
   process.umask(0o077);
   if(process.platform!=='darwin' || !process.getuid() || !['prepare','plan','apply'].includes(phase))throw Error('NATIVE_CONTEXT_REJECTED');
