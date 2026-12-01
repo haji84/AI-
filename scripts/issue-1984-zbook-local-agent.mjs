@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, lstat, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
-import { resolve, parse } from "node:path";
+import { resolve, parse, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { probeWorkerResources } from "../src/gai/worker-resource-probe.ts";
@@ -68,6 +68,7 @@ try {
     .filter(row=>/^[A-Z]:$/.test(row?.DeviceID) && Number.isSafeInteger(row.FreeSpace) && Number.isSafeInteger(row.Size))
     .map(row=>({drive:row.DeviceID,freeBytes:row.FreeSpace,totalBytes:row.Size}));
 } catch { /* Unavailable native data stays unknown. */ }
+let executionDirectory = null;
 const report = {
   revision:env.GITHUB_SHA, runId:env.GITHUB_RUN_ID, attempt:env.GITHUB_RUN_ATTEMPT, startedAt,
   host:"ZBook", platform:process.platform, arch:process.arch, physicalRamBytes:totalmem(),
@@ -102,6 +103,30 @@ try {
     report.state="INVENTORY_OK";
   } else {
     assert.equal(env.ISSUE_1984_PROBE_MODE, "qualification");
+    const disk=fixedDisks.find(volume=>volume.drive==="D:" && volume.freeBytes>=8192*2**20);
+    assert.ok(disk, "NO_APPROVED_FIXED_WORK_VOLUME");
+    const drive=disk.drive+"/";
+    const metadata=await lstat(drive);
+    assert.ok(metadata.isDirectory()&&!metadata.isSymbolicLink(), "WORK_VOLUME_ROOT_INVALID");
+    executionDirectory=await mkdtemp(join(drive,"goriq-local-agent-"+env.GITHUB_RUN_ID+"-"));
+    report.executionDrive=parse(executionDirectory).root.slice(0,2);
+    report.executionWorkspaceIsolated=true;
+    report.resourceChecks=[];
+    for (let i=0;i<3;i++) {
+      const activeCheck=performance.now();
+      try {
+        await withDevelopmentResourceAdmission(async()=>{}, {kind:"local-model", directory:executionDirectory});
+        report.resourceChecks.push({status:"ELIGIBLE",checkedAt:new Date().toISOString(),elapsedMs:Math.round(performance.now()-activeCheck)});
+        break;
+      } catch (error) {
+        if (!(error instanceof ResourceWaitError)) throw error;
+        report.resourceChecks.push({...error.outcome,elapsedMs:Math.round(performance.now()-activeCheck)});
+        if (i===2) throw Error("WAITING_FOR_RESOURCE");
+        const pause=performance.now();
+        await delay(error.outcome.retryAfterMs);
+        report.waitingMs=(report.waitingMs??0)+Math.round(performance.now()-pause);
+      }
+    }
     const model = ["qwen2.5-coder:7b","qwen3:8b","qwen2.5:7b","qwen3:4b","qwen2.5-coder:3b","qwen2.5:3b"]
       .map(name=>installed.find(candidate=>candidate.name===name))
       .find(candidate=>candidate && (inventory.resources.gpuMemoryAvailableMb >= candidate.size/2**20+768 ||
@@ -146,7 +171,7 @@ try {
           row.status="RESPONSE_CAPTURED";
           row.completion = output;
           row.completionSha256 = sha(output);
-        }, {kind:"local-model"});
+        }, {kind:"local-model", directory:executionDirectory});
       } catch (error) {
         row.status=error instanceof ResourceWaitError ? error.outcome.status :
           /^OLLAMA_[A-Z0-9_]+$/.test(error.message) ? error.message : "LOCAL_RUN_REFUSED";
@@ -163,13 +188,15 @@ try {
       report.modelPinStable===true && report.residentAfterCount===0 ? "THREE_OUTPUTS_READY_FOR_SCORING" : "QUALIFICATION_INCOMPLETE";
   }
 } catch (error) {
-  report.state=/^(?:OLLAMA_[A-Z0-9_]+|NO_COMPATIBLE_INSTALLED_MODEL|LOCAL_MODEL_MANIFEST_UNVERIFIED)$/.test(error.message) ?
+  report.state=/^(?:OLLAMA_[A-Z0-9_]+|NO_COMPATIBLE_INSTALLED_MODEL|LOCAL_MODEL_MANIFEST_UNVERIFIED|NO_APPROVED_FIXED_WORK_VOLUME|WORK_VOLUME_ROOT_INVALID|WAITING_FOR_RESOURCE)$/.test(error.message) ?
     error.message : "INVENTORY_REFUSED";
 } finally {
   report.finishedAt=new Date().toISOString();
   report.activeWindowMs=Math.round(performance.now()-started);
   await mkdir(".gai-results",{recursive:true});
-  await writeFile(resolve(".gai-results","issue-1984-zbook-local-agent.json"),JSON.stringify(report,null,2)+"\n",{flag:"wx"});
+  const payload=JSON.stringify(report,null,2)+"\n";
+  if(executionDirectory) await writeFile(join(executionDirectory,"issue-1984-zbook-local-agent.json"),payload,{flag:"wx"});
+  await writeFile(resolve(".gai-results","issue-1984-zbook-local-agent.json"),payload,{flag:"wx"});
   console.log(JSON.stringify({host:report.host,revision:report.revision,state:report.state,model:report.model?.name??null,
     installedModelCount:report.candidates.length,inferenceRequests:report.inferenceRequests,statuses:report.results.map(row=>row.status)}));
 }
