@@ -170,7 +170,7 @@ jobs:
               ;;
             Crush)
               slug=crush
-              /usr/bin/curl -fsSL --max-time 110 \
+              /usr/bin/curl -fsSL --connect-timeout 15 --max-time 240 \
                 https://github.com/charmbracelet/crush/releases/download/v0.104.0/crush_0.104.0_Darwin_arm64.tar.gz \
                 --output "$scratch/crush.tar.gz"
               printf '%s  %s\n' 3cd1ce44e26755159c5873bcc684b5011c55c55fc1e14dece6a752d0265a9b24 "$scratch/crush.tar.gz" | /usr/bin/shasum -a 256 -c >/dev/null
