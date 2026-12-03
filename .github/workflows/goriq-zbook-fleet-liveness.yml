@@ -7,6 +7,12 @@ on:
         description: Frozen revision of the private tournament branch
         required: true
         type: string
+      candidate:
+        description: Pinned candidate
+        required: true
+        type: choice
+        options: [OpenHands, Goose]
+        default: OpenHands
 
 permissions:
   contents: read
@@ -25,6 +31,7 @@ jobs:
         shell: bash --noprofile --norc -euo pipefail {0}
         env:
           PRIVATE_REVISION: ${{ inputs.revision }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           test "$RUNNER_NAME" = MacBook
           [[ "$PRIVATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
@@ -43,16 +50,36 @@ jobs:
           /usr/bin/curl -fsS --max-time 5 'http://127.0.0.1:11434/api/tags' | \
             node -e 'const m=JSON.parse(require("node:fs").readFileSync(0,"utf8")).models; if (!m.some(x=>x.name==="qwen3.5:2b-q4_K_M" && x.digest==="1e2d21a4f03ab9e4a9c1976a4b7e88f21de61d65f2c5485d8fde8942be73f1e7")) process.exit(1)'
           python3.13 -m venv "$scope/venv"
-          if ! PIP_CONFIG_FILE=/dev/null "$scope/venv/bin/python" -m pip --isolated --disable-pip-version-check \
-            install --index-url https://pypi.org/simple --only-binary=:all: \
-            openhands-sdk==1.65.0 litellm==1.108.21 >"$scratch/install.log" 2>&1; then
-            printf 'Pinned OpenHands SDK dependency preparation failed\n'
-            exit 1
-          fi
-          test "$("$scope/venv/bin/python" -c 'from importlib.metadata import version; print(version("openhands-sdk"))')" = 1.65.0
+          extra_bin=''
+          case "$CANDIDATE" in
+            OpenHands)
+              slug=openhands
+              if ! PIP_CONFIG_FILE=/dev/null "$scope/venv/bin/python" -m pip --isolated --disable-pip-version-check \
+                install --index-url https://pypi.org/simple --only-binary=:all: \
+                openhands-sdk==1.65.0 litellm==1.108.21 >"$scratch/install.log" 2>&1; then
+                printf 'Pinned OpenHands SDK dependency preparation failed\n'
+                exit 1
+              fi
+              test "$("$scope/venv/bin/python" -c 'from importlib.metadata import version; print(version("openhands-sdk"))')" = 1.65.0
+              ;;
+            Goose)
+              slug=goose
+              /usr/bin/curl --fail --silent --show-error --location --max-time 110 \
+                https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-aarch64-apple-darwin.tar.bz2 \
+                --output "$scratch/goose.tar.bz2"
+              printf '%s  %s\n' 1da551c55be746369e4af58bc6eb5e9dd67fb5ce682cb8683246e0c7dda1d0dc "$scratch/goose.tar.bz2" | /usr/bin/shasum -a 256 -c >/dev/null
+              mkdir "$scope/engine"
+              /usr/bin/tar -xf "$scratch/goose.tar.bz2" -C "$scope/engine"
+              goose_path=$(/usr/bin/find "$scope/engine" -type f -name goose -print -quit)
+              test -n "$goose_path" && test -x "$goose_path"
+              "$goose_path" --version | /usr/bin/grep -Fq 1.61.1
+              extra_bin="$goose_path"
+              ;;
+            *) exit 1 ;;
+          esac
           node "$private_source/verification/tournament-issue-5/mac-qualifier.mjs" \
-            "$scratch/resource" "$scope/venv/bin/python" "$scope"
-          evidence_path="verification/tournament-issue-5/evidence/mac-openhands-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            "$scratch/resource" "$scope/venv/bin/python" "$scope" "$extra_bin"
+          evidence_path="verification/tournament-issue-5/evidence/mac-$slug-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           destination="$private_source/$evidence_path"
           mkdir -p "$destination"
           cp -R "$scope/evidence/." "$destination/"
