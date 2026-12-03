@@ -62,6 +62,7 @@ jobs:
             [[ "$CANDIDATE" == KiloCode || "$CANDIDATE" == Vibe ]]
             [[ "$FREE_MODEL" == ultra && -z "$ORIGINAL_DEADLINE" && -z "$RESUME_RECEIPT" ]]
             export ISSUE5_REPRODUCIBILITY_TRIAL="$REPRODUCIBILITY_TRIAL"
+            export ISSUE5_FREE_MODEL="$FREE_MODEL"
           fi
           export GIT_TERMINAL_PROMPT=0
           scratch=$(mktemp -d "$RUNNER_TEMP/mac-local-qualification.XXXXXXXX")
