@@ -11,7 +11,7 @@ on:
         description: Pinned candidate
         required: true
         type: choice
-        options: [OpenHands, Goose, Aider]
+        options: [OpenHands, Goose, Aider, Cline]
         default: OpenHands
 
 permissions:
@@ -99,6 +99,15 @@ jobs:
                 exit 1
               fi
               test "$("$scope/venv/bin/python" -c 'from importlib.metadata import version; print(version("aider-chat"))')" = 0.86.2
+              ;;
+            Cline)
+              slug=cline
+              npm install --ignore-scripts --no-audit --no-fund --prefix "$scope/engine" \
+                --registry https://registry.npmjs.org cline@3.0.76 >"$scratch/npm.log" 2>&1
+              cline_path=$(/usr/bin/find "$scope/engine/node_modules/@cline/cli-darwin-arm64" -type f -name cline -print -quit)
+              test -n "$cline_path" && test -x "$cline_path"
+              "$cline_path" --version | /usr/bin/grep -Fq 3.0.76
+              extra_bin="$cline_path"
               ;;
             *) exit 1 ;;
           esac
