@@ -52,8 +52,10 @@ jobs:
           private_source="$scratch/source"
           scope="$scratch/scope"
           mkdir "$scope"
-          git -c credential.interactive=never clone --quiet --no-tags --depth=1 --branch codex/tournament-issue-5 \
+          git -c credential.interactive=never clone --quiet --no-tags --single-branch --branch codex/tournament-issue-5 \
             https://github.com/haji84/codex-autonomous-dev.git "$private_source"
+          git -C "$private_source" merge-base --is-ancestor "$PRIVATE_REVISION" HEAD
+          git -C "$private_source" checkout --quiet --detach "$PRIVATE_REVISION"
           test "$(git -C "$private_source" rev-parse HEAD)" = "$PRIVATE_REVISION"
           git clone --quiet --no-tags --depth=1 --branch codex/1984-zbook-local-agent-check \
             https://github.com/haji84/AI-.git "$scratch/resource"
@@ -207,6 +209,7 @@ jobs:
           evidence_path="verification/tournament-issue-5/evidence/mac-$slug-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           destination="$private_source/$evidence_path"
           mkdir -p "$destination"
+          printf 'agent.log -text -diff\nsubmission/** -text\n' >"$destination/.gitattributes"
           if [[ "$CANDIDATE" = KiloCode || "$CANDIDATE" = QwenCode || "$CANDIDATE" = Vibe || "$CANDIDATE" = Copilot || "$CANDIDATE" = Crush ]]; then
             cp "$scope/evidence/run.json" "$scope/evidence/agent.log" "$destination/"
             if test -f "$scope/evidence/boundary.log"; then
