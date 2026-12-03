@@ -170,10 +170,20 @@ jobs:
               ;;
             Crush)
               slug=crush
-              /usr/bin/curl -fsSL --connect-timeout 15 --max-time 240 \
-                https://github.com/charmbracelet/crush/releases/download/v0.104.0/crush_0.104.0_Darwin_arm64.tar.gz \
-                --output "$scratch/crush.tar.gz"
-              printf '%s  %s\n' 3cd1ce44e26755159c5873bcc684b5011c55c55fc1e14dece6a752d0265a9b24 "$scratch/crush.tar.gz" | /usr/bin/shasum -a 256 -c >/dev/null
+              crush_sha=3cd1ce44e26755159c5873bcc684b5011c55c55fc1e14dece6a752d0265a9b24
+              for prior in "$RUNNER_TEMP"/mac-local-qualification.*/crush.tar.gz; do
+                if test -f "$prior" && test ! -L "$prior" &&
+                    printf '%s  %s\n' "$crush_sha" "$prior" | /usr/bin/shasum -a 256 -c >/dev/null 2>&1; then
+                  cp "$prior" "$scratch/crush.tar.gz"
+                  break
+                fi
+              done
+              if test ! -f "$scratch/crush.tar.gz"; then
+                /usr/bin/curl -fsSL --connect-timeout 15 --max-time 240 \
+                  https://github.com/charmbracelet/crush/releases/download/v0.104.0/crush_0.104.0_Darwin_arm64.tar.gz \
+                  --output "$scratch/crush.tar.gz"
+              fi
+              printf '%s  %s\n' "$crush_sha" "$scratch/crush.tar.gz" | /usr/bin/shasum -a 256 -c >/dev/null
               mkdir "$scope/engine"
               /usr/bin/tar -xzf "$scratch/crush.tar.gz" -C "$scope/engine"
               extra_bin=$(/usr/bin/find "$scope/engine" -type f -name crush -print -quit)
@@ -216,7 +226,8 @@ jobs:
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-copilot-*' -print -quit)
             test -n "$scope"
           elif test "$CANDIDATE" = Crush; then
-            TMPDIR="$scope" ISSUE5_CRUSH=1 ISSUE5_CLOUD_ROUTE=kilo ISSUE5_LOCAL_OLLAMA="$local_model" node \
+            TMPDIR="$scope" ISSUE5_CRUSH=1 ISSUE5_CLOUD_ROUTE=kilo ISSUE5_LOCAL_OLLAMA="$local_model" \
+              ISSUE5_ORIGINAL_DEADLINE="$ORIGINAL_DEADLINE" node \
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-crush-*' -print -quit)
             test -n "$scope"
