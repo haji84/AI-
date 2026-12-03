@@ -26,6 +26,10 @@ on:
         description: Private evidence subdirectory for resuming Copilot CLI
         type: string
         required: false
+      reproducibility_trial:
+        description: Optional repeat number for the frozen 30-minute repair trial
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -48,10 +52,17 @@ jobs:
           FREE_MODEL: ${{ inputs.free_model }}
           ORIGINAL_DEADLINE: ${{ inputs.original_deadline }}
           RESUME_RECEIPT: ${{ inputs.resume_receipt }}
+          REPRODUCIBILITY_TRIAL: ${{ inputs.reproducibility_trial }}
         run: |
           test "$RUNNER_NAME" = MacBook
           [[ "$PRIVATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]{1,20}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]{1,4}$ ]]
+          if test -n "$REPRODUCIBILITY_TRIAL"; then
+            [[ "$REPRODUCIBILITY_TRIAL" =~ ^[12]$ ]]
+            [[ "$CANDIDATE" == KiloCode || "$CANDIDATE" == Vibe ]]
+            [[ "$FREE_MODEL" == ultra && -z "$ORIGINAL_DEADLINE" && -z "$RESUME_RECEIPT" ]]
+            export ISSUE5_REPRODUCIBILITY_TRIAL="$REPRODUCIBILITY_TRIAL"
+          fi
           export GIT_TERMINAL_PROMPT=0
           scratch=$(mktemp -d "$RUNNER_TEMP/mac-local-qualification.XXXXXXXX")
           private_source="$scratch/source"
@@ -211,7 +222,7 @@ jobs:
           esac
           if test "$CANDIDATE" = KiloCode; then
             case "$FREE_MODEL" in flint|ultra) ;; *) exit 1 ;; esac
-            if test "$FREE_MODEL" = ultra; then
+            if [[ "$FREE_MODEL" == ultra && -z "$REPRODUCIBILITY_TRIAL" ]]; then
               [[ "$ORIGINAL_DEADLINE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$ ]]
             fi
             TMPDIR="$scope" ISSUE5_KILO_AGENT=1 ISSUE5_CLOUD_ROUTE=kilo \
