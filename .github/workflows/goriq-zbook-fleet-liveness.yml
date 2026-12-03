@@ -1,58 +1,43 @@
-name: Issue 1984 ZBook local agent qualification
+name: Isolated Mac runner readiness
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Existing local model inventory or three bounded pilot cases
-        type: choice
-        required: true
-        default: qualification
-        options: [inventory, qualification]
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
-  group: issue-1984-zbook-local-model
+  group: mac-local-lab-readiness
   cancel-in-progress: false
 
 jobs:
-  local-qualification:
-    if: github.repository == 'haji84/AI-' && github.actor == 'haji84' && github.ref == 'refs/heads/codex/1984-zbook-local-agent-check'
-    runs-on: [self-hosted, Windows, X64, zbook]
-    timeout-minutes: 6
+  host-check:
+    if: github.repository == 'haji84/AI-' && github.actor == 'haji84' && github.ref == 'refs/heads/codex/isolated-mac-lab-readiness'
+    runs-on: [self-hosted, macOS, ARM64, macbook, local-model]
+    timeout-minutes: 3
     steps:
-      - name: Require a fresh qualification checkout
-        shell: powershell
+      - name: Inspect the runner without changing its configuration
+        shell: bash --noprofile --norc -euo pipefail {0}
         run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_NAME -cne 'ZBook' -or $env:RUNNER_OS -cne 'Windows' -or
-              $env:GITHUB_RUN_ID -notmatch '^[1-9][0-9]{0,19}$' -or $env:GITHUB_RUN_ATTEMPT -notmatch '^[1-9][0-9]{0,19}$') { throw 'ZBOOK_SCOPE_REFUSED' }
-          $directory = Join-Path $env:GITHUB_WORKSPACE ('goriq-issue-1984-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
-          if (Test-Path -LiteralPath $directory) { throw 'ZBOOK_WORKSPACE_NOT_FRESH' }
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          path: goriq-issue-1984-${{ github.run_id }}-${{ github.run_attempt }}
-          clean: false
-          persist-credentials: false
-      - name: Run fixed local-only probe
-        shell: powershell
-        working-directory: goriq-issue-1984-${{ github.run_id }}-${{ github.run_attempt }}
-        env:
-          ISSUE_1984_PROBE_MODE: ${{ inputs.mode }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA) { throw 'ZBOOK_SOURCE_MISMATCH' }
-          node scripts/issue-1984-zbook-local-agent.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: issue-1984-zbook-local-agent
-          path: goriq-issue-1984-${{ github.run_id }}-${{ github.run_attempt }}/.gai-results/issue-1984-zbook-local-agent.json
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 14
+          test "$RUNNER_NAME" = MacBook
+          scratch=$(mktemp -d "$RUNNER_TEMP/mac-lab-readiness.XXXXXXXX")
+          cd "$scratch"
+          node -e 'const os=require("node:os"),fs=require("node:fs"); const d=fs.statfsSync("."); console.log(JSON.stringify({at:new Date().toISOString(),arch:process.arch,cpus:os.cpus().length,loadOne:os.loadavg()[0],availableMiB:Math.round(process.availableMemory()/2**20),totalMiB:Math.round(os.totalmem()/2**20),freeDiskMiB:Math.round(d.bavail*d.bsize/2**20)}))'
+          /usr/bin/memory_pressure -Q | /usr/bin/awk '/System-wide memory free percentage/{ print }'
+          for executable in node python3.13 sandbox-exec goose cline opencode ollama chromium; do
+            if command -v "$executable" >/dev/null; then
+              printf '%s: available\n' "$executable"
+            else
+              printf '%s: absent from runner PATH\n' "$executable"
+            fi
+          done
+          for package in qwen3.5:2b qwen2.5:1.5b; do
+            if /usr/bin/curl -fsS --max-time 3 'http://127.0.0.1:11434/api/tags' | /usr/bin/grep -Fq "\"$package\""; then
+              printf '%s: installed locally\n' "$package"
+            fi
+          done
+          if GIT_TERMINAL_PROMPT=0 git -c credential.interactive=never ls-remote https://github.com/haji84/codex-autonomous-dev.git HEAD >/dev/null 2>&1; then
+            printf 'private repository readback: available\n'
+          else
+            printf 'private repository readback: unavailable\n'
+          fi
