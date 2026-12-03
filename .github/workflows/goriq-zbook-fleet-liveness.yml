@@ -140,6 +140,9 @@ jobs:
           mkdir -p "$destination"
           if test "$CANDIDATE" = KiloCode; then
             cp "$scope/evidence/run.json" "$scope/evidence/agent.log" "$destination/"
+            if test -f "$scope/evidence/boundary.log"; then
+              cp "$scope/evidence/boundary.log" "$destination/"
+            fi
           else
             cp -R "$scope/evidence/." "$destination/"
           fi
