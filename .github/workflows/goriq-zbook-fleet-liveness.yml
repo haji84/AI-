@@ -14,12 +14,16 @@ on:
         options: [OpenHands, Goose, Aider, Cline, KiloCode, QwenCode, Vibe, Copilot, Crush]
         default: OpenHands
       free_model:
-        description: Fixed inference route for Kilo Code or Crush
+        description: Fixed inference route for Kilo Code, Vibe or Crush
         type: choice
         options: [flint, ultra, local]
         default: flint
       original_deadline:
-        description: Original UTC deadline for a Kilo Code retry
+        description: Original UTC deadline for an interrupted qualifier
+        type: string
+        required: false
+      resume_receipt:
+        description: Private evidence subdirectory for resuming Copilot CLI
         type: string
         required: false
 
@@ -43,6 +47,7 @@ jobs:
           CANDIDATE: ${{ inputs.candidate }}
           FREE_MODEL: ${{ inputs.free_model }}
           ORIGINAL_DEADLINE: ${{ inputs.original_deadline }}
+          RESUME_RECEIPT: ${{ inputs.resume_receipt }}
         run: |
           test "$RUNNER_NAME" = MacBook
           [[ "$PRIVATE_REVISION" =~ ^[0-9a-f]{40}$ ]]
@@ -60,7 +65,11 @@ jobs:
           git clone --quiet --no-tags --depth=1 --branch codex/1984-zbook-local-agent-check \
             https://github.com/haji84/AI-.git "$scratch/resource"
           test "$(git -C "$scratch/resource" rev-parse HEAD)" = 899b65b2dc30092de7b7aa8b8a0b4fc51276ec15
-          if [[ "$CANDIDATE" == OpenHands || "$CANDIDATE" == Goose || "$CANDIDATE" == Aider || "$CANDIDATE" == Cline || ( "$CANDIDATE" == Crush && "$FREE_MODEL" == local ) ]]; then
+          local_model=''
+          if [[ "$FREE_MODEL" == local && ( "$CANDIDATE" == Crush || "$CANDIDATE" == Vibe ) ]]; then
+            local_model='http://127.0.0.1:11434'
+          fi
+          if [[ "$CANDIDATE" == OpenHands || "$CANDIDATE" == Goose || "$CANDIDATE" == Aider || "$CANDIDATE" == Cline || -n "$local_model" ]]; then
             /usr/bin/curl -fsS --max-time 5 'http://127.0.0.1:11434/api/tags' | \
               node -e 'const m=JSON.parse(require("node:fs").readFileSync(0,"utf8")).models; if (!m.some(x=>x.name==="qwen3.5:2b-q4_K_M" && x.digest==="1e2d21a4f03ab9e4a9c1976a4b7e88f21de61d65f2c5485d8fde8942be73f1e7")) process.exit(1)'
           fi
@@ -188,20 +197,25 @@ jobs:
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-qwen-*' -print -quit)
             test -n "$scope"
           elif test "$CANDIDATE" = Vibe; then
-            TMPDIR="$scope" ISSUE5_VIBE=1 ISSUE5_CLOUD_ROUTE=kilo node \
+            TMPDIR="$scope" ISSUE5_VIBE=1 ISSUE5_CLOUD_ROUTE=kilo ISSUE5_LOCAL_OLLAMA="$local_model" \
+              ISSUE5_ORIGINAL_DEADLINE="$ORIGINAL_DEADLINE" node \
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-vibe-*' -print -quit)
             test -n "$scope"
           elif test "$CANDIDATE" = Copilot; then
-            TMPDIR="$scope" ISSUE5_COPILOT=1 ISSUE5_CLOUD_ROUTE=kilo node \
+            resume=''
+            if test -n "$RESUME_RECEIPT"; then
+              [[ "$RESUME_RECEIPT" =~ ^mac-github-copilot-cli-[0-9]+-[0-9]+$ ]]
+              [[ "$ORIGINAL_DEADLINE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z$ ]]
+              resume="$private_source/verification/tournament-issue-5/evidence/$RESUME_RECEIPT/run.json"
+              test -f "$resume"
+            fi
+            TMPDIR="$scope" ISSUE5_COPILOT=1 ISSUE5_CLOUD_ROUTE=kilo \
+              ISSUE5_ORIGINAL_DEADLINE="$ORIGINAL_DEADLINE" ISSUE5_RESUME_FROM="$resume" node \
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-copilot-*' -print -quit)
             test -n "$scope"
           elif test "$CANDIDATE" = Crush; then
-            local_model=''
-            if test "$FREE_MODEL" = local; then
-              local_model='http://127.0.0.1:11434'
-            fi
             TMPDIR="$scope" ISSUE5_CRUSH=1 ISSUE5_CLOUD_ROUTE=kilo ISSUE5_LOCAL_OLLAMA="$local_model" node \
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-crush-*' -print -quit)
