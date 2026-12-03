@@ -11,7 +11,7 @@ on:
         description: Pinned candidate
         required: true
         type: choice
-        options: [OpenHands, Goose, Aider, Cline, KiloCode]
+        options: [OpenHands, Goose, Aider, Cline, KiloCode, QwenCode]
         default: OpenHands
       free_model:
         description: Fixed anonymous model for Kilo Code
@@ -58,7 +58,7 @@ jobs:
           git clone --quiet --no-tags --depth=1 --branch codex/1984-zbook-local-agent-check \
             https://github.com/haji84/AI-.git "$scratch/resource"
           test "$(git -C "$scratch/resource" rev-parse HEAD)" = 899b65b2dc30092de7b7aa8b8a0b4fc51276ec15
-          if test "$CANDIDATE" != KiloCode; then
+          if [[ "$CANDIDATE" != KiloCode && "$CANDIDATE" != QwenCode ]]; then
             /usr/bin/curl -fsS --max-time 5 'http://127.0.0.1:11434/api/tags' | \
               node -e 'const m=JSON.parse(require("node:fs").readFileSync(0,"utf8")).models; if (!m.some(x=>x.name==="qwen3.5:2b-q4_K_M" && x.digest==="1e2d21a4f03ab9e4a9c1976a4b7e88f21de61d65f2c5485d8fde8942be73f1e7")) process.exit(1)'
           fi
@@ -77,7 +77,7 @@ jobs:
           else
             selected_python=python3.13
           fi
-          if test "$CANDIDATE" != KiloCode; then
+          if [[ "$CANDIDATE" != KiloCode && "$CANDIDATE" != QwenCode ]]; then
             "$selected_python" -m venv "$scope/venv"
           fi
           extra_bin=''
@@ -135,6 +135,13 @@ jobs:
               extra_bin="$scope/engine/package/bin/kilo"
               test -x "$extra_bin"
               ;;
+            QwenCode)
+              slug=qwen-code
+              npm install --ignore-scripts --no-audit --no-fund --save-exact --prefix "$scope/engine" \
+                --registry https://registry.npmjs.org @qwen-code/qwen-code@0.29.3 >"$scratch/npm.log" 2>&1
+              extra_bin="$scope/engine/node_modules/@qwen-code/qwen-code/cli.js"
+              test -r "$extra_bin"
+              ;;
             *) exit 1 ;;
           esac
           if test "$CANDIDATE" = KiloCode; then
@@ -147,6 +154,11 @@ jobs:
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-kilo-*' -print -quit)
             test -n "$scope"
+          elif test "$CANDIDATE" = QwenCode; then
+            TMPDIR="$scope" ISSUE5_QWEN=1 ISSUE5_CLOUD_ROUTE=kilo node \
+              "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
+            scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-qwen-*' -print -quit)
+            test -n "$scope"
           else
             node "$private_source/verification/tournament-issue-5/mac-qualifier.mjs" \
               "$scratch/resource" "$scope/venv/bin/python" "$scope" "$extra_bin" "$CANDIDATE"
@@ -154,7 +166,7 @@ jobs:
           evidence_path="verification/tournament-issue-5/evidence/mac-$slug-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           destination="$private_source/$evidence_path"
           mkdir -p "$destination"
-          if test "$CANDIDATE" = KiloCode; then
+          if [[ "$CANDIDATE" = KiloCode || "$CANDIDATE" = QwenCode ]]; then
             cp "$scope/evidence/run.json" "$scope/evidence/agent.log" "$destination/"
             if test -f "$scope/evidence/boundary.log"; then
               cp "$scope/evidence/boundary.log" "$destination/"
