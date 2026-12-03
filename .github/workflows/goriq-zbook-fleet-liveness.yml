@@ -11,7 +11,7 @@ on:
         description: Pinned candidate
         required: true
         type: choice
-        options: [OpenHands, Goose, Aider, Cline, KiloCode, QwenCode, Vibe, Copilot, Crush, Forge]
+        options: [OpenHands, Goose, Aider, Cline, KiloCode, QwenCode, Vibe, Copilot, Crush, Forge, IFlow]
         default: OpenHands
       free_model:
         description: Fixed inference route for Kilo Code, Vibe, Crush or Forge
@@ -66,7 +66,7 @@ jobs:
             https://github.com/haji84/AI-.git "$scratch/resource"
           test "$(git -C "$scratch/resource" rev-parse HEAD)" = 899b65b2dc30092de7b7aa8b8a0b4fc51276ec15
           local_model=''
-          if [[ "$FREE_MODEL" == local && ( "$CANDIDATE" == Crush || "$CANDIDATE" == Vibe || "$CANDIDATE" == Forge ) ]]; then
+          if [[ "$FREE_MODEL" == local && ( "$CANDIDATE" == Crush || "$CANDIDATE" == Vibe || "$CANDIDATE" == Forge || "$CANDIDATE" == IFlow ) ]]; then
             local_model='http://127.0.0.1:11434'
           fi
           if [[ "$CANDIDATE" == OpenHands || "$CANDIDATE" == Goose || "$CANDIDATE" == Aider || "$CANDIDATE" == Cline || -n "$local_model" ]]; then
@@ -199,6 +199,14 @@ jobs:
               printf '%s  %s\n' cf1137552122c3477a9763e3a76d29464ea3863645bcaf1876925356a2266f47 "$extra_bin" | /usr/bin/shasum -a 256 -c >/dev/null
               chmod u+x "$extra_bin"
               ;;
+            IFlow)
+              slug=iflow
+              npm install --ignore-scripts --omit=optional --no-audit --no-fund --save-exact --prefix "$scope/engine" \
+                --registry https://registry.npmjs.org @iflow-ai/iflow-cli@0.5.19 >"$scratch/iflow-install.log" 2>&1
+              node -e 'const p=require(process.argv[1]).packages["node_modules/@iflow-ai/iflow-cli"]; if (p.version!=="0.5.19" || p.integrity!=="sha512-cOQNLXJAjqcKq6XQpx47EUV8ocY5sdLXiy7MfJm+b1miRlMJmrQvueT75w1h9UqzrlFPio2VluTxbLRBoR/QBA==") process.exit(1)' "$scope/engine/package-lock.json"
+              extra_bin="$scope/engine/node_modules/@iflow-ai/iflow-cli/bundle/iflow.js"
+              test -r "$extra_bin"
+              ;;
             *) exit 1 ;;
           esac
           if test "$CANDIDATE" = KiloCode; then
@@ -246,6 +254,11 @@ jobs:
               "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
             scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-forge-*' -print -quit)
             test -n "$scope"
+          elif test "$CANDIDATE" = IFlow; then
+            TMPDIR="$scope" ISSUE5_IFLOW=1 ISSUE5_CLOUD_ROUTE=kilo ISSUE5_LOCAL_OLLAMA="$local_model" node \
+              "$private_source/verification/tournament-issue-5/open-code-run.mjs" qualifier "$extra_bin" "$scratch/resource"
+            scope=$(/usr/bin/find "$scope" -maxdepth 1 -type d -name 'issue5-iflow-*' -print -quit)
+            test -n "$scope"
           else
             node "$private_source/verification/tournament-issue-5/mac-qualifier.mjs" \
               "$scratch/resource" "$scope/venv/bin/python" "$scope" "$extra_bin" "$CANDIDATE"
@@ -254,7 +267,7 @@ jobs:
           destination="$private_source/$evidence_path"
           mkdir -p "$destination"
           printf 'agent.log -text -diff\nsubmission/** -text\n' >"$destination/.gitattributes"
-          if [[ "$CANDIDATE" = KiloCode || "$CANDIDATE" = QwenCode || "$CANDIDATE" = Vibe || "$CANDIDATE" = Copilot || "$CANDIDATE" = Crush || "$CANDIDATE" = Forge ]]; then
+          if [[ "$CANDIDATE" = KiloCode || "$CANDIDATE" = QwenCode || "$CANDIDATE" = Vibe || "$CANDIDATE" = Copilot || "$CANDIDATE" = Crush || "$CANDIDATE" = Forge || "$CANDIDATE" = IFlow ]]; then
             cp "$scope/evidence/run.json" "$scope/evidence/agent.log" "$destination/"
             if test -f "$scope/evidence/boundary.log"; then
               cp "$scope/evidence/boundary.log" "$destination/"
