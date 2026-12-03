@@ -59,8 +59,12 @@ jobs:
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]{1,20}$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]{1,4}$ ]]
           if test -n "$REPRODUCIBILITY_TRIAL"; then
             [[ "$REPRODUCIBILITY_TRIAL" =~ ^[12]$ ]]
-            [[ "$CANDIDATE" == KiloCode || "$CANDIDATE" == Vibe ]]
-            [[ "$FREE_MODEL" == ultra && -z "$ORIGINAL_DEADLINE" && -z "$RESUME_RECEIPT" ]]
+            [[ -z "$ORIGINAL_DEADLINE" && -z "$RESUME_RECEIPT" ]]
+            case "$CANDIDATE:$FREE_MODEL" in
+              OpenHands:local|Goose:local|Aider:local|Cline:local) ;;
+              KiloCode:ultra|Vibe:ultra|QwenCode:ultra|Copilot:ultra|Crush:ultra) ;;
+              *) printf 'Unsupported candidate and model for the repair trial\n'; exit 1 ;;
+            esac
             export ISSUE5_REPRODUCIBILITY_TRIAL="$REPRODUCIBILITY_TRIAL"
             export ISSUE5_FREE_MODEL="$FREE_MODEL"
           fi
