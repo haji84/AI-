@@ -5,6 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import process from "node:process";
 import { Buffer } from "node:buffer";
+import vm from "node:vm";
+import { URL } from "node:url";
 import { executeSummaryJob, parseSummaryRequest, requestFromGithubEvent } from "../scripts/goriq-local-run-summary-job.mjs";
 
 const sharedRoot = process.env.CLASSIFICATION_SHARED_ROOT;
@@ -26,6 +28,16 @@ test("owner Issue JSON reaches the same validated request; unsafe Issue sources 
     { issue: { ...event.issue, number: "1986" } },
     { issue: { ...event.issue, body: "{}" } },
   ]) assert.throws(() => requestFromGithubEvent({ ...event, ...change }, "classification-issue"));
+});
+
+test("classification modes never enter the native service installation path", async () => {
+  const source = await readFile(new URL("../.github/workflows/gai-code-builder-zbook.yml", import.meta.url), "utf8");
+  const condition = source.match(/ {2}install-and-probe:\r?\n {4}if: ([^\r\n]+)/)[1];
+  const allowed = event => vm.runInNewContext(condition, { github: event, startsWith: (value, prefix) => value.startsWith(prefix) });
+  for (const mode of ["classification", "classification-request", "classification-issue"])
+    assert.equal(allowed({ event_name: "workflow_dispatch", event: { inputs: { mode } } }), false);
+  assert.equal(allowed({ event_name: "workflow_dispatch", event: { inputs: { mode: "install-probe" } } }), true);
+  assert.equal(allowed({ event_name: "issues", event: { issue: { title: "[GORIQ CLASSIFY] test" } } }), false);
 });
 
 test("GitHub intake refuses ambiguous data and unauthorized event sources", () => {
