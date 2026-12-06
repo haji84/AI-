@@ -205,6 +205,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   if (executionError) throw executionError;
   await writeFile(join(".gai-results/classification-job", result.status + ".json"), JSON.stringify({ status: result.status, dispatches: result.dispatches, runnerProof }, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
-    `### Classification ${request?.requestId || "fixture"}\nJob: ${jobId}\nStatus: ${result.job.phase} / ${result.status}\nDispatches: ${result.dispatches}\n\n\x60\x60\x60json\n${await readFile(join(directory, "report.json"), "utf8")}\x60\x60\x60\n`);
+    `### Classification ${request?.requestId || "fixture"}\nJob: ${jobId}\nStatus: ${result.job.phase} / ${result.status}\n${issueEvent ? `Issue: https://github.com/haji84/AI-/issues/${event.issue.number}\nRequest SHA-256: ${sha(requestJson)}\n` : ""}Dispatches: ${result.dispatches}\n\n\x60\x60\x60json\n${await readFile(join(directory, "report.json"), "utf8")}\x60\x60\x60\n`);
   console.log(JSON.stringify({ status: result.status, phase: result.job.phase, jobId: result.job.jobId, dispatches: result.dispatches, artifactDigest: result.artifactDigest }));
 }
