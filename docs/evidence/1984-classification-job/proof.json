@@ -39,7 +39,11 @@
       "execution.json": "7fdf005eb9ec81cbd817e86a6161574600fff793a72f33fc948782a2b9a876ef",
       "completed.json": "a3e5964a27466944b35c2973665583489110c42c9e1c236e6f7f28e7bc19dfe4",
       "already_completed.json": "2442d748d4e87e54257c81a7a1b8a97fa0c081fe37217971d8dc032c365c65fd"
-    }
+    },
+    "archiveSha256": "1a9cb187f3d5eb0b5a1d81bcd6f1e2ae924511aa0357e9fbe6e25452beb6c452",
+    "preservedArchive": "runtime-artifact.zip",
+    "filesHashScope": "Raw ZIP entry bytes. Git-readable JSON copies can normalize line endings; the original ZIP is preserved byte-for-byte.",
+    "gitReadableReportSha256": "e8eae7f480a68b67f48c1719245df7152eb7d929165020830220cc863ade6f1d"
   },
   "jobId": "classification-47626779489",
   "phase": "COMPLETED",
