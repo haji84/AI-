@@ -1,0 +1,239 @@
+{
+  "status": "completed",
+  "dispatches": 3,
+  "job": {
+    "version": 1,
+    "jobId": "classification-request-github-quality-47626779489",
+    "goalId": "issue-1984",
+    "requirementIds": [
+      "deterministic-classification"
+    ],
+    "acceptanceCriteria": [
+      "Original four-field classification",
+      "Independent check and CLI regressions",
+      "No inference or paid API",
+      "input-sha256:ff65bbd56e08d00477ebcba8f10a8d4a85b066a810662cc1d87784166261b9e5"
+    ],
+    "definitionOfDone": [
+      {
+        "id": "artifact",
+        "description": "artifact",
+        "required": true
+      },
+      {
+        "id": "checks",
+        "description": "checks",
+        "required": true
+      },
+      {
+        "id": "deterministic",
+        "description": "deterministic",
+        "required": true
+      }
+    ],
+    "baseRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+    "approvalScope": {
+      "taskScopeId": "issue-1984-classification",
+      "maxRisk": "low"
+    },
+    "workItems": [
+      {
+        "id": "classify",
+        "objective": "Classify the frozen measured runs",
+        "dependsOn": [],
+        "requiredCapabilities": [
+          "local-python"
+        ]
+      }
+    ],
+    "phase": "COMPLETED",
+    "evidence": [
+      {
+        "id": "classification-request-github-quality-47626779489:artifact",
+        "criterionId": "artifact",
+        "kind": "bounded-runtime",
+        "issuer": "classification-data-job",
+        "verified": true,
+        "artifactDigest": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3",
+        "sourceRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+        "environment": "github-actions",
+        "recordedAt": "2026-12-06T08:49:52.359Z"
+      },
+      {
+        "id": "classification-request-github-quality-47626779489:checks",
+        "criterionId": "checks",
+        "kind": "independent-python-check",
+        "issuer": "classification-data-job",
+        "verified": true,
+        "artifactDigest": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3",
+        "sourceRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+        "environment": "github-actions",
+        "recordedAt": "2026-12-06T08:49:52.359Z"
+      },
+      {
+        "id": "classification-request-github-quality-47626779489:deterministic",
+        "criterionId": "deterministic",
+        "kind": "bounded-runtime",
+        "issuer": "classification-data-job",
+        "verified": true,
+        "artifactDigest": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3",
+        "sourceRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+        "environment": "github-actions",
+        "recordedAt": "2026-12-06T08:49:52.359Z"
+      }
+    ],
+    "attempts": [],
+    "failureSignatures": [],
+    "rejectedStrategyIds": [],
+    "blockers": [],
+    "createdAt": "2026-12-06T08:49:51.256Z",
+    "updatedAt": "2026-12-06T08:49:52.359Z",
+    "history": [
+      {
+        "transitionId": "create:classification-request-github-quality-47626779489",
+        "from": null,
+        "to": "QUEUED",
+        "actor": "state-controller",
+        "reason": "development job created",
+        "at": "2026-12-06T08:49:51.256Z",
+        "evidenceIds": []
+      },
+      {
+        "transitionId": "classification-request-github-quality-47626779489:PLANNING",
+        "from": "QUEUED",
+        "to": "PLANNING",
+        "actor": "state-controller",
+        "reason": "bounded classification PLANNING",
+        "at": "2026-12-06T08:49:51.260Z",
+        "evidenceIds": []
+      },
+      {
+        "transitionId": "classification-request-github-quality-47626779489:IMPLEMENTING",
+        "from": "PLANNING",
+        "to": "IMPLEMENTING",
+        "actor": "state-controller",
+        "reason": "bounded classification IMPLEMENTING",
+        "at": "2026-12-06T08:49:51.265Z",
+        "evidenceIds": []
+      },
+      {
+        "transitionId": "classification-request-github-quality-47626779489:VERIFYING",
+        "from": "IMPLEMENTING",
+        "to": "VERIFYING",
+        "actor": "state-controller",
+        "reason": "bounded classification VERIFYING",
+        "at": "2026-12-06T08:49:51.501Z",
+        "evidenceIds": []
+      },
+      {
+        "transitionId": "classification-request-github-quality-47626779489:COMPLETED",
+        "from": "VERIFYING",
+        "to": "COMPLETED",
+        "actor": "state-controller",
+        "reason": "bounded classification COMPLETED",
+        "at": "2026-12-06T08:49:52.359Z",
+        "evidenceIds": [
+          "classification-request-github-quality-47626779489:artifact",
+          "classification-request-github-quality-47626779489:checks",
+          "classification-request-github-quality-47626779489:deterministic"
+        ]
+      }
+    ]
+  },
+  "runnerProof": {
+    "kind": "github-actions",
+    "runnerName": "ZBook",
+    "runId": "47629865835",
+    "attempt": "1",
+    "sourceRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+    "ancestry": [
+      {
+        "parent": 108108,
+        "pid": 121276,
+        "name": "node.exe"
+      },
+      {
+        "parent": 114740,
+        "pid": 108108,
+        "name": "powershell.exe"
+      },
+      {
+        "parent": 15948,
+        "pid": 114740,
+        "name": "Runner.Worker.exe"
+      },
+      {
+        "parent": 13504,
+        "pid": 15948,
+        "name": "Runner.Listener.exe"
+      },
+      {
+        "parent": 2640,
+        "pid": 13504,
+        "name": "cmd.exe"
+      }
+    ],
+    "requestSource": {
+      "kind": "workflow_dispatch.inputs.request_json",
+      "requestId": "github-quality-47626779489",
+      "actor": "haji84",
+      "repository": "haji84/AI-",
+      "eventSha256": "5fc939aa1b805facda6aec22bba50430189c4c12342aacde68dc2cce44ca3273",
+      "requestSha256": "c72f637cf349a0684dade6f8b5f41c78e7786d7c14af22a8963a853904f4e0f6"
+    },
+    "sharedRevision": "13b6909935f50b33af23aeceff4f0a2b2779e06f"
+  },
+  "commands": [
+    {
+      "program": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "C:\\Users\\qq113\\.codex\\worktrees\\shared-classification-source\\bundle\\local_run_summary.py"
+      ],
+      "pid": 101584,
+      "exit": 0,
+      "stdout": "{\"passing\":[\"zbook-cli-regression\",\"goriq-job-store-regression\"],\"rejected\":[\"goose-prior-local-fixture\"],\"trialCount\":3,\"externalApiCalls\":0}\r\n",
+      "stderr": ""
+    },
+    {
+      "program": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "-c",
+        "import json,sys; assert json.load(open(sys.argv[1],encoding='utf-8')) == json.load(sys.stdin); print('FOUR_FIELDS_VERIFIED')",
+        "C:\\Users\\qq113\\AppData\\Local\\GAIWorker\\classification-jobs\\request-github-quality-47626779489\\report.json"
+      ],
+      "pid": 120260,
+      "exit": 0,
+      "stdout": "FOUR_FIELDS_VERIFIED\r\n",
+      "stderr": ""
+    },
+    {
+      "program": "py",
+      "args": [
+        "-3.13",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_local_run_summary.py",
+        "-v"
+      ],
+      "pid": 121528,
+      "exit": 0,
+      "stdout": "",
+      "stderr": "test_actual_external_calls_are_preserved (test_local_run_summary.LocalRunSummaryTests.test_actual_external_calls_are_preserved) ... ok\r\ntest_cli_outputs_the_same_contract (test_local_run_summary.LocalRunSummaryTests.test_cli_outputs_the_same_contract) ... ok\r\ntest_cli_refuses_ambiguous_or_excessive_input_without_a_report (test_local_run_summary.LocalRunSummaryTests.test_cli_refuses_ambiguous_or_excessive_input_without_a_report) ... ok\r\ntest_duplicate_names_cannot_inflate_passing_trials (test_local_run_summary.LocalRunSummaryTests.test_duplicate_names_cannot_inflate_passing_trials) ... ok\r\ntest_frozen_log_classification_contract (test_local_run_summary.LocalRunSummaryTests.test_frozen_log_classification_contract) ... ok\r\ntest_no_runs_is_explicitly_empty (test_local_run_summary.LocalRunSummaryTests.test_no_runs_is_explicitly_empty) ... ok\r\ntest_unknown_or_inconsistent_measurements_are_refused (test_local_run_summary.LocalRunSummaryTests.test_unknown_or_inconsistent_measurements_are_refused) ... ok\r\n\r\n----------------------------------------------------------------------\r\nRan 7 tests in 0.329s\r\n\r\nOK\r\n"
+    }
+  ],
+  "cliSha256": "f219ab1b0ed732ae599c66589c3cce228ea9a3fc610d4c0b960237c5a269d688",
+  "artifactDigest": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3",
+  "inferenceCalls": 0,
+  "extraApiFeeJPY": 0,
+  "signedOperationalAcceptance": false,
+  "releaseAuthority": false
+}

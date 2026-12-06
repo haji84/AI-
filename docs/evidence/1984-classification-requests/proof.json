@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "requestComment": {
+    "id": 7454648137,
+    "url": "https://github.com/haji84/AI-/issues/1984#issuecomment-7454648137",
+    "author": "haji84",
+    "body": "{\n  \"requestId\": \"github-quality-47626779489\",\n  \"runs\": [\n    {\n      \"engine\": \"zbook-cli-regression\",\n      \"passed\": 7,\n      \"total\": 7,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"goriq-job-store-regression\",\n      \"passed\": 16,\n      \"total\": 16,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"goose-prior-local-fixture\",\n      \"passed\": 1,\n      \"total\": 4,\n      \"externalApiCalls\": 0\n    }\n  ]\n}"
+  },
+  "requestId": "github-quality-47626779489",
+  "sourceRevision": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+  "records": {
+    "first": {
+      "runId": 47629865835,
+      "url": "https://github.com/haji84/AI-/actions/runs/47629865835",
+      "sha": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+      "createdAt": "2026-12-06T08:49:31Z",
+      "completedAt": "2026-12-06T08:50:05Z",
+      "jobs": [
+        {
+          "name": "classification",
+          "result": "success",
+          "runner": "ZBook",
+          "runnerId": 21
+        },
+        {
+          "name": "install-and-probe",
+          "result": "skipped",
+          "runner": null,
+          "runnerId": null
+        }
+      ],
+      "archiveSha256": "ceabbc268adb5253a18cd73da3df5abd0e0e1618497fb10f8dadc335887938be",
+      "hashes": {
+        "already_completed.json": "2aa1015b445601957e25afa1bc9c14d6539bccbca17ce9b89fb30aec2cd7d3aa",
+        "execution.json": "23911309275e4bba5e6c67018955136e4a33b267fb26e62a417dbe721a84e3a8",
+        "completed.json": "90b91f7769ec8b572e29779329b3c8283ed7cc46138a2ad6502499a5510caad4",
+        "input.json": "b8019c278d63101808c5d4bb3495475c6c34d931d1a81b2fadb6ca4e63f5221e",
+        "jobs.json": "327db06377b3cf0b49b8549c7e86836186f430780885386db9f96bb3b4a6b8e0",
+        "request-source.json": "0576b2b2975e08307989d75a0ad0168b11c52798b1815a40c43e0db214119ddd",
+        "report.json": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3"
+      }
+    },
+    "duplicate": {
+      "runId": 47629922764,
+      "url": "https://github.com/haji84/AI-/actions/runs/47629922764",
+      "sha": "a2ce780d8e6813f6e41826a192477cf20b3b3ae3",
+      "createdAt": "2026-12-06T08:50:11Z",
+      "completedAt": "2026-12-06T08:50:40Z",
+      "jobs": [
+        {
+          "name": "classification",
+          "result": "success",
+          "runner": "ZBook",
+          "runnerId": 21
+        },
+        {
+          "name": "install-and-probe",
+          "result": "skipped",
+          "runner": null,
+          "runnerId": null
+        }
+      ],
+      "archiveSha256": "1aaf36d56f610f011a3488b6a329842c2fe845008c5bc1d7ad003c49291a8ef2",
+      "hashes": {
+        "already_completed.json": "5734f32835fb6f42aee33086f3539f831b6ca20d0172c6f0c8f57b7dd50d119f",
+        "input.json": "b8019c278d63101808c5d4bb3495475c6c34d931d1a81b2fadb6ca4e63f5221e",
+        "execution.json": "23911309275e4bba5e6c67018955136e4a33b267fb26e62a417dbe721a84e3a8",
+        "jobs.json": "327db06377b3cf0b49b8549c7e86836186f430780885386db9f96bb3b4a6b8e0",
+        "report.json": "0972080246b1bcfd519583e231e13fd4d7d626d38225601a1db012e0a0cfd2d3",
+        "request-source.json": "0576b2b2975e08307989d75a0ad0168b11c52798b1815a40c43e0db214119ddd"
+      }
+    }
+  },
+  "hashScope": "Original ZIP entries; readable JSON may normalize line endings",
+  "jobId": "classification-request-github-quality-47626779489",
+  "phase": "COMPLETED",
+  "history": [
+    "QUEUED",
+    "PLANNING",
+    "IMPLEMENTING",
+    "VERIFYING",
+    "COMPLETED"
+  ],
+  "report": {
+    "passing": [
+      "zbook-cli-regression",
+      "goriq-job-store-regression"
+    ],
+    "rejected": [
+      "goose-prior-local-fixture"
+    ],
+    "trialCount": 3,
+    "externalApiCalls": 0
+  },
+  "sameJobAcrossDispatches": true,
+  "duplicateDispatches": 0,
+  "runtimeCodexCalls": 0,
+  "runtimeModelCalls": 0,
+  "additionalApiFeeJPY": 0,
+  "tests": {
+    "combinedBeforeTransportFix": 20,
+    "finalTargeted": 5,
+    "independentTargeted": 4,
+    "independentTransportFixReview": "No remaining blockers"
+  },
+  "scope": "Owner GitHub workflow_dispatch request_json intake; no Issue-only automatic trigger or main deployment",
+  "signedOperationalAcceptance": false,
+  "releaseAuthority": false,
+  "globalGoalComplete": false,
+  "usage": {
+    "lead": {
+      "snapshotAt": "2026-12-06T08:56:05.083Z",
+      "input": 8234417,
+      "cached": 8173440,
+      "uncached": 60977,
+      "output": 56432
+    },
+    "review": {
+      "snapshotAt": "2026-12-06T08:48:43.698Z",
+      "input": 872827,
+      "cached": 864000,
+      "uncached": 8827,
+      "output": 4266
+    },
+    "counted": 130502,
+    "scope": "Includes intake development, review, known failures and evidence collection; excludes subsequent publishing/final response. Prior phase costs not reset."
+  },
+  "failuresRetained": [
+    {
+      "kind": "valid-large-request Windows argv overflow",
+      "confirmedByIndependentReview": true,
+      "remediation": "Expected JSON now passed on stdin;500-record integration passes"
+    },
+    {
+      "kind": "evidence collector import and recursive helper selection",
+      "remediation": "Collector stopped and replaced with explicit bounded collection; no extra Job dispatch or service changes"
+    }
+  ]
+}
