@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import process from "node:process";
+import { Buffer } from "node:buffer";
 import { executeSummaryJob, parseSummaryRequest, requestFromGithubEvent } from "../scripts/goriq-local-run-summary-job.mjs";
 
 const sharedRoot = process.env.CLASSIFICATION_SHARED_ROOT;
@@ -10,6 +12,21 @@ const requestData = { requestId: "real-quality-request", runs: [
   { engine: "Alpha", passed: 9, total: 9, externalApiCalls: 2 },
   { engine: "Beta", passed: 1, total: 3, externalApiCalls: 1 },
 ] };
+
+test("owner Issue JSON reaches the same validated request; unsafe Issue sources are refused", () => {
+  const event = { action: "opened", sender: { login: "haji84" }, repository: { full_name: "haji84/AI-" },
+    issue: { number: 1986, title: "[GORIQ CLASSIFY] Regression results", user: { login: "haji84" }, body: JSON.stringify(requestData) } };
+  assert.deepEqual(requestFromGithubEvent(event, "classification-issue"), parseSummaryRequest(event.issue.body));
+  assert.equal(requestFromGithubEvent({ ...event, action: "reopened" }, "classification-issue").requestId, requestData.requestId);
+  for (const change of [
+    { sender: { login: "other" } }, { repository: { full_name: "other/repo" } }, { action: "edited" },
+    { issue: { ...event.issue, user: { login: "other" } } },
+    { issue: { ...event.issue, pull_request: {} } },
+    { issue: { ...event.issue, title: "Ordinary development request" } },
+    { issue: { ...event.issue, number: "1986" } },
+    { issue: { ...event.issue, body: "{}" } },
+  ]) assert.throws(() => requestFromGithubEvent({ ...event, ...change }, "classification-issue"));
+});
 
 test("GitHub intake refuses ambiguous data and unauthorized event sources", () => {
   assert.equal(parseSummaryRequest(JSON.stringify(requestData)).requestId, requestData.requestId);

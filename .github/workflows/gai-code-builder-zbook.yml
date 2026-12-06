@@ -69,12 +69,17 @@ jobs:
         run: exit 1
 
   classification:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'classification' || inputs.mode == 'classification-request')
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.mode == 'classification' || inputs.mode == 'classification-request')) ||
+      (github.event_name == 'issues' &&
+      startsWith(github.event.issue.title, '[GORIQ CLASSIFY] ') &&
+      github.event.issue.user.login == 'haji84' && github.event.sender.login == 'haji84' &&
+      !github.event.issue.pull_request)
     runs-on: [self-hosted, Windows, X64, zbook]
     timeout-minutes: 5
     env:
       CLASSIFICATION_SHARED_ROOT: 'C:\Users\qq113\.codex\worktrees\shared-classification-source'
-      CLASSIFICATION_MODE: ${{ inputs.mode }}
+      CLASSIFICATION_MODE: ${{ github.event_name == 'issues' && 'classification-issue' || inputs.mode }}
     steps:
       - uses: actions/checkout@v5
       - name: Execute bounded GORIQ classification Job

@@ -50,6 +50,15 @@ export function parseSummaryRequest(text) {
 export function requestFromGithubEvent(event, mode) {
   assert.equal(event.repository?.full_name, "haji84/AI-", "REQUEST_REPOSITORY");
   assert.equal(event.sender?.login, "haji84", "REQUEST_OWNER");
+  if (mode === "classification-issue") {
+    const issue = event.issue;
+    assert.ok(["opened", "reopened"].includes(event.action), "ISSUE_ACTION");
+    assert.ok(issue && !Object.hasOwn(issue, "pull_request"), "ISSUE_ONLY");
+    assert.equal(issue.user?.login, "haji84", "ISSUE_OWNER");
+    assert.ok(Number.isSafeInteger(issue.number) && issue.number > 0, "ISSUE_NUMBER");
+    assert.ok(typeof issue.title === "string" && issue.title.startsWith("[GORIQ CLASSIFY] "), "ISSUE_TITLE");
+    return parseSummaryRequest(issue.body);
+  }
   assert.equal(event.inputs?.mode, mode, "REQUEST_MODE");
   if (mode === "classification-request") return parseSummaryRequest(event.inputs.request_json);
   assert.equal(mode, "classification", "UNSUPPORTED_CLASSIFICATION_MODE");
@@ -147,8 +156,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   assert.equal(process.env.GITHUB_ACTIONS, "true", "EXISTING_ACTIONS_RUNNER_REQUIRED");
   assert.equal(process.env.GITHUB_REPOSITORY, "haji84/AI-");
   assert.equal(process.env.GITHUB_ACTOR, "haji84");
-  assert.equal(process.env.GITHUB_EVENT_NAME, "workflow_dispatch");
-  assert.equal(process.env.GITHUB_REF, "refs/heads/codex/1984-classification-job");
+  const issueEvent = process.env.GITHUB_EVENT_NAME === "issues";
+  assert.ok(issueEvent || process.env.GITHUB_EVENT_NAME === "workflow_dispatch", "CLASSIFICATION_EVENT");
+  assert.equal(process.env.GITHUB_REF, issueEvent ? "refs/heads/main" : "refs/heads/codex/1984-classification-job");
   assert.match(process.env.GITHUB_RUN_ID || "", /^\d+$/);
   assert.match(process.env.GITHUB_SHA || "", /^[a-f0-9]{40}$/);
   const eventPath = process.env.GITHUB_EVENT_PATH;
@@ -157,17 +167,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const eventBytes = await readFile(eventPath);
   const event = JSON.parse(eventBytes.toString("utf8"));
   const mode = process.env.CLASSIFICATION_MODE;
+  if (issueEvent) assert.equal(mode, "classification-issue", "ISSUE_MODE");
+  else assert.notEqual(mode, "classification-issue", "ISSUE_EVENT_REQUIRED");
   const request = requestFromGithubEvent(event, mode);
-  const requestJson = request ? event.inputs.request_json : undefined;
+  const requestJson = request ? (issueEvent ? event.issue.body : event.inputs.request_json) : undefined;
   const ancestry = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-    `$p=${process.pid}; $r=@(); for($i=0;$i -lt 12 -and $p -gt 0;$i++){ $x=Get-CimInstance Win32_Process -Filter \"ProcessId=$p\"; if(!$x){break}; $r+=@{pid=$x.ProcessId;parent=$x.ParentProcessId;name=$x.Name}; $p=$x.ParentProcessId }; ConvertTo-Json -Compress -InputObject $r`],
+    `$p=${process.pid}; $r=@(); for($i=0;$i -lt 12 -and $p -gt 0;$i++){ $x=Get-CimInstance Win32_Process -Filter "ProcessId=$p"; if(!$x){break}; $r+=@{pid=$x.ProcessId;parent=$x.ParentProcessId;name=$x.Name}; $p=$x.ParentProcessId }; ConvertTo-Json -Compress -InputObject $r`],
     { encoding: "utf8", timeout: 5000, windowsHide: true }));
   assert.ok(ancestry.some(x => /^Runner\.Worker/i.test(x.name)), "RUNNER_ANCESTRY_REQUIRED");
   assert.ok(!ancestry.some(x => /codex/i.test(x.name)), "CODEX_ANCESTOR_REFUSED");
   const runnerProof = { kind: "github-actions", runnerName: process.env.RUNNER_NAME, runId: process.env.GITHUB_RUN_ID,
     attempt: process.env.GITHUB_RUN_ATTEMPT, sourceRevision: process.env.GITHUB_SHA, ancestry };
-  if (request) runnerProof.requestSource = { kind: "workflow_dispatch.inputs.request_json", requestId: request.requestId,
-    actor: process.env.GITHUB_ACTOR, repository: process.env.GITHUB_REPOSITORY, eventSha256: sha(eventBytes), requestSha256: sha(requestJson) };
+  if (request) runnerProof.requestSource = { kind: issueEvent ? "issues.issue.body" : "workflow_dispatch.inputs.request_json", requestId: request.requestId,
+    actor: process.env.GITHUB_ACTOR, repository: process.env.GITHUB_REPOSITORY, eventSha256: sha(eventBytes), requestSha256: sha(requestJson),
+    ...(issueEvent ? { issueNumber: event.issue.number, issueUrl: event.issue.html_url, action: event.action, author: event.issue.user.login } : {}) };
   const sharedRoot = resolve(process.env.CLASSIFICATION_SHARED_ROOT || "shared-classifier");
   const sharedRevision = execFileSync("git", ["-c", "safe.directory=" + sharedRoot, "-C", sharedRoot, "rev-parse", "HEAD"], { encoding: "utf8", timeout: 5000, windowsHide: true }).trim();
   assert.equal(sharedRevision, "13b6909935f50b33af23aeceff4f0a2b2779e06f", "SHARED_REVISION_MISMATCH");
@@ -175,21 +188,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   assert.ok(process.env.LOCALAPPDATA, "LOCAL_STATE_ROOT_REQUIRED");
   const directory = join(process.env.LOCALAPPDATA, "GAIWorker", "classification-jobs", request ? "request-" + request.requestId : process.env.GITHUB_RUN_ID);
   const jobId = request ? "classification-request-" + request.requestId : "classification-" + process.env.GITHUB_RUN_ID;
-  let result;
+  let result; let executionError;
   try {
     result = await executeSummaryJob({ directory, sharedRoot,
       jobId, baseRevision: process.env.GITHUB_SHA, runnerProof, requestJson });
   } catch (error) {
     await mkdir(".gai-results/classification-job", { recursive: true });
     await writeFile(".gai-results/classification-job/worker-error.json", JSON.stringify({ name: error.name, message: error.message, runnerProof }));
-    throw error;
-  } finally {
-    await mkdir(".gai-results/classification-job", { recursive: true });
-    for (const name of ["jobs.json", "input.json", "request-source.json", "report.json", "execution.json", "failure.json"]) {
-      try { await writeFile(join(".gai-results/classification-job", name), await readFile(join(directory, name))); }
-      catch (error) { if (error.code !== "ENOENT") throw error; }
-    }
+    executionError = error;
   }
+  await mkdir(".gai-results/classification-job", { recursive: true });
+  for (const name of ["jobs.json", "input.json", "request-source.json", "report.json", "execution.json", "failure.json"]) {
+    try { await writeFile(join(".gai-results/classification-job", name), await readFile(join(directory, name))); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+  }
+  if (executionError) throw executionError;
   await writeFile(join(".gai-results/classification-job", result.status + ".json"), JSON.stringify({ status: result.status, dispatches: result.dispatches, runnerProof }, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY,
     `### Classification ${request?.requestId || "fixture"}\nJob: ${jobId}\nStatus: ${result.job.phase} / ${result.status}\nDispatches: ${result.dispatches}\n\n\x60\x60\x60json\n${await readFile(join(directory, "report.json"), "utf8")}\x60\x60\x60\n`);
