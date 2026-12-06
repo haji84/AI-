@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-12-06T09:33:13.111Z",
+  "task": "Issue posting only to deterministic classification Job",
+  "sourceSha": "5e343ba47e993707fb9b4c7384dd80ebed654be1",
+  "status": "IMPLEMENTED_REVIEWED_REAL_ISSUE_NOT_PROVEN",
+  "implemented": [
+    "Owner Issue opened/reopened intake",
+    "Existing strict JSON/CLI/Router/Job reuse",
+    "Existing request/source/artifact replay guards",
+    "Issue provenance in artifact and summary",
+    "No new permissions,credentials,services,model calls"
+  ],
+  "sourceCi": {
+    "id": 47632547054,
+    "url": "https://github.com/haji84/AI-/actions/runs/47632547054",
+    "sha": "5e343ba47e993707fb9b4c7384dd80ebed654be1",
+    "status": "in_progress",
+    "conclusion": null,
+    "jobs": [
+      {
+        "id": 146028180921,
+        "name": "independent-verifier-container",
+        "status": "in_progress",
+        "result": null
+      },
+      {
+        "id": 146028181106,
+        "name": "repository-guard",
+        "status": "completed",
+        "result": "success"
+      },
+      {
+        "id": 146028181172,
+        "name": "windows-runtime-byte-fixtures",
+        "status": "completed",
+        "result": "success"
+      },
+      {
+        "id": 146028181184,
+        "name": "project-checks",
+        "status": "completed",
+        "result": "success"
+      }
+    ]
+  },
+  "review": {
+    "reviewer": "/root/log_route_review",
+    "scope": "f03caf44..2e1c4fdc",
+    "result": "No functional or authorization blocker found",
+    "verifiedParserPinTests": 3,
+    "runtimeTests": {
+      "attempted": 3,
+      "status": "WAITING_FOR_RESOURCE",
+      "passed": false,
+      "reason": "Existing heavy execution lane unavailable; no bypass or identical retry"
+    },
+    "parentRuntimeTests": {
+      "passed": 6,
+      "failed": 0
+    },
+    "finding": {
+      "kind": "summary-provenance-doc-mismatch",
+      "fixedBy": "2e1c4fdcc15452de32e8adf68885533c0834465f"
+    },
+    "subsequentFix": {
+      "revision": "5e343ba47e993707fb9b4c7384dd80ebed654be1",
+      "cause": "Preexisting1845 fixture cannot evaluate undefined inputs object",
+      "existingVerifierChanged": false,
+      "existingSafetyTests": {
+        "passed": 12,
+        "failed": 0
+      },
+      "newNoServiceInstallTest": "RED-to-GREEN",
+      "targetedLint": "PASS"
+    },
+    "unmetAtReview": [
+      "Real Issue event",
+      "Exact CI",
+      "Applicable main activation gates"
+    ],
+    "signedOperationalAcceptance": false
+  },
+  "evidence": [
+    {
+      "path": "native-fence-red.log",
+      "sha256": "e89643fe5abf8eff1756c4dff29400299129812c4b917b5f97eeac9634c92d26"
+    },
+    {
+      "path": "native-fence-green.log",
+      "sha256": "2eaf47daf6d25cdea144604a17ded29ec75402216dff13cf1e4250f1fab3c46c"
+    },
+    {
+      "path": "focused-green.log",
+      "sha256": "470d930ed9974b524c93fc516ec2cec33f4b0ba21f59f9cfff04ed4a860e8252"
+    }
+  ],
+  "parentRuntimeTests": {
+    "passed": 6,
+    "failed": 0,
+    "sourceRecord": "https://github.com/haji84/AI-/issues/1984#issuecomment-7454992980",
+    "scope": "Before reporting/native-fence compatibility followups; core CLI/Job code unchanged"
+  },
+  "unchangedSafetyFixture": {
+    "passed": 12,
+    "failed": 0
+  },
+  "usage": {
+    "parent": {
+      "taskStartedAt": "2026-12-06T09:05:59.204Z",
+      "baseline": {
+        "timestamp": "2026-12-06T09:02:35.238Z",
+        "ordinal": 6362,
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "info": {
+            "total_token_usage": {
+              "input_tokens": 144079556,
+              "cached_input_tokens": 141479296,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 770023,
+              "reasoning_output_tokens": 482099,
+              "total_tokens": 144849579
+            },
+            "last_token_usage": {
+              "input_tokens": 35555,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 758,
+              "reasoning_output_tokens": 516,
+              "total_tokens": 36313
+            },
+            "last_usage_includes_reasoning": true,
+            "model_context_window": 475000
+          },
+          "rate_limits": {
+            "limit_id": "codex",
+            "limit_name": null,
+            "primary": {
+              "used_percent": 79,
+              "window_minutes": 10080,
+              "resets_at": 1796887644
+            },
+            "secondary": null,
+            "credits": {
+              "has_credits": false,
+              "unlimited": false,
+              "balance": "0"
+            },
+            "individual_limit": null,
+            "spend_control_reached": null,
+            "plan_type": "pro",
+            "rate_limit_reached_type": null
+          }
+        }
+      },
+      "current": {
+        "timestamp": "2026-12-06T09:32:46.002Z",
+        "ordinal": 6874,
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "info": {
+            "total_token_usage": {
+              "input_tokens": 151953333,
+              "cached_input_tokens": 149235456,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 818817,
+              "reasoning_output_tokens": 506277,
+              "total_tokens": 152772150
+            },
+            "last_token_usage": {
+              "input_tokens": 191820,
+              "cached_input_tokens": 191616,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 453,
+              "reasoning_output_tokens": 237,
+              "total_tokens": 192273
+            },
+            "last_usage_includes_reasoning": true,
+            "model_context_window": 475000
+          },
+          "rate_limits": {
+            "limit_id": "codex",
+            "limit_name": null,
+            "primary": {
+              "used_percent": 81,
+              "window_minutes": 10080,
+              "resets_at": 1796887644
+            },
+            "secondary": null,
+            "credits": {
+              "has_credits": false,
+              "unlimited": false,
+              "balance": "0"
+            },
+            "individual_limit": null,
+            "spend_control_reached": null,
+            "plan_type": "pro",
+            "rate_limit_reached_type": null
+          }
+        }
+      },
+      "priorProof": "docs/evidence/1984-classification-requests/proof.json",
+      "delta": {
+        "input": 7873777,
+        "cached": 7756160,
+        "noncached": 117617,
+        "output": 48794
+      }
+    },
+    "review": {
+      "path": "C:/Users/qq113/.codex/sessions/2026/12/05/rollout-2026-12-05T01-46-49-01a241f3-8a0d-77f0-a93e-d34ab64302ce.jsonl",
+      "baseline": {
+        "timestamp": "2026-12-06T08:48:43.698Z",
+        "ordinal": 317,
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "info": {
+            "total_token_usage": {
+              "input_tokens": 2632509,
+              "cached_input_tokens": 2491520,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 12735,
+              "reasoning_output_tokens": 5809,
+              "total_tokens": 2645244
+            },
+            "last_token_usage": {
+              "input_tokens": 100620,
+              "cached_input_tokens": 99840,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 221,
+              "reasoning_output_tokens": 112,
+              "total_tokens": 100841
+            },
+            "last_usage_includes_reasoning": true,
+            "model_context_window": 475000
+          },
+          "rate_limits": {
+            "limit_id": "codex",
+            "limit_name": null,
+            "primary": {
+              "used_percent": 79,
+              "window_minutes": 10080,
+              "resets_at": 1796887644
+            },
+            "secondary": null,
+            "credits": {
+              "has_credits": false,
+              "unlimited": false,
+              "balance": "0"
+            },
+            "individual_limit": null,
+            "spend_control_reached": null,
+            "plan_type": "pro",
+            "rate_limit_reached_type": null
+          }
+        }
+      },
+      "current": {
+        "timestamp": "2026-12-06T09:15:39.195Z",
+        "ordinal": 371,
+        "type": "event_msg",
+        "payload": {
+          "type": "token_count",
+          "info": {
+            "total_token_usage": {
+              "input_tokens": 3380830,
+              "cached_input_tokens": 3230848,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 16618,
+              "reasoning_output_tokens": 8665,
+              "total_tokens": 3397448
+            },
+            "last_token_usage": {
+              "input_tokens": 111100,
+              "cached_input_tokens": 110208,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 668,
+              "reasoning_output_tokens": 381,
+              "total_tokens": 111768
+            },
+            "last_usage_includes_reasoning": true,
+            "model_context_window": 475000
+          },
+          "rate_limits": {
+            "limit_id": "codex",
+            "limit_name": null,
+            "primary": {
+              "used_percent": 80,
+              "window_minutes": 10080,
+              "resets_at": 1796887644
+            },
+            "secondary": null,
+            "credits": {
+              "has_credits": false,
+              "unlimited": false,
+              "balance": "0"
+            },
+            "individual_limit": null,
+            "spend_control_reached": null,
+            "plan_type": "pro",
+            "rate_limit_reached_type": null
+          }
+        }
+      },
+      "recentCount": 5,
+      "delta": {
+        "input": 748321,
+        "cached": 739328,
+        "noncached": 8993,
+        "output": 3883
+      }
+    },
+    "incompleteAfterSnapshot": true,
+    "prior": "../1984-classification-requests/proof.json"
+  },
+  "extraApiFeeJPY": 0,
+  "newRuntimeInferenceCalls": 0,
+  "mainMerged": false,
+  "issueAutomaticIntakeActive": false,
+  "actualIssueRuntimeVerified": false,
+  "signedOperationalAcceptance": false,
+  "globalGoalComplete": false,
+  "knownFailures": [
+    "Prior CI Lint5 fixed",
+    "Prior native-trigger ReferenceError reproduced and fixed without changing safety fixture",
+    "Independent runtime3 refused resource admission; not passed",
+    "Test additions Lint2 repaired",
+    "CI watcher time windows ended while exact run remained in progress; no actual test rerun",
+    "GitHub schema,git identity,collector cp932 helper failures preserved in session"
+  ],
+  "remaining": [
+    "Obtain terminal outcome of CI47632547054 without rerunning it",
+    "Reconcile latest main/PR/review and existing activation authority",
+    "Integrate exact verified PR1985 only if all gates pass",
+    "Post actual owner classification Issue; verify received bytes and COMPLETED",
+    "Close/reopen same Issue; verify zero new commands and same Job history",
+    "Retain original runtime ZIPs and results on GitHub"
+  ],
+  "budget": {
+    "taskStartedAt": "2026-12-06T09:05:59.204Z",
+    "deadline": "2026-12-06T09:35:59.204Z",
+    "observedNoncacheOutputCap": 180000,
+    "scope": "shared+GORIQ+parent+review; previous consumption retained",
+    "next": "Saving only near cap; further activation/runtime work requires renewed available budget; no reset"
+  },
+  "forecast": {
+    "remainingWorkMinutes": {
+      "optimistic": 4,
+      "standard": 7,
+      "cautious": 10
+    },
+    "basis": "Prepared collector; previous real runner dispatches approximately1min each; merge and proof writes; CI external wait excluded",
+    "confidence": "medium",
+    "assumptions": [
+      "CI passes without repair",
+      "Same main/source/authority",
+      "Existing runner admission passes"
+    ],
+    "externalCiWait": "UNKNOWN",
+    "completedScope": "Implementation + source tests + independent review; automatic Issue intake not yet active"
+  }
+}

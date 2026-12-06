@@ -1,0 +1,15 @@
+✔ tests\1845-native-trigger-fences.test.mjs (86.9622ms)
+(node:120192) ExperimentalWarning: Transform Types is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ owner Issue JSON reaches the same validated request; unsafe Issue sources are refused (3.563ms)
+✔ classification modes never enter the native service installation path (5.8805ms)
+✔ GitHub intake refuses ambiguous data and unauthorized event sources (1.3511ms)
+✔ wrong CLI source is rejected before a job can be completed (4.6085ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 226.0231

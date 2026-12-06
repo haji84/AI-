@@ -1,0 +1,20 @@
+✔ gai-code-builder-zbook.yml denies automatic native mutations while retaining existing manual paths (9.0707ms)
+✔ research-worker-e2e.yml denies automatic native mutations while retaining existing manual paths (17.9173ms)
+✔ resident-research-worker-e2e.yml denies automatic native mutations while retaining existing manual paths (17.6369ms)
+✔ goriq-repair-engines-runtime.yml denies automatic native mutations while retaining existing manual paths (17.0042ms)
+✔ jarvis-mac-bootstrap.yml denies automatic native mutations while retaining existing manual paths (5.8238ms)
+✔ goriq-jarvis-production-sync.yml denies automatic native mutations while retaining existing manual paths (13.5548ms)
+✔ goriq-mac-private-dashboard.yml denies automatic native mutations while retaining existing manual paths (5.9936ms)
+✔ Builder rejects other Issue titles and dashboard retains owner/repository/main fences (4.6413ms)
+✔ hosted pure repair smoke remains automatic and manual-only verification never fabricates native proof (1.9519ms)
+✔ research-worker-e2e.yml isolates automatic and manual cancellation while retaining same-event cancellation (4.4432ms)
+✔ resident-research-worker-e2e.yml isolates automatic and manual cancellation while retaining same-event cancellation (4.5106ms)
+✔ goriq-repair-engines-runtime.yml isolates automatic and manual cancellation while retaining same-event cancellation (4.1524ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 196.8055
