@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "jobs": [
+    {
+      "version": 1,
+      "jobId": "classification-47626779489",
+      "goalId": "issue-1984",
+      "requirementIds": [
+        "deterministic-classification"
+      ],
+      "acceptanceCriteria": [
+        "Original four-field classification",
+        "Independent check and CLI regressions",
+        "No inference or paid API"
+      ],
+      "definitionOfDone": [
+        {
+          "id": "artifact",
+          "description": "artifact",
+          "required": true
+        },
+        {
+          "id": "checks",
+          "description": "checks",
+          "required": true
+        },
+        {
+          "id": "deterministic",
+          "description": "deterministic",
+          "required": true
+        }
+      ],
+      "baseRevision": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+      "approvalScope": {
+        "taskScopeId": "issue-1984-classification",
+        "maxRisk": "low"
+      },
+      "workItems": [
+        {
+          "id": "classify",
+          "objective": "Classify the frozen measured runs",
+          "dependsOn": [],
+          "requiredCapabilities": [
+            "local-python"
+          ]
+        }
+      ],
+      "phase": "COMPLETED",
+      "evidence": [
+        {
+          "id": "classification-47626779489:artifact",
+          "criterionId": "artifact",
+          "kind": "bounded-runtime",
+          "issuer": "classification-data-job",
+          "verified": true,
+          "artifactDigest": "f5b756d70ab3d4a4e5e46af5ae30458e53aed5f7ff6ae5207546644f5a0ba91b",
+          "sourceRevision": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+          "environment": "github-actions",
+          "recordedAt": "2026-12-06T08:14:04.282Z"
+        },
+        {
+          "id": "classification-47626779489:checks",
+          "criterionId": "checks",
+          "kind": "independent-python-check",
+          "issuer": "classification-data-job",
+          "verified": true,
+          "artifactDigest": "f5b756d70ab3d4a4e5e46af5ae30458e53aed5f7ff6ae5207546644f5a0ba91b",
+          "sourceRevision": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+          "environment": "github-actions",
+          "recordedAt": "2026-12-06T08:14:04.282Z"
+        },
+        {
+          "id": "classification-47626779489:deterministic",
+          "criterionId": "deterministic",
+          "kind": "bounded-runtime",
+          "issuer": "classification-data-job",
+          "verified": true,
+          "artifactDigest": "f5b756d70ab3d4a4e5e46af5ae30458e53aed5f7ff6ae5207546644f5a0ba91b",
+          "sourceRevision": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+          "environment": "github-actions",
+          "recordedAt": "2026-12-06T08:14:04.282Z"
+        }
+      ],
+      "attempts": [],
+      "failureSignatures": [],
+      "rejectedStrategyIds": [],
+      "blockers": [],
+      "createdAt": "2026-12-06T08:14:03.166Z",
+      "updatedAt": "2026-12-06T08:14:04.282Z",
+      "history": [
+        {
+          "transitionId": "create:classification-47626779489",
+          "from": null,
+          "to": "QUEUED",
+          "actor": "state-controller",
+          "reason": "development job created",
+          "at": "2026-12-06T08:14:03.166Z",
+          "evidenceIds": []
+        },
+        {
+          "transitionId": "classification-47626779489:PLANNING",
+          "from": "QUEUED",
+          "to": "PLANNING",
+          "actor": "state-controller",
+          "reason": "bounded classification PLANNING",
+          "at": "2026-12-06T08:14:03.172Z",
+          "evidenceIds": []
+        },
+        {
+          "transitionId": "classification-47626779489:IMPLEMENTING",
+          "from": "PLANNING",
+          "to": "IMPLEMENTING",
+          "actor": "state-controller",
+          "reason": "bounded classification IMPLEMENTING",
+          "at": "2026-12-06T08:14:03.177Z",
+          "evidenceIds": []
+        },
+        {
+          "transitionId": "classification-47626779489:VERIFYING",
+          "from": "IMPLEMENTING",
+          "to": "VERIFYING",
+          "actor": "state-controller",
+          "reason": "bounded classification VERIFYING",
+          "at": "2026-12-06T08:14:03.424Z",
+          "evidenceIds": []
+        },
+        {
+          "transitionId": "classification-47626779489:COMPLETED",
+          "from": "VERIFYING",
+          "to": "COMPLETED",
+          "actor": "state-controller",
+          "reason": "bounded classification COMPLETED",
+          "at": "2026-12-06T08:14:04.282Z",
+          "evidenceIds": [
+            "classification-47626779489:artifact",
+            "classification-47626779489:checks",
+            "classification-47626779489:deterministic"
+          ]
+        }
+      ]
+    }
+  ],
+  "savedAt": "2026-12-06T08:14:04.282Z"
+}

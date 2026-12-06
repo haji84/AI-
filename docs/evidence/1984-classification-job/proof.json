@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "scope": "One frozen classification data Job on existing ZBook runner; no runtime Codex/model invocation",
+  "run": {
+    "id": 47626779489,
+    "url": "https://github.com/haji84/AI-/actions/runs/47626779489",
+    "sha": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+    "createdAt": "2026-12-06T08:13:45Z",
+    "updatedAt": "2026-12-06T08:14:17Z",
+    "conclusion": "success",
+    "jobs": [
+      {
+        "id": 146009949835,
+        "name": "classification",
+        "conclusion": "success",
+        "runnerName": "ZBook",
+        "runnerId": 21,
+        "startedAt": "2026-12-06T08:13:50Z",
+        "completedAt": "2026-12-06T08:14:16Z"
+      },
+      {
+        "id": 146009950813,
+        "name": "install-and-probe",
+        "conclusion": "skipped",
+        "runnerName": null,
+        "runnerId": null,
+        "startedAt": "2026-12-06T08:13:47Z",
+        "completedAt": "2026-12-06T08:13:47Z"
+      }
+    ]
+  },
+  "artifact": {
+    "id": 15978147129,
+    "archiveBytes": 4586,
+    "files": {
+      "jobs.json": "f6ee34a466cf94f3ea7fdf71edead6635558736f98ae2bc3fbf726e78bd44ebd",
+      "input.json": "1cdeda8b8eb7104b05c461fd091186e2ddc31e7550a09d063cd6501d9be26056",
+      "report.json": "f5b756d70ab3d4a4e5e46af5ae30458e53aed5f7ff6ae5207546644f5a0ba91b",
+      "execution.json": "7fdf005eb9ec81cbd817e86a6161574600fff793a72f33fc948782a2b9a876ef",
+      "completed.json": "a3e5964a27466944b35c2973665583489110c42c9e1c236e6f7f28e7bc19dfe4",
+      "already_completed.json": "2442d748d4e87e54257c81a7a1b8a97fa0c081fe37217971d8dc032c365c65fd"
+    }
+  },
+  "jobId": "classification-47626779489",
+  "phase": "COMPLETED",
+  "replayDispatches": 0,
+  "tests": {
+    "localIntegration": 2,
+    "existingJobStore": 16,
+    "independentIntegration": 2
+  },
+  "independentReview": {
+    "verdict": "No blockers after C recovery and private-source pin delta",
+    "realRunReviewedByAgent": false,
+    "artifactMachineAssertions": true
+  },
+  "resourcePolicy": {
+    "existingAdmissionUnchanged": true,
+    "windowsCommitLimitPercent": 85,
+    "numericRuntimeSnapshotRetained": false
+  },
+  "implementationFailure": {
+    "kind": "D volume disappeared",
+    "recovery": "C checkout rebuilt from exact patches; runtime state moved to existing LOCALAPPDATA GAIWorker storage",
+    "filesMovedOrDeleted": false,
+    "consumedBudgetsReset": false
+  },
+  "provisioning": {
+    "sharedPrivate": true,
+    "sharedRevision": "13b6909935f50b33af23aeceff4f0a2b2779e06f",
+    "cliPin": "f219ab1b0ed732ae599c66589c3cce228ea9a3fc610d4c0b960237c5a269d688",
+    "usesExistingReadOnlySource": true,
+    "newAuthentication": false,
+    "cleanMachineInstallationProven": false
+  },
+  "usage": {
+    "lead": {
+      "at": "2026-12-06T08:14:56.491Z",
+      "input": 10090160,
+      "cached": 10054016,
+      "uncached": 36144,
+      "output": 46292,
+      "distinctNativeReceipts": 31,
+      "completeAccountCoverage": false
+    },
+    "review": {
+      "at": "2026-12-06T08:12:46.772Z",
+      "input": 1201988,
+      "cached": 1114752,
+      "uncached": 87236,
+      "output": 4810,
+      "distinctNativeReceipts": 15,
+      "completeAccountCoverage": false
+    },
+    "counted": 174482
+  },
+  "additionalApiFeeJPY": 0,
+  "modelInferenceCallsInJob": 0,
+  "signedOperationalAcceptance": false,
+  "releaseAuthority": false,
+  "globalGoalComplete": false,
+  "limits": [
+    "Fixed four-engine data case; arbitrary intake is not demonstrated",
+    "No full product/341-requirement or signed release acceptance",
+    "No general success-rate/token-reduction claim",
+    "Usage snapshot excludes subsequent evidence publishing/final response"
+  ],
+  "next": "Keep existing runner/Job path and verified pins; separately scope general input intake and normal-operation acceptance."
+}
