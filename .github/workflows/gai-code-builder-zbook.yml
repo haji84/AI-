@@ -8,7 +8,12 @@ on:
         type: choice
         required: true
         default: install-probe
-        options: [install-probe, classification]
+        options: [install-probe, classification, classification-request]
+      request_json:
+        description: 'Classification request JSON with requestId and runs (request mode only)'
+        type: string
+        required: false
+        default: ''
   issues:
     types: [opened, reopened]
   push:
@@ -26,7 +31,7 @@ permissions:
 
 jobs:
   install-and-probe:
-    if: (github.event_name == 'workflow_dispatch' && inputs.mode != 'classification') || (github.event_name == 'issues' && startsWith(github.event.issue.title, '[JARVIS CODE BUILDER PROBE]'))
+    if: (github.event_name == 'workflow_dispatch' && inputs.mode == 'install-probe') || (github.event_name == 'issues' && startsWith(github.event.issue.title, '[JARVIS CODE BUILDER PROBE]'))
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15
     steps:
@@ -64,11 +69,12 @@ jobs:
         run: exit 1
 
   classification:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'classification'
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'classification' || inputs.mode == 'classification-request')
     runs-on: [self-hosted, Windows, X64, zbook]
     timeout-minutes: 5
     env:
       CLASSIFICATION_SHARED_ROOT: 'C:\Users\qq113\.codex\worktrees\shared-classification-source'
+      CLASSIFICATION_MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v5
       - name: Execute bounded GORIQ classification Job
