@@ -1,0 +1,218 @@
+{
+  "schemaVersion": 1,
+  "task": "Owner Issue-only deterministic classification",
+  "recordedAt": "2026-12-11T01:42:17.559Z",
+  "sourceSha": "5e343ba47e993707fb9b4c7384dd80ebed654be1",
+  "mainSha": "ba453c59e77cdc07a3e9b748870a4bcc7c128627",
+  "issue": {
+    "number": 1988,
+    "url": "https://github.com/haji84/AI-/issues/1988",
+    "author": "haji84",
+    "body": "{\n  \"requestId\": \"daily-issue-check-20261211\",\n  \"runs\": [\n    {\n      \"engine\": \"native-trigger-safety\",\n      \"passed\": 12,\n      \"total\": 12,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"prior-classifier-regression\",\n      \"passed\": 7,\n      \"total\": 7,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"goose-prior-local-fixture\",\n      \"passed\": 1,\n      \"total\": 4,\n      \"externalApiCalls\": 0\n    }\n  ]\n}",
+    "bodySha256": "6ab545a86e8e72f8dd3f357761e2280878d0018977c7f1c2f251035de40c75cb",
+    "createdAt": "2026-12-11T01:39:53Z"
+  },
+  "job": "classification-request-daily-issue-check-20261211",
+  "report": {
+    "passing": [
+      "native-trigger-safety",
+      "prior-classifier-regression"
+    ],
+    "rejected": [
+      "goose-prior-local-fixture"
+    ],
+    "trialCount": 3,
+    "externalApiCalls": 0
+  },
+  "history": [
+    {
+      "transitionId": "create:classification-request-daily-issue-check-20261211",
+      "from": null,
+      "to": "QUEUED",
+      "actor": "state-controller",
+      "reason": "development job created",
+      "at": "2026-12-11T01:40:20.073Z",
+      "evidenceIds": []
+    },
+    {
+      "transitionId": "classification-request-daily-issue-check-20261211:PLANNING",
+      "from": "QUEUED",
+      "to": "PLANNING",
+      "actor": "state-controller",
+      "reason": "bounded classification PLANNING",
+      "at": "2026-12-11T01:40:20.079Z",
+      "evidenceIds": []
+    },
+    {
+      "transitionId": "classification-request-daily-issue-check-20261211:IMPLEMENTING",
+      "from": "PLANNING",
+      "to": "IMPLEMENTING",
+      "actor": "state-controller",
+      "reason": "bounded classification IMPLEMENTING",
+      "at": "2026-12-11T01:40:20.086Z",
+      "evidenceIds": []
+    },
+    {
+      "transitionId": "classification-request-daily-issue-check-20261211:VERIFYING",
+      "from": "IMPLEMENTING",
+      "to": "VERIFYING",
+      "actor": "state-controller",
+      "reason": "bounded classification VERIFYING",
+      "at": "2026-12-11T01:40:21.120Z",
+      "evidenceIds": []
+    },
+    {
+      "transitionId": "classification-request-daily-issue-check-20261211:COMPLETED",
+      "from": "VERIFYING",
+      "to": "COMPLETED",
+      "actor": "state-controller",
+      "reason": "bounded classification COMPLETED",
+      "at": "2026-12-11T01:40:23.191Z",
+      "evidenceIds": [
+        "classification-request-daily-issue-check-20261211:artifact",
+        "classification-request-daily-issue-check-20261211:checks",
+        "classification-request-daily-issue-check-20261211:deterministic"
+      ]
+    }
+  ],
+  "firstRuntime": {
+    "label": "first",
+    "runId": 48691979364,
+    "url": "https://github.com/haji84/AI-/actions/runs/48691979364",
+    "event": "issues",
+    "sha": "ba453c59e77cdc07a3e9b748870a4bcc7c128627",
+    "jobs": [
+      {
+        "id": 149669438700,
+        "name": "classification",
+        "result": "success",
+        "runner": "ZBook",
+        "startedAt": "2026-12-11T01:40:00Z",
+        "completedAt": "2026-12-11T01:40:39Z"
+      },
+      {
+        "id": 149669440463,
+        "name": "install-and-probe",
+        "result": "skipped",
+        "runner": null,
+        "startedAt": "2026-12-11T01:39:57Z",
+        "completedAt": "2026-12-11T01:39:57Z"
+      }
+    ],
+    "zipSha256": "0900957ed7b5611df57dc6370f2dc1a40272ef4cd97dda602289d6b400f81dc2",
+    "artifactId": 16477116699,
+    "artifactUrl": "https://github.com/haji84/AI-/actions/runs/48691979364/artifacts/16477116699",
+    "artifactExpiresAt": "2027-01-10T01:40:28Z",
+    "artifactDigest": "sha256:0900957ed7b5611df57dc6370f2dc1a40272ef4cd97dda602289d6b400f81dc2"
+  },
+  "replayRuntime": {
+    "label": "duplicate",
+    "runId": 48692154124,
+    "url": "https://github.com/haji84/AI-/actions/runs/48692154124",
+    "event": "issues",
+    "sha": "ba453c59e77cdc07a3e9b748870a4bcc7c128627",
+    "jobs": [
+      {
+        "id": 149670028123,
+        "name": "classification",
+        "result": "success",
+        "runner": "ZBook",
+        "startedAt": "2026-12-11T01:41:15Z",
+        "completedAt": "2026-12-11T01:41:48Z"
+      },
+      {
+        "id": 149670030122,
+        "name": "install-and-probe",
+        "result": "skipped",
+        "runner": null,
+        "startedAt": "2026-12-11T01:41:13Z",
+        "completedAt": "2026-12-11T01:41:12Z"
+      }
+    ],
+    "zipSha256": "018cceb84e8bf3900f17b430e869c88d0a26f32675c473b13ed1ebaed7c72366",
+    "artifactId": 16477665920,
+    "artifactUrl": "https://github.com/haji84/AI-/actions/runs/48692154124/artifacts/16477665920",
+    "artifactExpiresAt": "2027-01-10T01:41:37Z",
+    "artifactDigest": "sha256:018cceb84e8bf3900f17b430e869c88d0a26f32675c473b13ed1ebaed7c72366"
+  },
+  "replayCommands": 0,
+  "persistentJobSha256": "4f34393feacebddfc0011906d0e77e647e3364460f00fdf21be4f70eb977c215",
+  "sourceCi": {
+    "url": "https://github.com/haji84/AI-/actions/runs/47632547054",
+    "jobs": [
+      {
+        "name": "independent-verifier-container",
+        "result": "success"
+      },
+      {
+        "name": "repository-guard",
+        "result": "success"
+      },
+      {
+        "name": "windows-runtime-byte-fixtures",
+        "result": "success"
+      },
+      {
+        "name": "project-checks",
+        "result": "success"
+      }
+    ]
+  },
+  "review": {
+    "reviewer": "/root/log_route_review",
+    "scope": "f03caf44..2e1c4fdc",
+    "result": "No functional or authorization blocker found",
+    "verifiedParserPinTests": 3,
+    "runtimeTests": {
+      "attempted": 3,
+      "status": "WAITING_FOR_RESOURCE",
+      "passed": false,
+      "reason": "Existing heavy execution lane unavailable; no bypass or identical retry"
+    },
+    "parentRuntimeTests": {
+      "passed": 6,
+      "failed": 0
+    },
+    "finding": {
+      "kind": "summary-provenance-doc-mismatch",
+      "fixedBy": "2e1c4fdcc15452de32e8adf68885533c0834465f"
+    },
+    "subsequentFix": {
+      "revision": "5e343ba47e993707fb9b4c7384dd80ebed654be1",
+      "cause": "Preexisting1845 fixture cannot evaluate undefined inputs object",
+      "existingVerifierChanged": false,
+      "existingSafetyTests": {
+        "passed": 12,
+        "failed": 0
+      },
+      "newNoServiceInstallTest": "RED-to-GREEN",
+      "targetedLint": "PASS"
+    },
+    "unmetAtReview": [
+      "Real Issue event",
+      "Exact CI",
+      "Applicable main activation gates"
+    ],
+    "signedOperationalAcceptance": false
+  },
+  "runtimeInferenceCalls": 0,
+  "extraApiFeeJPY": 0,
+  "interventionsAfterIssueSubmission": 0,
+  "signedOperationalAcceptance": false,
+  "globalGoalComplete": false,
+  "unproven": [
+    "Global30percentCodexReduction",
+    "General autonomous development",
+    "Formal signed product operation"
+  ],
+  "knownFailures": [
+    "Previous source CI Lint5 fixed",
+    "Previous native trigger fixture ReferenceError reproduced and fixed without changing fixture",
+    "Independent runtime tests waited for resource admission",
+    "Development helper/schema/identity errors preserved in native logs"
+  ],
+  "historicalUsageRecord": "https://github.com/haji84/AI-/issues/1984#issuecomment-7606705084",
+  "checkedPrHead": "08a3c121fe441e0bc0fd096109d47df9d7f07135",
+  "checkedPrCi": "https://github.com/haji84/AI-/actions/runs/47633739335",
+  "runtimeReview": "Public report omits local workstation paths. Original archives are available from the linked Actions runs until GitHub retention expires."
+}
