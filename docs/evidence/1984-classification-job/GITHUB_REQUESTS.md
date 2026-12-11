@@ -1,5 +1,15 @@
 # GitHubからの分類依頼
 
+## スマホのChatGPTから頼む
+
+いつものChatGPTの会話で、公開してよい対象名と測定値だけを送る。
+
+> GORIQで分類して。Mugiは12件中12件、Kiriは9件中7件合格。外部APIはどちらも使っていない。
+
+受付IDとJSONはChatGPTが用意する。結果は依頼した会話で読める。「さっきの結果は？」と聞かれたら、ChatGPTはその依頼で作成したIssueと実行結果を読み直す。
+
+新しい会話では、最初に「この手順でGORIQの分類を受け付けて」と[受付手順](https://github.com/haji84/AI-/issues/1984#issuecomment-7608648805)を一度渡す。
+
 ## Issueに投稿する
 
 所有者haji84が `haji84/AI-` に新しいIssueを作る。タイトルは
