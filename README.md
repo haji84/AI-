@@ -3,6 +3,8 @@
 Phase 1 application foundation for a guarded AI software-development
 organization.
 
+[スマホのChatGPTからGORIQに分類を頼む](docs/evidence/1984-classification-job/GITHUB_REQUESTS.md#スマホのchatgptから頼む)
+
 ## Operating model
 JARVIS/AI Company follows the goal-directed autonomous development protocol in `AGENTS.md`: Goal Controller/decomposition drives discovery, planning, capability routing, implementation, testing, verification, autonomous recovery, Goal-progress evaluation, and write-back. ChatGPT/Work, Codex, local models, code engines, and future providers are replaceable capabilities rather than fixed owners of planning or implementation. GitHub remains repository governance state and GitHub Actions provides deterministic quality evidence. Human approval remains mandatory for approval-scoped and non-bypassable actions.
 
