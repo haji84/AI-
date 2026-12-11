@@ -15,19 +15,41 @@ const requestData = { requestId: "real-quality-request", runs: [
   { engine: "Beta", passed: 1, total: 3, externalApiCalls: 1 },
 ] };
 
+const ownerIssue = { action: "opened", sender: { login: "haji84" }, repository: { full_name: "haji84/AI-" },
+  issue: { number: 1986, title: "[GORIQ CLASSIFY] Regression results", user: { login: "haji84" }, body: JSON.stringify(requestData) } };
+
 test("owner Issue JSON reaches the same validated request; unsafe Issue sources are refused", () => {
-  const event = { action: "opened", sender: { login: "haji84" }, repository: { full_name: "haji84/AI-" },
-    issue: { number: 1986, title: "[GORIQ CLASSIFY] Regression results", user: { login: "haji84" }, body: JSON.stringify(requestData) } };
-  assert.deepEqual(requestFromGithubEvent(event, "classification-issue"), parseSummaryRequest(event.issue.body));
-  assert.equal(requestFromGithubEvent({ ...event, action: "reopened" }, "classification-issue").requestId, requestData.requestId);
-  for (const change of [
-    { sender: { login: "other" } }, { repository: { full_name: "other/repo" } }, { action: "edited" },
-    { issue: { ...event.issue, user: { login: "other" } } },
-    { issue: { ...event.issue, pull_request: {} } },
-    { issue: { ...event.issue, title: "Ordinary development request" } },
-    { issue: { ...event.issue, number: "1986" } },
-    { issue: { ...event.issue, body: "{}" } },
-  ]) assert.throws(() => requestFromGithubEvent({ ...event, ...change }, "classification-issue"));
+  assert.deepEqual(requestFromGithubEvent(ownerIssue, "classification-issue"), parseSummaryRequest(ownerIssue.issue.body));
+  assert.equal(requestFromGithubEvent({ ...ownerIssue, action: "reopened" }, "classification-issue").requestId, requestData.requestId);
+  for (const data of [requestData, { runs: requestData.runs }]) {
+    const event = { ...ownerIssue, issue: { ...ownerIssue.issue, body: JSON.stringify(data) } };
+    for (const change of [
+      { sender: { login: "other" } }, { repository: { full_name: "other/repo" } }, { action: "edited" },
+      { issue: { ...event.issue, user: { login: "other" } } },
+      { issue: { ...event.issue, pull_request: {} } },
+      { issue: { ...event.issue, title: "Ordinary development request" } },
+      { issue: { ...event.issue, number: "1986" } },
+      { issue: { ...event.issue, body: "{}" } },
+    ]) assert.throws(() => requestFromGithubEvent({ ...event, ...change }, "classification-issue"));
+  }
+});
+
+test("an omitted ID belongs to the originating Issue and cannot be supplied by a caller", () => {
+  const data = { runs: requestData.runs };
+  const event = { ...ownerIssue, issue: { ...ownerIssue.issue, body: JSON.stringify(data) } };
+  assert.deepEqual(requestFromGithubEvent(event, "classification-issue"), { requestId: "issue.1986", input: data });
+  assert.equal(requestFromGithubEvent({ ...event, action: "reopened" }, "classification-issue").requestId, "issue.1986");
+  assert.equal(requestFromGithubEvent({ ...event, issue: { ...event.issue, number: 1987 } }, "classification-issue").requestId, "issue.1987");
+  assert.throws(() => parseSummaryRequest(event.issue.body));
+  const inputs = { mode: "classification-request", request_json: event.issue.body };
+  assert.throws(() => requestFromGithubEvent({ ...event, inputs }, "classification-request"));
+  for (const invalid of [
+    JSON.stringify({ ...data, requestId: "issue.1986" }), JSON.stringify({ ...data, requestId: null }),
+    JSON.stringify({ ...data, extra: true }), event.issue.body.replace('"total":9', '"total":9e0'),
+    event.issue.body.replace('"passed":9', '"passed":0,"passed":9'),
+    event.issue.body.replace('"runs":', '"runs":[],"runs":'),
+    " ".repeat(65536) + event.issue.body,
+  ]) assert.throws(() => requestFromGithubEvent({ ...event, issue: { ...event.issue, body: invalid } }, "classification-issue"));
 });
 
 test("classification modes never enter the native service installation path", async () => {
@@ -74,6 +96,24 @@ test("nonfixed request completes, replays without work, and refuses changed same
   assert.equal((await executeSummaryJob(options)).dispatches, 0);
   const changed = { ...requestData, runs: [{ ...requestData.runs[0], passed: 8 }, requestData.runs[1]] };
   await assert.rejects(executeSummaryJob({ ...options, requestJson: JSON.stringify(changed) }), /INPUT_BINDING/);
+});
+
+test("an ID-free Issue persists its original body and reopens without another dispatch", { skip: !sharedRoot }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "classification-issue-no-id-"));
+  const body = JSON.stringify({ runs: requestData.runs }, null, 2);
+  const issueEvent = { ...ownerIssue, issue: { ...ownerIssue.issue, body } };
+  const options = { directory, sharedRoot, jobId: "classification-request-issue.1986", baseRevision: "a".repeat(40), issueEvent };
+  await assert.rejects(executeSummaryJob({ ...options, issueEvent: { ...issueEvent, sender: { login: "other" } } }));
+  await assert.rejects(executeSummaryJob({ ...options, requestJson: JSON.stringify(requestData) }));
+  const result = await executeSummaryJob(options);
+  assert.equal(result.job.phase, "COMPLETED");
+  const source = JSON.parse(await readFile(join(directory, "request-source.json"), "utf8"));
+  assert.equal(source.rawRequest, body);
+  assert.equal(source.requestId, "issue.1986");
+  const reopened = { ...issueEvent, action: "reopened" };
+  assert.equal((await executeSummaryJob({ ...options, issueEvent: reopened })).dispatches, 0);
+  const changed = { ...reopened, issue: { ...reopened.issue, body: JSON.stringify({ runs: [requestData.runs[1]] }) } };
+  await assert.rejects(executeSummaryJob({ ...options, issueEvent: changed }), /INPUT_BINDING/);
 });
 test("real pinned CLI completes a persisted GORIQ job; replay dispatches nothing", { skip: !sharedRoot }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "classification-job-test-"));

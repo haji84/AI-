@@ -16,14 +16,23 @@ const input = { runs: [["Goose", 1], ["Cline", 0], ["OpenCode", 0], ["OpenHands"
 const expected = { passing: ["openhands"], rejected: ["goose", "cline", "opencode"], trialCount: 4, externalApiCalls: 0 };
 
 export function parseSummaryRequest(text) {
+  return parseRequest(text);
+}
+
+function parseRequest(text, issueNumber) {
   assert.ok(typeof text === "string" && Buffer.byteLength(text) <= 65536, "REQUEST_SIZE_OR_TYPE");
   const value = JSON.parse(text);
   const nonstrings = text.replace(/"(?:\\.|[^"\\])*"/g, '""');
   for (const match of nonstrings.matchAll(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
     assert.match(match[0], /^-?(?:0|[1-9]\d*)$/, "INTEGER_JSON_REQUIRED");
   }
-  assert.ok(value && !Array.isArray(value) && Object.keys(value).sort().join(",") === "requestId,runs", "REQUEST_FIELDS");
-  assert.match(value.requestId, /^[a-z0-9][a-z0-9_-]{0,63}$/, "REQUEST_ID");
+  assert.ok(value && typeof value === "object" && !Array.isArray(value), "REQUEST_FIELDS");
+  const fromIssueNumber = issueNumber !== undefined && !Object.hasOwn(value, "requestId");
+  const fields = Object.keys(value).sort().join(",");
+  assert.equal(fields, fromIssueNumber ? "runs" : "requestId,runs", "REQUEST_FIELDS");
+  // A dot cannot occur in a caller-supplied ID, so these jobs have their own namespace.
+  const requestId = fromIssueNumber ? `issue.${issueNumber}` : value.requestId;
+  if (!fromIssueNumber) assert.match(requestId, /^[a-z0-9][a-z0-9_-]{0,63}$/, "REQUEST_ID");
   assert.ok(Array.isArray(value.runs) && value.runs.length <= 1000, "REQUEST_RUNS");
   const seen = new Set(); let calls = 0;
   const runs = value.runs.map(run => {
@@ -41,10 +50,11 @@ export function parseSummaryRequest(text) {
   for (const match of text.matchAll(/("(?:\\.|[^"\\])*")\s*:/g)) {
     const key = JSON.parse(match[1]); counts.set(key, (counts.get(key) || 0) + 1);
   }
-  const required = { requestId: 1, runs: 1, engine: runs.length, passed: runs.length, total: runs.length, externalApiCalls: runs.length };
+  const required = { runs: 1, engine: runs.length, passed: runs.length, total: runs.length, externalApiCalls: runs.length };
+  if (!fromIssueNumber) required.requestId = 1;
   assert.ok([...counts.keys()].every(key => Object.hasOwn(required, key)), "UNKNOWN_JSON_KEY");
   for (const [key, count] of Object.entries(required)) assert.equal(counts.get(key) || 0, count, "DUPLICATE_JSON_KEY");
-  return Object.freeze({ requestId: value.requestId, input: Object.freeze({ runs: Object.freeze(runs) }) });
+  return Object.freeze({ requestId, input: Object.freeze({ runs: Object.freeze(runs) }) });
 }
 
 export function requestFromGithubEvent(event, mode) {
@@ -57,7 +67,7 @@ export function requestFromGithubEvent(event, mode) {
     assert.equal(issue.user?.login, "haji84", "ISSUE_OWNER");
     assert.ok(Number.isSafeInteger(issue.number) && issue.number > 0, "ISSUE_NUMBER");
     assert.ok(typeof issue.title === "string" && issue.title.startsWith("[GORIQ CLASSIFY] "), "ISSUE_TITLE");
-    return parseSummaryRequest(issue.body);
+    return parseRequest(issue.body, issue.number);
   }
   assert.equal(event.inputs?.mode, mode, "REQUEST_MODE");
   if (mode === "classification-request") return parseSummaryRequest(event.inputs.request_json);
@@ -67,8 +77,15 @@ export function requestFromGithubEvent(event, mode) {
 }
 
 /** A bounded data-processing adapter. Existing Job/Router/resource controls own execution. */
-export async function executeSummaryJob({ directory, sharedRoot, jobId, baseRevision, runnerProof = { kind: "local-test" }, requestJson }) {
-  const request = requestJson === undefined ? null : parseSummaryRequest(requestJson);
+export async function executeSummaryJob({ directory, sharedRoot, jobId, baseRevision, runnerProof = { kind: "local-test" },
+  issueEvent, requestJson = issueEvent?.issue?.body }) {
+  let request = null;
+  if (issueEvent !== undefined) {
+    request = requestFromGithubEvent(issueEvent, "classification-issue");
+    assert.equal(requestJson, issueEvent.issue.body, "ISSUE_BODY_BINDING");
+  } else if (requestJson !== undefined) {
+    request = parseSummaryRequest(requestJson);
+  }
   const jobInput = request?.input || input;
   const inputBinding = sha(JSON.stringify(jobInput));
   const requiredOutput = request ? {
@@ -191,7 +208,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   let result; let executionError;
   try {
     result = await executeSummaryJob({ directory, sharedRoot,
-      jobId, baseRevision: process.env.GITHUB_SHA, runnerProof, requestJson });
+      jobId, baseRevision: process.env.GITHUB_SHA, runnerProof, requestJson, issueEvent: issueEvent ? event : undefined });
   } catch (error) {
     await mkdir(".gai-results/classification-job", { recursive: true });
     await writeFile(".gai-results/classification-job/worker-error.json", JSON.stringify({ name: error.name, message: error.message, runnerProof }));
