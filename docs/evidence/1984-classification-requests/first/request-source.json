@@ -1,0 +1,13 @@
+{
+  "requestId": "github-quality-47626779489",
+  "rawRequest": "{\n  \"requestId\": \"github-quality-47626779489\",\n  \"runs\": [\n    {\n      \"engine\": \"zbook-cli-regression\",\n      \"passed\": 7,\n      \"total\": 7,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"goriq-job-store-regression\",\n      \"passed\": 16,\n      \"total\": 16,\n      \"externalApiCalls\": 0\n    },\n    {\n      \"engine\": \"goose-prior-local-fixture\",\n      \"passed\": 1,\n      \"total\": 4,\n      \"externalApiCalls\": 0\n    }\n  ]\n}",
+  "inputSha256": "ff65bbd56e08d00477ebcba8f10a8d4a85b066a810662cc1d87784166261b9e5",
+  "github": {
+    "kind": "workflow_dispatch.inputs.request_json",
+    "requestId": "github-quality-47626779489",
+    "actor": "haji84",
+    "repository": "haji84/AI-",
+    "eventSha256": "5fc939aa1b805facda6aec22bba50430189c4c12342aacde68dc2cce44ca3273",
+    "requestSha256": "c72f637cf349a0684dade6f8b5f41c78e7786d7c14af22a8963a853904f4e0f6"
+  }
+}

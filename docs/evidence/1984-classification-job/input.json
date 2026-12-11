@@ -1,0 +1,1 @@
+{"runs":[{"engine":"Goose","passed":1,"total":4,"externalApiCalls":0},{"engine":"Cline","passed":0,"total":4,"externalApiCalls":0},{"engine":"OpenCode","passed":0,"total":4,"externalApiCalls":0},{"engine":"OpenHands","passed":4,"total":4,"externalApiCalls":0}]}

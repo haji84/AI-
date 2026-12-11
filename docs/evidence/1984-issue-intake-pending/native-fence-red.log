@@ -1,0 +1,40 @@
+✖ gai-code-builder-zbook.yml denies automatic native mutations while retaining existing manual paths (6.7954ms)
+✔ research-worker-e2e.yml denies automatic native mutations while retaining existing manual paths (19.2429ms)
+✔ resident-research-worker-e2e.yml denies automatic native mutations while retaining existing manual paths (19.3929ms)
+✔ goriq-repair-engines-runtime.yml denies automatic native mutations while retaining existing manual paths (18.0237ms)
+✔ jarvis-mac-bootstrap.yml denies automatic native mutations while retaining existing manual paths (5.4523ms)
+✔ goriq-jarvis-production-sync.yml denies automatic native mutations while retaining existing manual paths (12.9669ms)
+✔ goriq-mac-private-dashboard.yml denies automatic native mutations while retaining existing manual paths (6.4773ms)
+✔ Builder rejects other Issue titles and dashboard retains owner/repository/main fences (4.497ms)
+✔ hosted pure repair smoke remains automatic and manual-only verification never fabricates native proof (2.2014ms)
+✔ research-worker-e2e.yml isolates automatic and manual cancellation while retaining same-event cancellation (5.4668ms)
+✔ resident-research-worker-e2e.yml isolates automatic and manual cancellation while retaining same-event cancellation (5.2763ms)
+✔ goriq-repair-engines-runtime.yml isolates automatic and manual cancellation while retaining same-event cancellation (5.2667ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 202.9421
+
+✖ failing tests:
+
+test at tests\1845-native-trigger-fences.test.mjs:32:3
+✖ gai-code-builder-zbook.yml denies automatic native mutations while retaining existing manual paths (6.7954ms)
+  evalmachine.<anonymous>:1
+  (github.event_name == 'workflow_dispatch' && inputs.mode == 'install-probe') || (github.event_name == 'issues' && startsWith(github.event.issue.title, '[JARVIS CODE BUILDER PROBE]'))
+                                               ^
+  
+  ReferenceError: inputs is not defined
+      at evalmachine.<anonymous>:1:46
+      at Script.runInContext (node:vm:149:12)
+      at Script.runInNewContext (node:vm:154:17)
+      at Object.runInNewContext (node:vm:310:38)
+      at allowed (file:///C:/Users/qq113/.codex/worktrees/goriq-1984-classification-job/tests/1845-native-trigger-fences.test.mjs:29:13)
+      at TestContext.<anonymous> (file:///C:/Users/qq113/.codex/worktrees/goriq-1984-classification-job/tests/1845-native-trigger-fences.test.mjs:35:20)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1382:25)
+      at Test.start (node:internal/test_runner/test:1242:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17)

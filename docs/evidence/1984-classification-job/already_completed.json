@@ -1,0 +1,39 @@
+{
+  "status": "already_completed",
+  "dispatches": 0,
+  "runnerProof": {
+    "kind": "github-actions",
+    "runnerName": "ZBook",
+    "runId": "47626779489",
+    "attempt": "1",
+    "sourceRevision": "2898a4efbc67dc93dd66fd45a237e8f50c854a4e",
+    "ancestry": [
+      {
+        "parent": 107092,
+        "pid": 115276,
+        "name": "node.exe"
+      },
+      {
+        "parent": 106096,
+        "pid": 107092,
+        "name": "powershell.exe"
+      },
+      {
+        "parent": 15948,
+        "pid": 106096,
+        "name": "Runner.Worker.exe"
+      },
+      {
+        "parent": 13504,
+        "pid": 15948,
+        "name": "Runner.Listener.exe"
+      },
+      {
+        "parent": 2640,
+        "pid": 13504,
+        "name": "cmd.exe"
+      }
+    ],
+    "sharedRevision": "13b6909935f50b33af23aeceff4f0a2b2779e06f"
+  }
+}

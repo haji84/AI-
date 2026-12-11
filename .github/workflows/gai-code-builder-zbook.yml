@@ -2,6 +2,18 @@ name: GAI Code Builder ZBook
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Existing service probe or isolated deterministic classification
+        type: choice
+        required: true
+        default: install-probe
+        options: [install-probe, classification, classification-request]
+      request_json:
+        description: 'Classification request JSON with requestId and runs (request mode only)'
+        type: string
+        required: false
+        default: ''
   issues:
     types: [opened, reopened]
   push:
@@ -19,7 +31,7 @@ permissions:
 
 jobs:
   install-and-probe:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'issues' && startsWith(github.event.issue.title, '[JARVIS CODE BUILDER PROBE]'))
+    if: (github.event_name == 'workflow_dispatch' && (!github.event.inputs || github.event.inputs.mode == 'install-probe')) || (github.event_name == 'issues' && startsWith(github.event.issue.title, '[JARVIS CODE BUILDER PROBE]'))
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 15
     steps:
@@ -55,3 +67,33 @@ jobs:
         if: always() && steps.install.outcome != 'success'
         shell: powershell
         run: exit 1
+
+  classification:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (inputs.mode == 'classification' || inputs.mode == 'classification-request')) ||
+      (github.event_name == 'issues' &&
+      startsWith(github.event.issue.title, '[GORIQ CLASSIFY] ') &&
+      github.event.issue.user.login == 'haji84' && github.event.sender.login == 'haji84' &&
+      !github.event.issue.pull_request)
+    runs-on: [self-hosted, Windows, X64, zbook]
+    timeout-minutes: 5
+    env:
+      CLASSIFICATION_SHARED_ROOT: 'C:\Users\qq113\.codex\worktrees\shared-classification-source'
+      CLASSIFICATION_MODE: ${{ github.event_name == 'issues' && 'classification-issue' || inputs.mode }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Execute bounded GORIQ classification Job
+        shell: powershell
+        run: node --experimental-transform-types scripts/goriq-local-run-summary-job.mjs
+      - name: Reopen the same completed Job without dispatching again
+        shell: powershell
+        run: node --experimental-transform-types scripts/goriq-local-run-summary-job.mjs
+      - name: Upload classification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: goriq-classification-job
+          path: .gai-results/classification-job/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
