@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "ca1b47c85d34fdb7b500661c7bf8bb0b503ca1ba48b4a6d2d997744ae16728eb",
+      "sha256": "3a9321adc61b557da8e28ba45bf276b9e020e13dd1a892d9a46ff8ae5f4bb497",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -982,7 +982,7 @@
         "OPS-015",
         "OPS-016"
       ],
-      "reason": "Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1845 fresh resource admission/bounded durable wait integration; preserves existing ownership and gates, no functional or physical acceptance claim. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1219 only accepted nonterminal Goal resumed on changed verifier receipt; signature and authorizations still checked in child Executor. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence. Issue #1219: transient local writer contention returns an explicit non-owner process status, with bounded Broker rechecks of the same accepted Goal; no cross-host authority or live acceptance claim. Issue #1219: owner-auth current Goal now binds actual same-host persisted DevelopmentJobs by digest, phase and scope without granting cross-host authority or execution approval. Issue #1219: a read-only known-issued enrollment-token lookup selects the unchanged expiry/mode/usage/replay consume path before invitation-prefix routing. Existing credential issuer, roles, scopes, TTL, fleet limits and unknown/malformed invitation refusal/rate/revocation checks remain; no functional or physical completion claim."
+      "reason": "Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1845 fresh resource admission/bounded durable wait integration; preserves existing ownership and gates, no functional or physical acceptance claim. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1219 only accepted nonterminal Goal resumed on changed verifier receipt; signature and authorizations still checked in child Executor. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence. Issue #1219: transient local writer contention returns an explicit non-owner process status, with bounded Broker rechecks of the same accepted Goal; no cross-host authority or live acceptance claim. Issue #1219: owner-auth current Goal now binds actual same-host persisted DevelopmentJobs by digest, phase and scope without granting cross-host authority or execution approval. Issue #1219: a read-only known-issued enrollment-token lookup selects the unchanged expiry/mode/usage/replay consume path before invitation-prefix routing. Existing credential issuer, roles, scopes, TTL, fleet limits and unknown/malformed invitation refusal/rate/revocation checks remain; no functional or physical completion claim. #1984: Accepts confirmed development designs through the existing owner Goal Controller and reads current Job candidate metadata on demand."
     },
     {
       "path": "scripts/jarvis-direct-commander-service.sh",
@@ -1614,17 +1614,17 @@
     },
     {
       "path": "src/app/api/jarvis/work/[goalId]/route.ts",
-      "sha256": "bc62182dec6d6a524272d614726499c1cfa9e15355a8455260c199560642d4f9",
+      "sha256": "b98eb455c326b12802beeb840fcf90b8167555da7fd3559c81ce1a99c1f6a448",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
         "AUTO-004"
       ],
-      "reason": "Persisted work intake/state API #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference."
+      "reason": "Persisted work intake/state API #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. #1984: Forwards the requested read-only candidate review for the specified Goal."
     },
     {
       "path": "src/app/api/jarvis/work/route.ts",
-      "sha256": "c23a181d0d13b32e27cf76f468fc0624e7b2948a28a2a54daf8f48e57f5260aa",
+      "sha256": "aa3cb70ed0f5c526433e7ae94f3241e3d76e00d89ac45cc2cab2075cf12ab403",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
@@ -1632,7 +1632,18 @@
         "GOV-025",
         "OWN-001"
       ],
-      "reason": "Persisted work intake/state API; #1219 Direct Goal Bridge wakes bounded Goal execution and exposes shared status/events; parent requirements remain PARTIAL pending E2E."
+      "reason": "Persisted work intake/state API; #1219 Direct Goal Bridge wakes bounded Goal execution and exposes shared status/events; parent requirements remain PARTIAL pending E2E. #1984: Refuses a confirmed-design marker at the generic work endpoint."
+    },
+    {
+      "path": "src/app/api/jarvis/confirmed-development-work/route.ts",
+      "sha256": "b58155d598896e6529e770f05f775daf97a4e8171cdcab2ce0e10f2d66d4d0f7",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "AUTO-001",
+        "OWN-001",
+        "CORE-014"
+      ],
+      "reason": "#1984: Owner-authenticated same-origin intake for a confirmed development design; requires a compatible Broker."
     },
     {
       "path": "src/app/api/jarvis/worker/[...action]/route.ts",
@@ -2474,13 +2485,23 @@
     },
     {
       "path": "src/app/jarvis/new-development/DevelopmentDesignRoom.tsx",
-      "sha256": "2a228197efff0430de6b919ea032a3e693b96d9b33714cf1f05cce35b1e3a966",
+      "sha256": "f30efa790800e01e37a8fd124f540ba80c4a8c5eb616ad767fd17cf86b0dd89b",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
         "UI-020"
       ],
-      "reason": "Conversation-first new-development room shows Goal/spec/design/technology/DoD states and sends one final confirmed summary through the existing command/Goal path."
+      "reason": "Conversation-first new-development room shows Goal/spec/design/technology/DoD states and sends one final confirmed summary through the existing command/Goal path. #1984: Submits confirmed designs to authenticated work intake and displays the receipt and contract-bound progress."
+    },
+    {
+      "path": "src/app/jarvis/new-development/design-submission.ts",
+      "sha256": "e2bafb03fe59f9feafeabf60f8d19552ca65e87082b51154e052accf8a8c24d8",
+      "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
+      "requirement_ids": [
+        "CORE-014",
+        "UI-020"
+      ],
+      "reason": "#1984: Binds the full board and completion criteria to its stable request key and reads the actual acknowledgement."
     },
     {
       "path": "src/app/jarvis/new-development/page.tsx",
@@ -2759,7 +2780,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/GoalBridgeStatus.tsx",
-      "sha256": "b79ed425d6c626f080f28490b3579ca9b21647467becc00b036c7866b968b182",
+      "sha256": "3fd33b3ca348511bca6db38578c36e5c1584b1261dbcf8ccd325b05ea42c7424",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -2767,7 +2788,7 @@
         "GOV-025",
         "OWN-001"
       ],
-      "reason": "Issue #1219 Direct Goal Bridge internal surface for authenticated provider-neutral status/event delivery; parent requirements remain PARTIAL pending real E2E. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence."
+      "reason": "Issue #1219 Direct Goal Bridge internal surface for authenticated provider-neutral status/event delivery; parent requirements remain PARTIAL pending real E2E. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence. #1984: Shows current contract-bound candidate files and verification records on explicit request."
     },
     {
       "path": "src/app/jarvis/tasks/RequirementsPanel.tsx",
@@ -4990,14 +5011,24 @@
     },
     {
       "path": "src/orchestrator/compass-goal-controller.ts",
-      "sha256": "a59c96e6b4e4dacbcc2f63c2c04f9ec6333c48ae70ffbc20c7a92027a78b576f",
+      "sha256": "ca679cf2155e5f46da91f939ee8eff991a83172d908959a062a20b72d927f706",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
         "AUTO-004",
         "AUTO-026"
       ],
-      "reason": "Declared compass-goal-controller.ts responsibility implements/supports Goal persistence; Current State persistence; Verified completion only. Parent ownership is not functional or physical acceptance evidence."
+      "reason": "Declared compass-goal-controller.ts responsibility implements/supports Goal persistence; Current State persistence; Verified completion only. Parent ownership is not functional or physical acceptance evidence. #1984: Persists the design receipt and queued run atomically and preserves the approval boundary during recovery."
+    },
+    {
+      "path": "src/orchestrator/development-review-summary.ts",
+      "sha256": "c4807547c70f5343a247146fa9da0e14277cecdf467de0ca34bb402af605892a",
+      "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
+      "requirement_ids": [
+        "AUTO-004",
+        "AUTO-026"
+      ],
+      "reason": "#1984: Projects bounded candidate file and verification metadata from the existing Job and Change Set records."
     },
     {
       "path": "src/orchestrator/compass-goal-execution-adapter.ts",
@@ -5412,7 +5443,7 @@
     },
     {
       "path": "src/orchestrator/goal-controller-runtime.ts",
-      "sha256": "835e7e55ddfd2c53e2acb841efa50c7aaf3c81e2067c4094d19d58054f3c617b",
+      "sha256": "df2a6bcaad5ce977666a4b38c202f6f1c1547606c7ef0fca1128fbecdabfb60a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-002",
@@ -5420,7 +5451,7 @@
         "AUTO-004",
         "OWN-001"
       ],
-      "reason": "Declared goal-controller-runtime.ts responsibility implements/supports Goal Completion Engine. Parent ownership is not functional or physical acceptance evidence. #1219 binds bounded owner-supplied Goal success criteria through Unified Intake; parent requirements remain PARTIAL pending real E2E. #1858 adds explicit read-only completion advice or its durable journal; existing execution and approval authority is unchanged. This is not production or physical acceptance evidence. #1944/#921 bounded explicit-target and candidate-bound failure/recovery repair; source verification only, real model/physical completion remains unproved."
+      "reason": "Declared goal-controller-runtime.ts responsibility implements/supports Goal Completion Engine. Parent ownership is not functional or physical acceptance evidence. #1219 binds bounded owner-supplied Goal success criteria through Unified Intake; parent requirements remain PARTIAL pending real E2E. #1858 adds explicit read-only completion advice or its durable journal; existing execution and approval authority is unchanged. This is not production or physical acceptance evidence. #1944/#921 bounded explicit-target and candidate-bound failure/recovery repair; source verification only, real model/physical completion remains unproved. #1984: Resolves a confirmed board against its exact Goal and completion criteria."
     },
     {
       "path": "src/orchestrator/goal-decision-store.ts",
@@ -6864,7 +6895,11 @@
       "path": "src/gai/cognitive-public-research-outcomes.ts",
       "sha256": "a249b4df303ccf1f8dedb6254106c14dbb4d21eb518f055e68a7795c9ce85593",
       "classification": "COVERED_BY_REQUIREMENT",
-      "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
+      "requirement_ids": [
+        "OWN-001",
+        "CORE-012",
+        "GOV-008"
+      ],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."
     }
   ],
