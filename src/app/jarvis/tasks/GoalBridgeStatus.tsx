@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CompletionCycle } from '../../../orchestrator/completion-path';
 import type { DevelopmentJobPhase } from "../../../orchestrator/development-job";
+import type { DevelopmentReview } from "../../../orchestrator/development-review-summary";
 
 type WorkRun = {
   runId: string;
@@ -23,6 +24,7 @@ type WorkResponse = {
   progress?: { determinate: boolean; value: number | null };
   goalAuthority?: { kind: "CURRENT_COMPASS_GOAL" | "HISTORICAL_WORK_RUN"; goalId: string; current: boolean };
   jobReadback?: { kind: string; goalId: string; goalDigest: string | null; jobs: unknown };
+  developmentReview?: DevelopmentReview;
   executionHold?: { reason: string; expiresAt: string };
   message?: string;
 };
@@ -58,6 +60,67 @@ function observedLocalJobs(result: WorkResponse, goalId: string): LocalJob[] | n
   if (readback.kind !== "LOCAL_PERSISTED_JOBS" || jobs.length === 0 || jobs.length > 32 || !jobs.every(isLocalJob)
     || new Set(jobs.map(job => job.jobId)).size !== jobs.length) return null;
   return jobs;
+}
+
+function CandidateReview({ goalId, goalDigest }: { goalId: string; goalDigest: string }) {
+  const [review, setReview] = useState<DevelopmentReview | null>(null);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function load() {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setMessage("");
+    setReview(null);
+    try {
+      const response = await fetch(`/api/jarvis/work/${encodeURIComponent(goalId)}?review=1`, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw Error(`変更記録を取得できませんでした (HTTP ${response.status})。`);
+      const body: WorkResponse = await response.json();
+      const jobs = observedLocalJobs(body, goalId);
+      const data = body.developmentReview;
+      if (!jobs || body.jobReadback?.goalDigest !== goalDigest || !data || !Array.isArray(data.candidates)
+        || data.candidates.length > 32 || !data.candidates.every(candidate => candidate && jobs.some(job => job.jobId === candidate.jobId)
+          && typeof candidate.changeSetId === "string" && /^[a-f0-9]{40,64}$/.test(candidate.baseRevision)
+          && /^[a-f0-9]{40,64}$/.test(candidate.candidateRevision) && /^[a-f0-9]{64}$/.test(candidate.artifactDigest)
+          && /^[a-f0-9]{64}$/.test(candidate.patchDigest) && Array.isArray(candidate.changedPaths)
+          && candidate.changedPaths.length > 0 && candidate.changedPaths.length <= 64 && candidate.changedPaths.every(path => typeof path === "string")
+          && Array.isArray(candidate.verification) && candidate.verification.length <= 64
+          && candidate.verification.every(item => item && typeof item.criterionId === "string" && typeof item.verified === "boolean"))) {
+        throw Error("このGoalに対応する変更記録を確認できません。");
+      }
+      if (!controller.signal.aborted) setReview(data);
+    } catch (error) {
+      if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "変更記録を取得できません。");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+  return <section aria-label="開発の変更内容">
+    <button className="button secondary" type="button" disabled={loading} onClick={load}>
+      {loading ? "読み込み中…" : "変更ファイルと検証記録を確認"}
+    </button>
+    {message && <p role="alert">{message}</p>}
+    {review?.candidates.length === 0 && <p role="status">このGoalのJobに対応する変更候補は、まだ保存されていません。</p>}
+    {review?.candidates.map(candidate => <article className="panel" key={candidate.changeSetId} style={{ overflowWrap: "anywhere" }}>
+      <h3>変更候補 <code>{candidate.changeSetId}</code></h3>
+      <p>Job <code>{candidate.jobId}</code></p>
+      <h4>変更ファイル</h4><ul>{candidate.changedPaths.map(path => <li key={path}><code>{path}</code></li>)}</ul>
+      <h4>この候補の検証記録</h4>
+      {candidate.verification.length
+        ? <ul>{candidate.verification.map((entry, index) => <li key={index}>{entry.criterionId} · {entry.verified ? "記録上は検証済み" : "記録上は未確認"}</li>)}</ul>
+        : <p>該当する検証記録はありません。</p>}
+      <details><summary>変更記録のリビジョンとハッシュ</summary><dl>
+        <dt>変更元</dt><dd><code>{candidate.baseRevision}</code></dd>
+        <dt>候補</dt><dd><code>{candidate.candidateRevision}</code></dd>
+        <dt>差分 SHA-256</dt><dd><code>{candidate.patchDigest}</code></dd>
+        <dt>成果物 SHA-256</dt><dd><code>{candidate.artifactDigest}</code></dd>
+      </dl></details>
+    </article>)}
+  </section>;
 }
 
 export function GoalWorkDetails({ result, selectedId }: { result: WorkResponse; selectedId: string }) {
@@ -114,7 +177,7 @@ export function CompletionDetails({ completion }: { completion: CompletionCycle 
   </div>;
 }
 
-export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: string | null | undefined }) {
+export default function GoalBridgeStatus({ currentGoalId, expectedGoalDigest }: { currentGoalId: string | null | undefined; expectedGoalDigest?: string }) {
   const [storedGoalId, setStoredGoalId] = useState("");
   const [manual, setManual] = useState<{ input: string; selectedId: string } | null>(null);
   const [readback, setReadback] = useState<Readback | null>(null);
@@ -123,10 +186,13 @@ export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: str
   const requestSequence = useRef(0);
   // Wait for the owner-authenticated snapshot before falling back to the Home hint.
   const defaultGoalId = currentGoalId === undefined ? "" : currentGoalId ?? storedGoalId;
-  const selectedId = manual?.selectedId ?? defaultGoalId;
-  const goalId = manual?.input ?? defaultGoalId;
+  const selectedId = expectedGoalDigest !== undefined ? currentGoalId ?? "" : manual?.selectedId ?? defaultGoalId;
+  const goalId = expectedGoalDigest !== undefined ? selectedId : manual?.input ?? defaultGoalId;
   const visible = readback?.goalId === selectedId ? readback : null;
-  const result = visible?.result?.run?.goalId === selectedId ? visible.result : null;
+  const record = visible?.result;
+  const differentDesign = expectedGoalDigest !== undefined && record != null &&
+    (!isCurrentGoal(record, selectedId) || record.jobReadback?.goalId !== selectedId || record.jobReadback.goalDigest !== expectedGoalDigest);
+  const result = !differentDesign && record?.run?.goalId === selectedId ? record : null;
 
   const refresh = useCallback(async (value: string) => {
     const id = value.trim();
@@ -197,10 +263,11 @@ export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: str
     <p className="muted">同じGoal IDで、外部入口から受けた仕事の実行状態・Recovery・Evidence・次の自律ActionをGORIQ側にも表示します。</p>
     <div className="jarvis-task-form">
       <label htmlFor="goriq-goal-id">Goal ID</label>
-      <input id="goriq-goal-id" value={goalId} onChange={(event) => setManual({ input: event.target.value, selectedId })} placeholder="Goal ID" />
+      <input id="goriq-goal-id" value={goalId} readOnly={expectedGoalDigest !== undefined} onChange={(event) => setManual({ input: event.target.value, selectedId })} placeholder="Goal ID" />
       <button className="button secondary" type="button" disabled={confirming || !goalId.trim()} onClick={showGoal}>{confirming ? "確認中…" : "状態を表示"}</button>
     </div>
     {visible?.error && <p className="jarvis-alert" role="alert">{visible.error}</p>}
+    {differentDesign && <p className="jarvis-alert" role="status">現在のGoalが確定した設計と一致することを確認できません。</p>}
     {receiptError?.goalId === selectedId && <p className="jarvis-alert" role="alert">{receiptError.message}</p>}
     {run && !authorityCurrent && <p className="jarvis-alert" role="status">
       {authority?.kind === "HISTORICAL_WORK_RUN"
@@ -209,5 +276,7 @@ export default function GoalBridgeStatus({ currentGoalId }: { currentGoalId: str
     </p>}
     {result?.completion && <CompletionDetails completion={result.completion} />}
     {result && <GoalWorkDetails result={result} selectedId={selectedId} />}
+    {result && observedLocalJobs(result, selectedId) && result.jobReadback?.goalDigest &&
+      <CandidateReview key={selectedId + result.jobReadback.goalDigest} goalId={selectedId} goalDigest={result.jobReadback.goalDigest} />}
   </section>;
 }

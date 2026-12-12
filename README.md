@@ -5,6 +5,12 @@ organization.
 
 [スマホのChatGPTからGORIQに分類を頼む](docs/evidence/1984-classification-job/GITHUB_REQUESTS.md#スマホのchatgptから頼む)
 
+### GORIQにコードの開発を頼む
+
+GORIQの「新規開発」画面（`/jarvis/new-development`）で作りたいものを相談し、設計ボードにGoal・仕様・設計・技術・完了条件を記入する。例えば「一覧の絞り込みを追加して」と頼み、完了条件に「該当する項目だけが表示される」「条件を消すと全件に戻る」と1行ずつ書く。内容を確定して「開発開始」を押すと、同じ画面で受付、実行の予約、停止理由を確認できる。
+
+実行には、その端末で利用を認めたBuilderが必要になる。変更候補が保存されたら「変更ファイルと検証記録を確認」で対象ファイルと候補に対応する検証結果を読める。
+
 ## Operating model
 JARVIS/AI Company follows the goal-directed autonomous development protocol in `AGENTS.md`: Goal Controller/decomposition drives discovery, planning, capability routing, implementation, testing, verification, autonomous recovery, Goal-progress evaluation, and write-back. ChatGPT/Work, Codex, local models, code engines, and future providers are replaceable capabilities rather than fixed owners of planning or implementation. GitHub remains repository governance state and GitHub Actions provides deterministic quality evidence. Human approval remains mandatory for approval-scoped and non-bypassable actions.
 
