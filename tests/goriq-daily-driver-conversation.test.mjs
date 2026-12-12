@@ -43,7 +43,10 @@ test("new-development room exposes Goal spec design technology and DoD before on
   for (const label of ["Goal", "仕様", "設計", "技術", "完了条件"]) assert.ok(room.includes(`label: "${label}"`), `missing ${label}`);
   assert.match(room, /status: "confirmed"/);
   assert.match(room, /仕様・設計を確定して開発開始/);
-  assert.match(room, /goriq-command-submit/);
+  assert.match(room, /<CommandChat\b[^>]*contextPath="\/jarvis\/new-development"/);
+  assert.match(room, /await prepareDesignSubmission\(board\)/);
+  assert.match(room, /await submitDesignRequest\(request\)/);
+  assert.match(room, /<GoalBridgeStatus\b[^>]*currentGoalId=\{goalId\}/);
   assert.match(room, /既存Goal Controller/);
 });
 

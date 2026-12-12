@@ -48,12 +48,13 @@ import { CompassStore } from "../src/compass/store.ts";
 import { compassGoalToLoopGoal } from "../src/orchestrator/compass-state-store.ts";
 import { goalWorkStateId } from "../src/orchestrator/work-state-integration.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
-import { GoalControllerRuntime, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
+import { GoalControllerRuntime, isConfirmedDesign, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
+import { readDevelopmentReview } from "../src/orchestrator/development-review-summary.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
 import type { DevelopmentJob } from "../src/orchestrator/development-job.ts";
-import { residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
+import { residentDevelopmentGoalDigest, RESIDENT_SEQUENCE_EVIDENCE_KIND } from "../src/orchestrator/resident-development-sequence.ts";
 import { CompassApprovedNextWork, approvedNextRuntimeReady, type VerifiedPublicResearchCompletion } from "../src/orchestrator/approved-next-work.ts";
 import { CompassGoalBridgeEventStore } from "../src/orchestrator/compass-goal-bridge-event-store.ts";
 import { CompassGoalExecutionContextStore } from "../src/orchestrator/compass-goal-execution-context-store.ts";
@@ -392,8 +393,19 @@ function canScheduleGoalExecution(goalId: string): boolean {
   return state.status !== "PAUSED" && !isPublicResearchWaitPaused(readStoredWorkRun(state.active, goalId))
     && !expiredTrackedRepairHoldForGoalId(goalId);
 }
+function matchesCurrentDesign(decision: GoalControllerDecision): boolean {
+  if (!decision.resolution?.intake || !isConfirmedDesign(decision.resolution.intake)) return true;
+  const record = compass.getGoal();
+  const accepted = decision.resolution.goal;
+  if (!record || !accepted) return false;
+  const current = compassGoalToLoopGoal(record);
+  return goalWorkStateId(current) === decision.goalId
+    && residentDevelopmentGoalDigest(current) === residentDevelopmentGoalDigest(accepted.goal);
+}
+
 function scheduleGoalExecution(decision: GoalControllerDecision, context: unknown[] = []): boolean {
   if (shuttingDown || decision.action !== "CONTINUE_GOAL" || !decision.goalId) return false;
+  if (!matchesCurrentDesign(decision)) return false;
   if (residentGoalScheduling.kind === "compass" && context.length) {
     const saved = goalExecutionContexts.getRecord(decision.goalId), goal = compass.getGoal();
     if (!saved || (goal && goalDecisions.canReplaceExecutionContext(goal, saved, context))) goalExecutionContexts.put(decision.goalId, context);
@@ -912,6 +924,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
       // Same-host Job snapshots are evidence of persisted records, not a
       // cross-host execution lease or approval to run them.
       let jobs: DevelopmentJob[] = [];
+      let developmentReview: Awaited<ReturnType<typeof readDevelopmentReview>> | undefined;
       try {
         if (expectedGoalDigest) jobs = await developmentJobs.getByGoal(goalId);
       } catch {
@@ -920,6 +933,15 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
       if (jobs.length > 32) {
         return json(response, 409, { code: "LOCAL_JOB_READBACK_EXCEEDS_BOUND", goalId });
       }
+      jobs = jobs.filter(job => job.evidence.every(item =>
+        item.kind !== RESIDENT_SEQUENCE_EVIDENCE_KIND || item.sourceRevision === expectedGoalDigest));
+      if (expectedGoalDigest && url.searchParams.get("review") === "1") {
+        try {
+          developmentReview = await readDevelopmentReview(join(dirname(compassPath), "self-development"), jobs);
+        } catch {
+          return json(response, 503, { message: "この端末の変更記録を読み取れませんでした。", goalId });
+        }
+      }
       const after = (await registry.listActive())[0];
       const current = expectedGoalDigest !== null && after?.goalId === goalId
         && residentDevelopmentGoalDigest(after.goal) === expectedGoalDigest;
@@ -927,6 +949,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         ? expiredTrackedRepairHold(expectedGoalDigest) : null;
       return json(response, 200, {
         run, progress: workRunProgress(run), completion,
+        ...(current && developmentReview ? { developmentReview } : {}),
         ...(executionHold ? { executionHold } : {}),
         goalAuthority: {
           kind: current ? "CURRENT_COMPASS_GOAL" : "HISTORICAL_WORK_RUN",
@@ -980,9 +1003,20 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         return json(response, 200, { completion });
       } catch { return json(response, 409, { message: '通知の表示内容を再取得してください。承認状態は変更していません。' }); }
     }
-    if (method === "POST" && path === "/api/jarvis/admin/work") {
+    if (method === "POST" && (path === "/api/jarvis/admin/work" || path === "/api/jarvis/admin/confirmed-development-work")) {
       try {
         if (body.length > 64_000) return json(response, 413, { message: "work input too large" });
+        const confirmedDesign = path === "/api/jarvis/admin/confirmed-development-work";
+        if (!confirmedDesign && Object.hasOwn(payload, "goalTarget")) {
+          return json(response, 400, { accepted: false, message: "設計ボードの専用受付を使用してください。" });
+        }
+        if (confirmedDesign && (payload.goalTarget !== "confirmed-design"
+          || Object.keys(payload).some(key => !["goalTarget", "text", "idempotencyKey", "goalContract"].includes(key))
+          || typeof payload.text !== "string" || Buffer.byteLength(payload.text) > 16_000
+          || typeof payload.idempotencyKey !== "string" || !/^design-[a-f0-9]{64}$/.test(payload.idempotencyKey)
+          || !payload.goalContract || typeof payload.goalContract !== "object" || Array.isArray(payload.goalContract))) {
+          return json(response, 400, { accepted: false, message: "開発依頼の受付情報を確認してください。" });
+        }
         if (Object.hasOwn(payload, "refreshResearch") && (payload.refreshResearch !== true || payload.workKind !== "owner-public-research" ||
           typeof payload.afterGoalId !== "string" || !/^goal-[a-f0-9]{16}$/.test(payload.afterGoalId))) {
           return json(response, 400, { accepted: false, message: "NEXT_WORK_INVALID" });
@@ -1012,7 +1046,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (!text) return json(response, 400, { message: "仕事の内容を入力してください" });
         const idempotencyKey = typeof payload.idempotencyKey === "string" ? payload.idempotencyKey.trim() : undefined;
         const deviceIntent = parseDailyDriverDeviceCommand(text);
-        if (deviceIntent.kind === "protected") {
+        if (!confirmedDesign && deviceIntent.kind === "protected") {
           return json(response, 409, {
             accepted: false,
             action: "DEVICE_ACTION_PROTECTED",
@@ -1020,7 +1054,7 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
             nextAction: "端末の詳細操作または既存Human Gateを使用してください",
           });
         }
-        if (deviceIntent.kind === "device") {
+        if (!confirmedDesign && deviceIntent.kind === "device") {
           const type = deviceIntent.task.type;
           let cleanPayload: Record<string, unknown>;
           try { cleanPayload = validatedAndroidTask(type, deviceIntent.task.payload); }
@@ -1076,6 +1110,10 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         const requestedGoalContract = payload.goalContract && typeof payload.goalContract === "object" && !Array.isArray(payload.goalContract)
           ? payload.goalContract as { successCriteria?: unknown; constraints?: unknown }
           : undefined;
+        if (confirmedDesign && (!Array.isArray(requestedGoalContract?.successCriteria)
+          || (requestedGoalContract.constraints !== undefined && !Array.isArray(requestedGoalContract.constraints)))) {
+          return json(response, 400, { accepted: false, message: "開発の完了条件と制約を確認してください。" });
+        }
         const goalContract = requestedGoalContract
           ? {
               successCriteria: Array.isArray(requestedGoalContract.successCriteria) ? requestedGoalContract.successCriteria as string[] : [],
@@ -1084,10 +1122,10 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           : undefined;
         const activeGoal = (await new CompassGoalRegistryAdapter(compass).listActive())[0];
         if(payload.requirementReferenceId!==undefined&&typeof payload.requirementReferenceId!=="string")return json(response,400,{message:"invalid requirement reference"});
-        const prepared = payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
-        if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
-        const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
-        const researchRequest = !prepared.input && (artifactRequest || isPublicResearchWorkRequest(text));
+        const prepared = confirmedDesign ? null : payload.requirement!==undefined ? ownerRequirements.prepare(text,idempotencyKey,payload.requirement) : ownerRequirements.prepareConversation(text,idempotencyKey,{goalId:activeGoal?.goalId??null,referenceId:payload.requirementReferenceId as string|undefined});
+        if(prepared?.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
+        const artifactRequest = !confirmedDesign && !prepared?.input && isArtifactWorkRequest(text);
+        const researchRequest = !confirmedDesign && !prepared?.input && (artifactRequest || isPublicResearchWorkRequest(text));
         let research = researchRequest ? await admittedPublicResearch(text) : null;
         if (research && (payload.goalContract !== undefined || residentGoalScheduling.kind !== "compass"
           || shuttingDown || compass.getState().status === "PAUSED")) {
@@ -1108,33 +1146,40 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if (artifactRequest && !research && !cognitiveOptions.materialIntake) {
           return json(response, 503, { message: "このホストでは材料の登録を利用できません。" });
         }
-        if (prepared.input && activeGoal && goalDecisions.isOwnerMaterialGoal(activeGoal.goalId)) {
+        if (prepared?.input && activeGoal && goalDecisions.isOwnerMaterialGoal(activeGoal.goalId)) {
           throw new OwnerMaterialGoalConflict(activeGoal.goalId);
         }
         const rows = JSON.parse(readFileSync(new URL("../docs/jarvis-requirements.json", import.meta.url), "utf8")).requirements;
-        if (prepared.input) matchRequirementCandidates(prepared.input, rows);
+        if (prepared?.input) matchRequirementCandidates(prepared.input, rows);
         // Write the receipt before creating/changing Goal state. An interrupted bind
         // leaves a visible unassigned sync gate instead of an untracked accepted Goal.
-        let requirement = ownerRequirements.capture(prepared, activeGoal?.goalId ?? null, rows);
+        let requirement = prepared ? ownerRequirements.capture(prepared, activeGoal?.goalId ?? null, rows) : null;
         const decision = await goalController.handle({
           source: "jarvis",
           text: research?.goal.description ?? text,
-          idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
-          goalHint: requestedGoalHint || (artifactRequest || research ? undefined : activeGoal?.goalId),
+          idempotencyKey: prepared?.input ? prepared.keyDigest : idempotencyKey,
+          goalHint: requestedGoalHint || (confirmedDesign || artifactRequest || research ? undefined : activeGoal?.goalId),
           goalContract: research?.goal ?? goalContract,
-          ...(research ? { sourceContext: { ownerPublicResearchContractDigest: research.contractDigest } }
+          ...(confirmedDesign ? { sourceContext: { confirmedDevelopmentDesign: true } }
+            : research ? { sourceContext: { ownerPublicResearchContractDigest: research.contractDigest } }
             : artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
         });
         const materialGoal = !!decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId);
-        if (decision.goalId && ((artifactRequest && !research && !materialGoal) || (materialGoal && prepared.input))) {
+        if (decision.goalId && ((artifactRequest && !research && !materialGoal) || (materialGoal && (confirmedDesign || prepared?.input)))) {
           throw new OwnerMaterialGoalConflict(decision.goalId);
         }
         if (requirement) requirement = ownerRequirements.bindGoal(requirement.id, decision.goalId ?? activeGoal?.goalId ?? null);
         const existingRun = decision.goalId ? await workRuns.getByGoal(decision.goalId) : null;
+        // A saved board must not follow a Goal whose title or contract has changed.
+        if (confirmedDesign && !matchesCurrentDesign(decision)) {
+          return json(response, 409, { accepted: false, executionScheduled: false,
+            message: "受付時からGoalまたは完了条件が変わりました。プロジェクトで現在の依頼を確認してください。" });
+        }
         if (research && (decision.goalId !== research.goalId || !existingRun
           || goalDecisions.getOwnerPublicResearchDigest(research.goalId) !== research.contractDigest)) {
           throw Error("公開調査の受付記録を確認してください。");
         }
+        if (confirmedDesign && !existingRun) throw new Error("開発依頼の実行記録を確認できません。");
         if (decision.goalId && !existingRun && !materialGoal) await workRuns.put(createQueuedWorkRun(decision.goalId));
         const terminal = existingRun && ["COMPLETED", "BLOCKED", "FAILED", "HUMAN_GATE"].includes(existingRun.phase);
         const executionScheduled = !materialGoal && !terminal && scheduleGoalExecution(decision, [{ source: "owner-work-intake", text,
@@ -1142,8 +1187,9 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         return json(response, 202, {
           accepted: true,
           executionScheduled,
+          ...(confirmedDesign && decision.resolution.goal ? { goalDigest: residentDevelopmentGoalDigest(decision.resolution.goal.goal) } : {}),
           requirement,
-          conversation: prepared.resolution ?? null,
+          conversation: prepared?.resolution ?? null,
           goalId: decision.goalId ?? null,
           action: decision.action,
           resolution: decision.resolution.kind,
