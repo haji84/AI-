@@ -833,6 +833,105 @@ function integrationFixture(t:TestContext,secondFile="scripts/other.mjs") {
   return {f,dest,run,status};
 }
 
+// Use the real operator's immutable directory writer with only the existing
+// synthetic test key. No GitHub authentication, operator key or network.
+const operatorWriter=()=>import(new URL("../scripts/jarvis-github-verifier-receipt.mjs",import.meta.url).href);
+async function publishFixtureBundle(f:RuntimeFixture,requestFile:string,output:string,failed=false){
+  const request=readFileSync(requestFile),packet=JSON.parse(request.toString("utf8"));
+  const envelopes=new Map<string,Buffer>();
+  const rawEvidence=new Map(["github-artifact.zip","github-upload-job.log","github-provenance.json"].map(name=>[name,Buffer.from("fixture-"+name)] as const));
+  const retainedEvidenceSha256=Object.fromEntries([...rawEvidence].map(([name,value])=>[name,hash(value)]));
+  const {bytes}=await fixtureReceipt(f,output+".fixture.json",failed,payload=>{
+    for(const row of payload.checks){
+      const envelope=Buffer.from(JSON.stringify({version:1,kind:"github-restricted-check-provenance",check:row.check,status:row.status,
+        requestSha256:hash(request),executionContractDigest:packet.executionContractDigest,requestBinding:packet.request,
+        auditedAt:payload.issuedAt,physicalAcceptanceVerified:false,retainedEvidenceSha256})+"\n");
+      row.outputDigest=hash(envelope);envelopes.set(row.check,envelope);
+    }
+  });
+  const api=await operatorWriter();
+  assert.equal(api.readExistingGitHubVerifierReceipt(output),undefined);
+  api.persistGitHubVerifierReceipt({receipt:JSON.parse(bytes),envelopes,rawEvidence},output);
+  return api.readExistingGitHubVerifierReceipt(output);
+}
+
+test("atomic GitHub bundle wakes the same Job and stages both changes without a manual receipt copy",async t=>{
+  const {f,dest,run,status}=integrationFixture(t);
+  const output=join(f.root,"published"),request=join(f.root,"requests","job.json");
+  Object.assign(f.manifest.verifier,{receiptFile:join(output,"receipt.json"),githubRequestFile:request});f.repin();
+  const wake=createResidentReceiptWatch(f.env,join(f.root,"runtime")).wakes[0]!;
+  assert.equal((await run()).goalEvaluation?.achieved,false);
+  assert.equal(wake.pendingDigest(),null);
+  assert.equal(existsSync(output),false,"operator requires an absent output directory");
+  const before=readFileSync(request);
+  const bundle=await publishFixtureBundle(f,request,output);
+  const digest=hash(bundle.receiptBytes);
+  assert.equal(wake.pendingDigest(),digest);wake.markScheduled(digest);
+  assert.equal(wake.pendingDigest(),null);
+  const envelope=join(output,"receipt.json.logs","unit.json");
+  const original=readFileSync(envelope);
+  writeFileSync(envelope,"{}");
+  await assert.rejects(run,/BUNDLE/);assert.equal(status(),"");
+  writeFileSync(envelope,original);
+  const raw=join(output,"github-artifact.zip"),archive=readFileSync(raw);
+  writeFileSync(raw,"changed");
+  await assert.rejects(run,/BUNDLE_BINDING_MISMATCH/);assert.equal(status(),"");
+  writeFileSync(raw,archive);
+  writeFileSync(request,Buffer.concat([before,Buffer.from(" ")]));
+  await assert.rejects(run,/REQUEST_CONFLICT/);assert.equal(status(),"");
+  writeFileSync(request,before);
+  assert.equal((await run()).goalEvaluation?.achieved,true);
+  assert.equal((await run()).goalEvaluation?.achieved,true);
+  const jobs=await f.jobs().getByGoal(f.goalId);
+  assert.equal(jobs.length,1);assert.equal(jobs[0]!.jobId,JSON.parse(before.toString()).request.jobId);
+  assert.equal(f.counts().calls,1);
+  for(const file of JSON.parse(before.toString()).files)assert.equal(hash(readFileSync(join(dest,file.path))),file.sha256);
+});
+
+test("atomic GitHub bundle reserves its directory across attempts and Jobs before inference",async t=>{
+  const f=recoveryFixture(t),out=join(f.root,"operator"),request=join(f.root,"outgoing.json");
+  Object.assign(f.manifest.verifier,{receiptFile:join(out,"receipt.json"),githubRequestFile:request});f.repin();
+  assert.throws(()=>f.create(),/RECOVERY_INVALID/);
+  Object.assign(f.manifest.recoveryAttempts![0]!,{receiptFile:join(f.root,"second","receipt.json"),githubRequestFile:join(out,"second.json")});
+  f.repin();assert.throws(()=>f.create(),/AUTHORITY_OVERLAP/);
+  f.manifest.recoveryAttempts![0]!.githubRequestFile=request;
+  f.repin();assert.throws(()=>f.create(),/AUTHORITY_OVERLAP/);
+  f.manifest.recoveryAttempts![0]!.githubRequestFile="relative";
+  f.repin();assert.throws(()=>f.create(),/BUNDLE_PATH_INVALID/);
+  if(process.platform==="win32"){
+    f.manifest.recoveryAttempts![0]!.githubRequestFile=toNamespacedPath(join(out,"alias.json"));
+    f.repin();assert.throws(()=>f.create(),/BUNDLE_PATH_INVALID|OVERLAP/);
+  }
+  const multi=trackedSequenceFixture(t),[a,b]=multi.leaves;
+  Object.assign(a!.manifest.verifier,{receiptFile:join(out,"receipt.json"),githubRequestFile:request});
+  b!.manifest.verifier.receiptFile=join(out,"other.json");
+  for(const [i,leaf] of multi.leaves.entries()){leaf.repin();multi.manifest.repairs[i]!.manifestSha256=leaf.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256;}
+  multi.repin();await assert.rejects(multi.create(),/AUTHORITY_OVERLAP/);
+  assert.equal(f.counts().calls+multi.f.counts().calls,0);
+});
+
+test("atomic GitHub bundle preserves an independent failure and binds the recovery to a fresh request",async t=>{
+  const f=recoveryFixture(t),input={goalId:f.goalId,goal:f.goal,context:[]};
+  const requests=[join(f.root,"first.json"),join(f.root,"second.json")],outputs=[join(f.root,"one"),join(f.root,"two")];
+  for(const [i,location] of [f.manifest.verifier,f.manifest.recoveryAttempts![0]!].entries())
+    Object.assign(location,{receiptFile:join(outputs[i]!,"receipt.json"),githubRequestFile:requests[i]});
+  f.repin();
+  const run=()=>f.create({fetchImpl:f.repairFetch}).run(input);
+  await run();
+  const first=await publishFixtureBundle(f,requests[0]!,outputs[0]!,true);
+  await run();
+  assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase,"RECOVERING");
+  await run();
+  assert.equal(f.repairCalls(),2);assert.match(f.prompts[1]!,/check_not_passed:unit/);
+  const ids=requests.map(file=>JSON.parse(readFileSync(file,"utf8")).request.changeSetId);
+  assert.notEqual(ids[0],ids[1]);
+  assert.equal(existsSync(outputs[1]!),false);
+  await publishFixtureBundle(f,requests[1]!,outputs[1]!);
+  assert.equal((await run()).goalEvaluation?.achieved,true);
+  assert.deepEqual(readFileSync(f.manifest.verifier.receiptFile),first.receiptBytes);
+  assert.equal(f.repairCalls(),2);
+});
+
 test("signed integration waits for the same candidate and combines both edits and the frozen test on restart",async t=>{
   const {f,dest,run,status}=integrationFixture(t);
   assert.equal((await run()).goalEvaluation?.achieved,false);
@@ -860,6 +959,14 @@ test("signed integration rejects workspace overlap and unrelated destination cha
   await assert.rejects(run(),/EXISTING_MISMATCH/);
   assert.equal(status(),before);
   assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase,"VERIFYING");
+});
+
+test("atomic GitHub bundle refuses a plan requiring visual before publishing a six-check request",async t=>{
+  const {f,run,status}=integrationFixture(t,"src/ui/other.ts"),request=join(f.root,"request.json");
+  Object.assign(f.manifest.verifier,{receiptFile:join(f.root,"published","receipt.json"),githubRequestFile:request});
+  f.repin();
+  await assert.rejects(run,/BUNDLE_UNSUPPORTED_CHECKS/);
+  assert.equal(existsSync(request),false);assert.equal(status(),"");
 });
 
 test("signed integration requests visual even when only the second edited file is UI",async t=>{
@@ -974,15 +1081,24 @@ test("standalone executor refuses a valid legacy handoff when tracked profile is
   const reopened=new CompassStore(f.compassPath);try{assert.equal((await new CompassWorkRunStore(reopened).getByGoal(goalId))?.phase,"BLOCKED");}finally{reopened.close();}
 });
 
-for(const sequenced of [false,true])test(`authenticated Broker selects tracked ${sequenced?"sequence":"profile"} and restarts the same waiting Job without another model call`,{timeout:45000},async t=>{
+for(const variant of ["profile","sequence","bundle"])test(`authenticated Broker selects tracked ${variant} and restarts the same waiting Job without another model call`,{timeout:45000},async t=>{
+  const sequenced=variant==="sequence",bundle=variant==="bundle";
   const sequence=sequenced?trackedSequenceFixture(t,false):null;
-  const f=sequence?{...sequence.f,goal:sequence.goal,goalId:sequence.goalId}:fixture(t,false,"valid",false),repositoryRoot=fileURLToPath(new URL("../",import.meta.url));let child:ChildProcess|undefined,diagnostics="",calls=0;
+  const f=sequence?{...sequence.f,goal:sequence.goal,goalId:sequence.goalId}:fixture(t,false,"valid",false,"",bundle?"scripts/other.mjs":""),repositoryRoot=fileURLToPath(new URL("../",import.meta.url));let child:ChildProcess|undefined,diagnostics="",calls=0;
+  const output=join(f.root,"signed"),dest=join(f.root,"integrated");
+  if(bundle){
+    execFileSync("git",["worktree","add","--detach",dest,f.manifest.sequence.jobs[0]!.baseRevision],{cwd:f.workspace,stdio:"ignore"});
+    f.manifest.integrationWorkspace=dest;
+    Object.assign(f.manifest.verifier,{githubRequestFile:join(f.root,"outgoing.json"),receiptFile:join(output,"receipt.json")});
+  }
+  const requestFile=f.manifest.verifier.githubRequestFile??f.manifest.verifier.receiptFile+".request.json";
   let acceptedGoalId=f.goalId;
   const model=createServer((request,response)=>{
     const chunks:Buffer[]=[];request.on("data",c=>chunks.push(Buffer.from(c)));request.once("end",()=>{
       response.setHeader("content-type","application/json");
       if(request.url==="/apply-template")return response.end(JSON.stringify({prompt:"<|im_start|>assistant\n"}));
-      calls++;response.end(JSON.stringify({model:"fixture-model",stop:true,truncated:false,stop_type:"eos",content:JSON.stringify({edits:[{slot:1,after:"42"}]})}));
+      const edits=[{slot:1,after:"42"}];if(bundle)edits.push({slot:2,after:"7"});
+      calls++;response.end(JSON.stringify({model:"fixture-model",stop:true,truncated:false,stop_type:"eos",content:JSON.stringify({edits})}));
     });
   });
   model.listen(0,"127.0.0.1");await once(model,"listening");
@@ -992,7 +1108,7 @@ for(const sequenced of [false,true])test(`authenticated Broker selects tracked $
   const socket=createServer();socket.listen(0,"127.0.0.1");await once(socket,"listening");const port=(socket.address() as {port:number}).port;await new Promise<void>(r=>socket.close(()=>r()));
   const owner="tracked-profile-test-owner",headers={Authorization:`Bearer ${owner}`,"content-type":"application/json"},url=`http://127.0.0.1:${port}/api/jarvis/admin`;
   const resource=join(f.root,"resource");mkdirSync(resource);
-  const env={...process.env,...(sequence?.env??f.env),GORIQ_VERIFIER_RECEIPT_POLL_MS:sequenced?"1000":"15000",GITHUB_TOKEN:"",GH_TOKEN:"",CODE_BUILDER_LOCAL_TOKEN:"",CODE_BUILDER_LOCAL_URL:"",
+  const env={...process.env,...(sequence?.env??f.env),GORIQ_VERIFIER_RECEIPT_POLL_MS:sequenced||bundle?"1000":"15000",GITHUB_TOKEN:"",GH_TOKEN:"",CODE_BUILDER_LOCAL_TOKEN:"",CODE_BUILDER_LOCAL_URL:"",
     GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE:"",GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256:"",GORIQ_COMPLETION_HANDOFF_PATH:"",GORIQ_COMPLETION_HANDOFF_SHA256:"",
     JARVIS_BROKER_HOST:"127.0.0.1",JARVIS_BROKER_PORT:String(port),JARVIS_OWNER_TOKEN:owner,JARVIS_DB_PATH:join(f.root,"broker.sqlite"),JARVIS_COMPASS_DB_PATH:f.compassPath,
     JARVIS_PUBLIC_BROKER_URL:"",JARVIS_WORKER_INSTALL_URL:"",JARVIS_WORKER_APK_PATH:"",XDG_STATE_HOME:resource,
@@ -1004,7 +1120,7 @@ for(const sequenced of [false,true])test(`authenticated Broker selects tracked $
     const jobs=await f.jobs().getByGoal(acceptedGoalId),journal=join(f.stateRoot,"tracked-repair");
     return JSON.stringify({calls,jobs:jobs.map(job=>({jobId:job.jobId,phase:job.phase,attempts:job.attempts.length,
       lastTransition:job.history.at(-1)})),journals:existsSync(journal)?readdirSync(journal):[],
-      receiptRequested:existsSync(f.manifest.verifier.receiptFile+".request.json")});
+      receiptRequested:existsSync(requestFile)});
   };
   const wait=async(label:string,check:()=>Promise<boolean>)=>{const until=Date.now()+15000;while(Date.now()<until){if(child?.exitCode!==null&&child?.exitCode!==undefined)assert.fail(label+diagnostics+"\n"+await failureSnapshot());
     if(await check())return;await new Promise(r=>setTimeout(r,100));}assert.fail(label+diagnostics+"\n"+await failureSnapshot());};
@@ -1015,7 +1131,7 @@ for(const sequenced of [false,true])test(`authenticated Broker selects tracked $
   const response=await fetch(url+"/work",{method:"POST",headers,body});assert.equal(response.status,202);
   const accepted=await response.json() as {goalId:string;executionScheduled:boolean};assert.equal(accepted.executionScheduled,true);
   acceptedGoalId=accepted.goalId;
-  await wait("tracked Job VERIFYING",async()=>{const jobs=await f.jobs().getByGoal(accepted.goalId);return jobs.length===1&&jobs[0]!.phase==="VERIFYING"&&existsSync(f.manifest.verifier.receiptFile+".request.json");});
+  await wait("tracked Job VERIFYING",async()=>{const jobs=await f.jobs().getByGoal(accepted.goalId);return jobs.length===1&&jobs[0]!.phase==="VERIFYING"&&existsSync(requestFile);});
   const before=(await f.jobs().getByGoal(accepted.goalId))[0]!;assert.equal(calls,1);const pid=child!.pid;
   const currentRun = async () => {
     const state = await (await fetch(url + "/work/" + accepted.goalId, { headers })).json() as
@@ -1041,6 +1157,14 @@ for(const sequenced of [false,true])test(`authenticated Broker selects tracked $
     return run?.nextAction === "verification_wait" && (!beforeRestart || run.updatedAt > beforeRestart);
   });
   assert.equal(calls,1);assert.equal((await f.jobs().getByGoal(accepted.goalId))[0]!.jobId,before.jobId);
+  if(bundle){
+    await publishFixtureBundle({...f,goalId:accepted.goalId},requestFile,output);
+    await wait("automatic signed integration",async()=>{const db=new CompassStore(f.compassPath);try{return(await new CompassWorkRunStore(db).getByGoal(accepted.goalId))?.phase==="COMPLETED";}finally{db.close();}});
+    const jobs=await f.jobs().getByGoal(accepted.goalId);
+    assert.deepEqual(jobs.map(j=>[j.jobId,j.phase]),[[before.jobId,"COMPLETED"]]);
+    assert.equal(calls,1);
+    for(const file of JSON.parse(readFileSync(requestFile,"utf8")).files)assert.equal(hash(readFileSync(join(dest,file.path))),file.sha256);
+  }
   if(sequence){
     assert.deepEqual((await f.jobs().getByGoal(accepted.goalId))[0], before);
     const file = sequence.leaves[0]!.manifest.verifier.receiptFile;

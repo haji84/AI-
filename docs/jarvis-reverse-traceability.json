@@ -5982,7 +5982,7 @@
     },
     {
       "path": "src/orchestrator/resident-development-goal-host.ts",
-      "sha256": "9fbd067a28367bbcff54f47676740a854d500b72cac08c7a0389b78589bca2e8",
+      "sha256": "e68e7f14459cf54d42a731be875d88706ef30db306d461f50a9c026610c191e1",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6790,7 +6790,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-resident-runtime.ts",
-      "sha256": "6fc0fb10335617f1ac0bbcb2bab66b33ee1ff7631e44a769839ade03f76f4139",
+      "sha256": "9aa65c379579d3e0581e221bf0f444eeb36e2be9d41611f520edece921403cda",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6905,7 +6905,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-sequence.ts",
-      "sha256": "8ed1a7490d1148ebbf25fd369dca44e05a58e3ff1445c7e6601b9ef920c6fcc3",
+      "sha256": "86133f7106e611b3cdaf294023c38b95d0951c94d5b0383800d39a5363c9ff7c",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",

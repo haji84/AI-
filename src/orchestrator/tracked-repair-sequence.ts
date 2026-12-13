@@ -1,24 +1,16 @@
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ResidentDevelopmentGoalHost } from "./resident-development-goal-host.ts";
 import { assertResidentDevelopmentSequenceActive, residentDevelopmentSequenceJobId, validateResidentDevelopmentSequence, type ResidentDevelopmentSequence } from "./resident-development-sequence.ts";
 import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-runtime-files.ts";
-import { assertTrackedRepairProfileExclusive, createTrackedRepairRuntimeOptions, inspectPinnedTrackedRepairManifest, trackedRepairWorkspaces, type TrackedRepairRuntimeInput } from "./tracked-repair-resident-runtime.ts";
+import { assertTrackedBundleIsolation, assertTrackedRepairProfileExclusive, canonicalTrackedPath as canonical, createTrackedRepairRuntimeOptions, inspectPinnedTrackedRepairManifest, trackedRepairWorkspaces, trackedVerifierLocations, type TrackedRepairRuntimeInput } from "./tracked-repair-resident-runtime.ts";
 import type { Goal } from "./goal-loop.ts";
 
 interface RepairBinding {key:string;manifestFile:string;manifestSha256:string;}
 export interface TrackedRepairSequenceManifest {version:1;profile:"tracked-source-sequence-v1";sequence:ResidentDevelopmentSequence;repairs:RepairBinding[];}
 const hash=(bytes:Buffer)=>createHash("sha256").update(bytes).digest("hex");
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
-// Future receipt files use their existing parent's identity too (including Windows aliases).
-const canonical=(p:string)=>{
-  let ancestor=resolve(p);const missing:string[]=[];
-  while(!existsSync(ancestor)){const parent=dirname(ancestor);if(parent===ancestor)break;missing.unshift(basename(ancestor));ancestor=parent;}
-  const path=resolve(realpathSync.native(ancestor),...missing);
-  return process.platform==="win32"?path.toLowerCase():path;
-};
 const contains=(a:string,b:string)=>{const r=relative(canonical(a),canonical(b));return !r||(!isAbsolute(r)&&r!==".."&&!r.startsWith(".."+sep));};
 const external=(file:string,workspaces:string[])=>{
   assertExternalRuntimePath(file,workspaces);
@@ -52,8 +44,10 @@ export function readTrackedRepairSequence(env:Record<string,string|undefined>,go
   });
   const workspaces=repairs.flatMap(r=>trackedRepairWorkspaces(r.manifest));
   for(const [index,workspace] of workspaces.entries())if(workspaces.slice(0,index).some(other=>contains(workspace,other)||contains(other,workspace)))throw Error("TRACKED_SEQUENCE_WORKSPACE_OVERLAP");
-  const receipts=repairs.flatMap(r=>[r.manifest.verifier.receiptFile,...(r.manifest.recoveryAttempts??[]).map(a=>a.receiptFile)]);
-  const writers=receipts.flatMap(p=>[p,p+".request.json"]),readers=[file,...repairs.flatMap(r=>[r.binding.manifestFile,r.manifest.probe.file,r.manifest.verifier.publicKeyFile])];
+  const locations=repairs.flatMap(r=>trackedVerifierLocations(r.manifest));
+  const receipts=locations.map(l=>l.receiptFile),writers=locations.flatMap(l=>[l.receiptFile,l.githubRequestFile??l.receiptFile+".request.json"]);
+  const readers=[file,...repairs.flatMap(r=>[r.binding.manifestFile,r.manifest.probe.file,r.manifest.verifier.publicKeyFile])];
+  assertTrackedBundleIsolation(locations,[...readers,...workspaces]);
   if(new Set(writers.map(canonical)).size!==writers.length||writers.some(p=>readers.some(other=>canonical(p)===canonical(other))))throw Error("TRACKED_SEQUENCE_AUTHORITY_OVERLAP");
   for(const authority of [...writers,...readers])external(authority,workspaces);
   const now=Date.now();
