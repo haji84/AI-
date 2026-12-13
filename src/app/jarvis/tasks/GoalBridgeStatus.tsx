@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CompletionCycle } from '../../../orchestrator/completion-path';
 import type { DevelopmentJobPhase } from "../../../orchestrator/development-job";
 import type { DevelopmentReview } from "../../../orchestrator/development-review-summary";
+import { developmentReason } from "./development-reason";
 
 type WorkRun = {
   runId: string;
@@ -139,9 +140,12 @@ export function GoalWorkDetails({ result, selectedId }: { result: WorkResponse; 
         ? <tr><th>WorkRunの完了Job</th><td>{workRunCount}</td></tr>
         : <tr><th>この端末の完了Job</th><td>{jobs.length ? `${jobs.filter(job => job.phase === "COMPLETED").length}件` : "この端末ではJobを未確認"}</td></tr>}
       <tr><th>Recovery</th><td>{run.recoveryCount}</td></tr>
-      <tr><th>Blocker / Gate</th><td>{run.blockers.length ? run.blockers.join(" / ") : "なし"}</td></tr>
+      <tr><th>停止理由・承認条件</th><td>{run.blockers.length ? run.blockers.map(code => {
+        const reason = developmentReason(code);
+        return reason === code ? code : `${reason}（${code}）`;
+      }).join(" / ") : "なし"}</td></tr>
       <tr><th>次の自律Action</th><td>{scopeExpired ? "再開には新しい承認が必要です。"
-        : run.nextAction === "verification_wait" ? "独立検証の証拠待ち" : run.nextAction ?? "-"}</td></tr>
+        : developmentReason(run.nextAction ?? "-")}</td></tr>
       <tr><th>Evidence</th><td>{run.evidenceRefs.length ? run.evidenceRefs.join(" / ") : "-"}</td></tr>
       <tr><th>最終更新</th><td>{run.updatedAt}</td></tr>
     </tbody></table></div>

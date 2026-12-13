@@ -7,6 +7,7 @@ import { LocalDevelopmentBuilder } from "./local-development-builder.ts";
 import type { BuilderCapability, BuilderRequest } from "./builder-router.ts";
 import { localOllamaFixtureSourcePath, localOllamaFixtureTestPath, localOllamaFixtureTest, runLocalTddVerification } from "./local-ollama-tdd.ts";
 import { localCandidateIdentity } from "./local-candidate-identity.ts";
+import { readNodeCandidate, type NodeCases } from "./local-node-cases.ts";
 import type { PreparedLocalWriteCheckpoint } from "./local-prepared-write.ts";
 import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-runtime-files.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
@@ -27,13 +28,14 @@ export interface LocalOllamaBuilderOptions {
   tddProfile?: "python_add_v1";
   /** Direct trusted host option; never supplied through Goal/model/environment. */
   preparedWrite?: PreparedLocalWriteCheckpoint;
+  nodeCases?: NodeCases;
   /** Trusted host dependency; never accepted from a Goal, environment or model. */
   resourceAdmission?: typeof withDevelopmentResourceAdmission;
   /** Recheck the canonical writer and gates after inference, before any candidate write. */
   beforeWrite?: () => Promise<void>;
 }
 
-function isolatedWorkspace(workspace: string): string {
+export function isolatedWorkspace(workspace: string): string {
   if (!isAbsolute(workspace) || !existsSync(workspace)) throw new Error("Ollama Builder requires an existing absolute workspace");
   const root = realpathSync(workspace);
   if (git(root, "rev-parse", "--show-toplevel").replaceAll("\\", "/").toLowerCase() !== root.replaceAll("\\", "/").toLowerCase()) {
@@ -84,6 +86,10 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
   }
   const allow = new Set(input.allowedPaths);
   const fixtureTdd = input.tddProfile === "python_add_v1";
+  const nodeCases = input.nodeCases;
+  if (nodeCases && (fixtureTdd || allow.size !== 1 || !allow.has(nodeCases.sourcePath))) {
+    throw Error("NODE_CASES_SCOPE_CONFLICT");
+  }
   if (fixtureTdd && (input.allowedPaths.length !== 2 ||
     !allow.has(localOllamaFixtureSourcePath) || !allow.has(localOllamaFixtureTestPath))) {
     throw new Error("TDD fixture requires exact two-file allowlist");
@@ -137,14 +143,29 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
       }
       const target = resolve(workspace, path);
       const parent = realpathSync(dirname(target));
+      if (nodeCases && request.tddPhase !== "green") throw Error("NODE_CASES_PHASE_INVALID");
       if (input.preparedWrite) {
         assertExternalRuntimePath(target, []);
-        assertExternalRuntimePath(resolve(workspace, localOllamaFixtureTestPath), []);
+        assertExternalRuntimePath(resolve(workspace, nodeCases?.testPath ?? localOllamaFixtureTestPath), []);
         const b = input.preparedWrite.binding;
-        if (!fixtureTdd || b.goalId !== request.goalId || b.attemptId !== request.attemptId || b.strategyId !== request.strategyId
+        if ((!fixtureTdd && !nodeCases) || b.goalId !== request.goalId || b.attemptId !== request.attemptId || b.strategyId !== request.strategyId
           || b.phase !== request.tddPhase || b.baseRevision !== request.baseRevision || resolve(b.workspace) !== workspace
           || b.path !== path || b.model !== configuredModel) throw Error("PREPARED_WRITE_REQUEST_MISMATCH");
         const prepared = input.preparedWrite.load();
+        if (prepared !== null && nodeCases) {
+          if (!existsSync(target)) {
+            await input.beforeWrite?.();
+            readNodeCandidate(workspace, request.baseRevision, nodeCases, "red");
+            assertExternalRuntimePath(target, []);
+            writeFileSync(target, prepared, { flag: "wx" });
+          }
+          const observed = readNodeCandidate(workspace, request.baseRevision, nodeCases, "green");
+          if (observed.artifactDigest !== sha256(prepared)) throw Error("PREPARED_WRITE_CANDIDATE_MISMATCH");
+          return { ok: true, summary: "Prepared local source recovered with its frozen test",
+            changedPaths: [path], patchDigest: observed.patchDigest, artifactDigest: observed.artifactDigest,
+            artifactRef: `sha256:${observed.artifactDigest}`,
+            evidence: { preparedWriteRecovered: true, externalApiCalls: 0, releaseAuthorized: false } };
+        }
         if (prepared !== null) {
           if (prepared !== (b.phase === "red" ? localOllamaFixtureTest : "def add(a, b):\n    return a + b\n")) throw Error("PREPARED_WRITE_CONTENT_MISMATCH");
           const test = resolve(workspace, localOllamaFixtureTestPath);
@@ -193,9 +214,11 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
         || existsSync(target)) {
         return { ok: false, summary: "Target must be a new scoped file with an existing safe parent", blocker: "local_model_target_unsafe" };
       }
-      const expectedStatus = fixtureTdd && request.tddPhase !== "red" ? `?? ${localOllamaFixtureTestPath}` : "";
+      if (nodeCases) readNodeCandidate(workspace, request.baseRevision, nodeCases, "red");
+      const expectedStatus = nodeCases ? `?? ${nodeCases.testPath}`
+        : fixtureTdd && request.tddPhase !== "red" ? `?? ${localOllamaFixtureTestPath}` : "";
       if (git(workspace, "rev-parse", "HEAD") !== request.baseRevision || git(workspace, "status", "--porcelain", "-uall") !== expectedStatus ||
-          (expectedStatus && readFileSync(resolve(workspace, localOllamaFixtureTestPath), "utf8") !== localOllamaFixtureTest)) {
+          (fixtureTdd && expectedStatus && readFileSync(resolve(workspace, localOllamaFixtureTestPath), "utf8") !== localOllamaFixtureTest)) {
         return { ok: false, summary: "Isolated workspace is dirty or its revision changed", blocker: "local_model_workspace_not_clean" };
       }
       if (fixtureTdd && request.tddPhase === "red") {
@@ -243,8 +266,12 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
       }
       // Optimistic pre-write fence. No overwrite, no use of Codex, and no Git mutation.
       await input.beforeWrite?.();
+      if (nodeCases) {
+        readNodeCandidate(workspace, request.baseRevision, nodeCases, "red");
+        assertExternalRuntimePath(target, []);
+      }
       if (git(workspace, "rev-parse", "HEAD") !== request.baseRevision || git(workspace, "status", "--porcelain", "-uall") !== expectedStatus ||
-          (expectedStatus && readFileSync(resolve(workspace, localOllamaFixtureTestPath), "utf8") !== localOllamaFixtureTest)) {
+          (fixtureTdd && expectedStatus && readFileSync(resolve(workspace, localOllamaFixtureTestPath), "utf8") !== localOllamaFixtureTest)) {
         return { ok: false, summary: "Workspace changed during inference", blocker: "local_model_workspace_changed" };
       }
       const content = proposal.content.endsWith("\n") ? proposal.content : `${proposal.content}\n`;
@@ -256,6 +283,14 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
       }
       input.preparedWrite?.prepare(content);
       writeFileSync(target, content, { flag: "wx" });
+      if (nodeCases) {
+        const identity = readNodeCandidate(workspace, request.baseRevision, nodeCases, "green");
+        if (identity.artifactDigest !== sha256(content)) throw Error("NODE_CASES_SOURCE_CHANGED");
+        return { ok: true, summary: "Local model source and frozen test ready for independent checks",
+          changedPaths: [path], patchDigest: identity.patchDigest, artifactDigest: identity.artifactDigest,
+          candidateRevision: identity.candidateRevision, artifactRef: `sha256:${identity.artifactDigest}`,
+          evidence: { model: activeModel, inferenceLocality: "device", externalApiCalls: 0, releaseAuthorized: false } };
+      }
       const changed = git(workspace, "status", "--porcelain", "-uall");
       const actual = readFileSync(target);
       const expectedChanged = fixtureTdd ? [`?? ${path}`, `?? ${localOllamaFixtureTestPath}`].sort().join("\n") : `?? ${path}`;
@@ -273,7 +308,7 @@ export function createLocalOllamaBuilder(input: LocalOllamaBuilderOptions): Buil
 }
 
 export function configuredLocalOllamaBuilder(env: Record<string, string | undefined> = process.env, fetchImpl: typeof fetch = fetch,
-  hostOptions: { preparedWrite?: PreparedLocalWriteCheckpoint; resourceAdmission?: typeof withDevelopmentResourceAdmission; beforeWrite?: () => Promise<void> } | typeof withDevelopmentResourceAdmission = {}): BuilderCapability | null {
+  hostOptions: { preparedWrite?: PreparedLocalWriteCheckpoint; nodeCases?: NodeCases; resourceAdmission?: typeof withDevelopmentResourceAdmission; beforeWrite?: () => Promise<void> } | typeof withDevelopmentResourceAdmission = {}): BuilderCapability | null {
   const trustedOptions = typeof hostOptions === "function" ? { resourceAdmission: hostOptions } : hostOptions;
   const profile = env.GORIQ_LOCAL_OLLAMA_TDD_PROFILE?.trim();
   if (profile && profile !== "python_add_v1") throw new Error("Unknown local Ollama TDD profile");
@@ -288,5 +323,6 @@ export function configuredLocalOllamaBuilder(env: Record<string, string | undefi
     fallbackModels: env.GORIQ_LOCAL_OLLAMA_FALLBACK_MODELS ? env.GORIQ_LOCAL_OLLAMA_FALLBACK_MODELS.split(",") : [],
     endpoint: env.GAI_LOCAL_MODEL_ENDPOINT, fetchImpl,
     tddProfile: env.GORIQ_LOCAL_OLLAMA_TDD_PROFILE === "python_add_v1" ? "python_add_v1" : undefined,
-    preparedWrite: trustedOptions.preparedWrite, resourceAdmission: trustedOptions.resourceAdmission, beforeWrite: trustedOptions.beforeWrite });
+    preparedWrite: trustedOptions.preparedWrite, nodeCases: trustedOptions.nodeCases,
+    resourceAdmission: trustedOptions.resourceAdmission, beforeWrite: trustedOptions.beforeWrite });
 }

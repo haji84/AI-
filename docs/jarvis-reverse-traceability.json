@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "c1400aaf911907ff21024c5533b8a8fedaca32da43d6aefce8fc7ca54d494755",
+      "sha256": "855a5f8838ab185d762e494298a7c150c48b0719b7428beaf6e83570685385b4",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -1094,7 +1094,7 @@
         "GOV-025",
         "OWN-001"
       ],
-      "reason": "Issues #1219/#1284 Direct Goal Bridge executor auto-routes accepted development intent from Daily Driver into the bounded Builder runtime when explicit self-development environment configuration is absent; existing capability, verifier, risk, Human Gate, and release controls remain authoritative. Physical iPhone E2E remains required before completion. #1845 fresh resource admission/bounded durable wait integration; preserves existing ownership and gates, no functional or physical acceptance claim. #1858 bounded host-pinned resident handoff and negative evidence recovery; no production or physical acceptance inference. #1219 scope pinning follows resident Ollama opt-in; no complete runtime E2E claim. Issues #1219/#1284 Direct Goal Bridge executor auto-routes accepted development intent from Daily Driver into the bounded Builder runtime when explicit self-development environment configuration is absent; existing capability, verifier, risk, Human Gate, and release controls remain authoritative. Physical iPhone E2E remains required before completion. #1219 scope pinning follows resident Ollama opt-in; no complete runtime E2E claim. #1219 bounded Codex-free TDD RED and local separate-process GREEN proof work; complete independent release verification and physical Goal E2E are not claimed. #1219 independently readback artifact bytes and hold unavailable evidence without discarding Change Set. #1219 independently signed local verifier receipts bound to exact Goal and Change Set before required checks may be accepted. Issue #1219: transient local writer contention returns an explicit non-owner process status, with bounded Broker rechecks of the same accepted Goal; no cross-host authority or live acceptance claim. #1944/#921 bounded explicit-target and candidate-bound failure/recovery repair; source verification only, real model/physical completion remains unproved."
+      "reason": "Issues #1219/#1284 Direct Goal Bridge executor auto-routes accepted development intent from Daily Driver into the bounded Builder runtime when explicit self-development environment configuration is absent; existing capability, verifier, risk, Human Gate, and release controls remain authoritative. Physical iPhone E2E remains required before completion. #1845 fresh resource admission/bounded durable wait integration; preserves existing ownership and gates, no functional or physical acceptance claim. #1858 bounded host-pinned resident handoff and negative evidence recovery; no production or physical acceptance inference. #1219 scope pinning follows resident Ollama opt-in; no complete runtime E2E claim. Issues #1219/#1284 Direct Goal Bridge executor auto-routes accepted development intent from Daily Driver into the bounded Builder runtime when explicit self-development environment configuration is absent; existing capability, verifier, risk, Human Gate, and release controls remain authoritative. Physical iPhone E2E remains required before completion. #1219 scope pinning follows resident Ollama opt-in; no complete runtime E2E claim. #1219 bounded Codex-free TDD RED and local separate-process GREEN proof work; complete independent release verification and physical Goal E2E are not claimed. #1219 independently readback artifact bytes and hold unavailable evidence without discarding Change Set. #1219 independently signed local verifier receipts bound to exact Goal and Change Set before required checks may be accepted. Issue #1219: transient local writer contention returns an explicit non-owner process status, with bounded Broker rechecks of the same accepted Goal; no cross-host authority or live acceptance claim. #1944/#921 bounded explicit-target and candidate-bound failure/recovery repair; source verification only, real model/physical completion remains unproved. #1984: Bind local Node development to the frozen host scope and existing Goal execution and verification controls."
     },
     {
       "path": "scripts/jarvis-mac-broker-service.sh",
@@ -2780,7 +2780,7 @@
     },
     {
       "path": "src/app/jarvis/tasks/GoalBridgeStatus.tsx",
-      "sha256": "3fd33b3ca348511bca6db38578c36e5c1584b1261dbcf8ccd325b05ea42c7424",
+      "sha256": "3272e1294fb4ec76c74b70a1a6feafafce6e5d3fccd0097e6b4d01976603ec98",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -2789,6 +2789,16 @@
         "OWN-001"
       ],
       "reason": "Issue #1219 Direct Goal Bridge internal surface for authenticated provider-neutral status/event delivery; parent requirements remain PARTIAL pending real E2E. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence. #1984: Shows current contract-bound candidate files and verification records on explicit request."
+    },
+    {
+      "path": "src/app/jarvis/tasks/development-reason.ts",
+      "sha256": "a536a46eed090f94a12b010b88936af194d7a5cd95b42cf7361a7be1afdc77d8",
+      "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
+      "requirement_ids": [
+        "AUTO-001",
+        "AUTO-004"
+      ],
+      "reason": "#1984: Local Builder contribution. Translate three runtime states for the owner and preserve unknown codes."
     },
     {
       "path": "src/app/jarvis/tasks/RequirementsPanel.tsx",
@@ -6010,7 +6020,7 @@
     },
     {
       "path": "src/orchestrator/runtime-builder-capability.ts",
-      "sha256": "019209e63a6d75d7589059e48acc105148413148184dab853f77f919cf42d94a",
+      "sha256": "43e65a16897cc631749ff6d818fa790f223da6144845c30c58d13680eb759aa6",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6019,7 +6029,7 @@
         "AUTO-004",
         "OWN-001"
       ],
-      "reason": "Declared runtime-builder-capability.ts responsibility implements/supports Software Development Autopilot. Parent ownership is not functional or physical acceptance evidence. #1219 allows the resident Mac Goal executor to discover its protected local Builder token and loopback endpoint. #1219 adds explicit isolated Ollama-only routing; main/8796/8797 and fallback unchanged when disabled. #1219 forwards prepared-write recovery only as a direct trusted host option; Goal/model/environment payloads cannot select a journal path. Current#1944/#921 reuses the explicit owner-approved plan Codex external capability, authenticated exact-loopback/workspace health and bounded no-redirect probe. Device-local-only and explicit Ollama-only remain exclusive; trusted host beforeWrite is rechecked before Codex dispatch. Source routing is not capacity, model, production or physical acceptance."
+      "reason": "Declared runtime-builder-capability.ts responsibility implements/supports Software Development Autopilot. Parent ownership is not functional or physical acceptance evidence. #1219 allows the resident Mac Goal executor to discover its protected local Builder token and loopback endpoint. #1219 adds explicit isolated Ollama-only routing; main/8796/8797 and fallback unchanged when disabled. #1219 forwards prepared-write recovery only as a direct trusted host option; Goal/model/environment payloads cannot select a journal path. Current#1944/#921 reuses the explicit owner-approved plan Codex external capability, authenticated exact-loopback/workspace health and bounded no-redirect probe. Device-local-only and explicit Ollama-only remain exclusive; trusted host beforeWrite is rechecked before Codex dispatch. Source routing is not capacity, model, production or physical acceptance. #1984: Bind local Node development to the frozen host scope and existing Goal execution and verification controls."
     },
     {
       "path": "src/orchestrator/runtime-development-planner.ts",
@@ -6050,7 +6060,7 @@
     },
     {
       "path": "src/orchestrator/runtime-local-ollama-builder.ts",
-      "sha256": "fc891c75401d004d6e7f5a4922f985b3c5dd182dfe27adfef82d4c4f077785be",
+      "sha256": "06487d9561f3f04943ec3d4fa10fda5b80e5b24e884efba42c9145a25586cae4",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-008",
@@ -6058,7 +6068,7 @@
         "AUTO-010",
         "AUTO-015"
       ],
-      "reason": "#1219 Codex-independent local Ollama Builder: explicit detached-clean-worktree and new-file allowlist, exclusive write, no existing-file overwrite or remote fallback. This is implementation mapping, not independent verifier or complete Goal E2E evidence. #1219 bounded Codex-free TDD RED and local separate-process GREEN proof work; complete independent release verification and physical Goal E2E are not claimed. #1219 recovers only exact host-bound prepared RED/GREEN writes after complete scoped worktree readback, without new inference or overwriting existing bytes; intent never substitutes for independent verification. #1219 opt-in bounded prior-failure signature/hypothesis feedback is advisory only; explicit installed fallback selection never grants release authority."
+      "reason": "#1219 Codex-independent local Ollama Builder: explicit detached-clean-worktree and new-file allowlist, exclusive write, no existing-file overwrite or remote fallback. This is implementation mapping, not independent verifier or complete Goal E2E evidence. #1219 bounded Codex-free TDD RED and local separate-process GREEN proof work; complete independent release verification and physical Goal E2E are not claimed. #1219 recovers only exact host-bound prepared RED/GREEN writes after complete scoped worktree readback, without new inference or overwriting existing bytes; intent never substitutes for independent verification. #1219 opt-in bounded prior-failure signature/hypothesis feedback is advisory only; explicit installed fallback selection never grants release authority. #1984: Bind local Node development to the frozen host scope and existing Goal execution and verification controls."
     },
     {
       "path": "src/orchestrator/runtime-ollama-review-checkpoint.d.mts",
@@ -6606,6 +6616,18 @@
       "reason": "#1219 bounded Python fixture separate-process TDD RED/GREEN evidence support; not a general code verifier, not full release acceptance."
     },
     {
+      "path": "src/orchestrator/local-node-cases.ts",
+      "sha256": "f64cece79a39295c0ce83e1c61d873964fe7eeb468d71a13de9c2e4f566dfaa9",
+      "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
+      "requirement_ids": [
+        "CORE-014",
+        "AUTO-001",
+        "AUTO-004",
+        "GOV-025"
+      ],
+      "reason": "#1984: Host-pinned input/output examples, separate baseline process and candidate byte readback for new local Node modules. Signed verification remains mandatory."
+    },
+    {
       "path": "src/orchestrator/signed-local-verifier-receipt.ts",
       "sha256": "50f2134e62bed3b5a4c4d21d4c1a3a933347e3a258a951ed8e63d591c54d0885",
       "classification": "COVERED_BY_REQUIREMENT",
@@ -6781,14 +6803,14 @@
     },
     {
       "path": "src/orchestrator/approved-next-work.ts",
-      "sha256": "f4e1c7506057bd8832d3b2b13772cf9b0361c069528681b63e41d685e201bfe1",
+      "sha256": "c0c62f1566aa53cd4458a11af6be98e4d4f848e88afbed2b6ec2650f2855513a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
         "AUTO-004",
         "AUTO-026"
       ],
-      "reason": "Owner-authenticated deferred next work and atomic verified-predecessor retirement; implementation linkage only, no global completion or privileged execution authority."
+      "reason": "Owner-authenticated deferred next work and atomic verified-predecessor retirement; implementation linkage only, no global completion or privileged execution authority. #1984: Bind local Node development to the frozen host scope and existing Goal execution and verification controls."
     },
     {
       "path": "src/app/jarvis/settings/JarvisStateBackupSettings.tsx",
