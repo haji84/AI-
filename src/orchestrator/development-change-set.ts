@@ -39,7 +39,7 @@ function required(value: string, name: string): void {
 
 function safePath(value: string): string {
   const path = posix.normalize(value.replaceAll("\\", "/"));
-  if (!path || path === "." || path === ".." || path.startsWith("../") || path.startsWith("/")) throw new Error(`unsafe path: ${value}`);
+  if (!path || path === "." || path === ".." || path.startsWith("../") || path.startsWith('/') || path.endsWith('/')) throw new Error(`unsafe path: ${value}`);
   return path;
 }
 

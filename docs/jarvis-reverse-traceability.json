@@ -5167,7 +5167,7 @@
     },
     {
       "path": "src/orchestrator/development-builder.ts",
-      "sha256": "a97b1046f2f6cf4752a17b2c395de67abf338ec47481f6c8af2428644a124230",
+      "sha256": "30941083c8c1b32398a52351d20ad100b92cdc4bf56f53913c0137095a4b7c37",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -5191,7 +5191,7 @@
     },
     {
       "path": "src/orchestrator/development-change-set.ts",
-      "sha256": "fe6f1ca73d233b5a053ebcc1335cc57ca765b135596658d37d3986e898855901",
+      "sha256": "3ff98867177e9c28c659389addadfce5e1a50e501eff027be1c17405e3517147",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
