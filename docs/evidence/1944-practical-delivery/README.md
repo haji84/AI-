@@ -34,17 +34,39 @@ The highest Goal remains full GORIQ delivery under #681/#921 and owner comment72
 
 `scripts/jarvis-github-verifier-receipt.mjs` reads authenticated GitHub provenance through the already installed Mac GitHub CLI. It checks the exact request, reviewed base, published candidate tree, unchanged trusted CI tools, hosted job, uploading step, artifact bytes, distinct CI instrumentation, complete six-check logs, signature, expiry and cleanup before issuing a **new** actual-Goal receipt through an independently held signer. Real failed checks remain FAIL; incomplete execution grants no receipt. It creates no Goal, attempt budget, credential, workflow, daemon or permission.
 
-The operator entry is:
-
-```sh
-GORIQ_VERIFIER_OPERATOR_ISOLATED=1 node scripts/jarvis-github-verifier-receipt.mjs --execute-operator /absolute/owner-config.json
-```
+The trusted lead calls `runGuardedGitHubOperator(configPath, assertCurrent, expectedConfigSha256)` in the isolated Mac process. The Mac-only check and `GORIQ_VERIFIER_OPERATOR_ISOLATED=1` remain necessary. The old standalone `--execute-operator` invocation now refuses to open the key because it has no live approval or budget reader. Never use a hard-coded approval callback. A current guard must return a promise resolving to `undefined` only after successful checks and throw on a denial, missing observation or uncertainty.
 
 The config has exactly `outputDirectory`, `pins`, `privateKeyFile`, `requestFile`, `workspaces`; the exact pin schema is enforced by `validatePins` in the script. Keep the request, immutable output bundle and independently held private key outside all Builder/candidate/verifier checkouts. The output parent must already exist with the operator's private ownership. The original raw CI evidence and distinct CI identity remain preserved with the new receipt's provenance.
 
 The existing lead must enforce **current canonical Goal/Job/candidate, stop/pause, approval, expiry and consumed budgets before invoking the operator and again before publishing or consuming its receipt**. Static pins or a valid evidence signature never resume stopped work or grant execution/release authority. The existing Resident admission/authority guards remain authoritative; this adapter does not replace them. Activation is incomplete until that real caller integration is evidenced.
 
 The normal protected PR CI is reusable only when its authenticated synthetic merge maps to exactly the request base and candidate and has the same candidate tree. Otherwise the adapter refuses that mapping. Existing explicit-dispatch evidence remains supported; the adapter does not dispatch or silently rerun workflows.
+
+## Device exchange
+
+既存の [Taildrop](https://tailscale.com/docs/features/taildrop) が有効な同一所有者の端末に限る。端末登録、共有設定やACLの変更、課金サービスの起動は行わない。送信元と宛先の固定値は既存クライアントのノードIDをそれぞれSHA-256化した値。端末名やIPアドレスで相手を選ばない。Macの受信フォルダーと独立署名者の専用領域は分ける。受信フォルダーの全ファイルを列挙しない。
+
+1. 両端の信頼済みホストで同じ実行中のGoal・Job・候補と消費済み予算を読めることを確認する。Macは開発担当から分離された署名者と共有正本へのアクセスが必須。旧承認の再利用、開発担当による自己署名、秘密鍵・認証情報の転送は禁止。未承認のデータは送らない。
+2. 承認対象は `goalId`、`jobId`、`changeSetId`、1始まりの `attempt`、`taskScopeId`、`expiresAt`、`requestSha256`、対象マニフェストの `executionContractDigest`、`verifierId`、`publicKeySha256`、`builderDevice`、`operatorDevice`。Macでは独立管理する設定ファイルの `configSha256` も固定する。値の出所は承認されたホストに限定する。受信データから実行範囲を作らない。
+3. `scripts/jarvis-verifier-device-exchange.mjs` の `exchangeWaitingRepair` に、既存Brokerの共有実行経路が保存した署名待ちのJobを渡す。既存の `bindBrokerResidentAuthority` に渡す信頼済みの依存関係は以下の形になる。例中の `lead` は正本と承認済み実行環境を持つ呼び出し側であり、ここで新規作成しない。
+
+```js
+bindBrokerResidentAuthority({
+  authority, runtimeFor,
+  async exchangeVerification({ authority, goalId, jobId, attempt }) {
+    const approvedScope = await lead.readApprovedAttempt(goalId, jobId, attempt)
+    return exchangeWaitingRepair({
+      authority, goalId, approvedScope, env, inbox, signal,
+      assertApproved: context => lead.assertCurrentApprovalAndBudget(context)
+    })
+  }
+})
+```
+
+4. Macの独立ホストは同じ試行の `exchangeOnOperator({ authority, scope, configPath, inbox, requestFile, outputDirectory, workspaces, assertApproved, signal })` を呼ぶ。設定と依頼のハッシュ、現行権限、GitHubの原本、検査結果を照合してから署名する。検査後のCI証拠の有効期間は短い。承認済みの鍵と両端の準備を先に済ませる。署名前、公開前、返送前に再確認する。
+5. ZBookは返送された10点の固定形式のデータを検査し、一括公開する。配信完了は再検査を要求するだけで、採否は従来の検証処理が決める。1試行につき同じ完了通知から再開するのは1回まで。予算は同じ実行枠から差し引く。重複送信を防ぐため、送信前に依頼の隣へ `.taildrop`、送信成功時だけ `.taildrop.sent` を保存する。応答が不明な時は受信端末と照合するまで再送しない。待機時は個別ファイルだけを確認し、期限・中断指示で停止する。
+
+この構成例は有効化の証拠にならない。設定を外すと従来のファイル監視経路を使用する。停止するときは既存の権限を停止し、依頼、署名、試行、転送記録を保存する。
 
 ## Current activation boundary
 

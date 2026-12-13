@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import process from "node:process";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -404,6 +404,12 @@ test("operator CLI is inert without explicit operator execution before any auth 
   assert.match(result.stderr, /GITHUB_VERIFIER_EXPLICIT_OPERATOR_REQUIRED/);
 });
 
+test("a static operator configuration alone cannot reach an operational signer",()=>{
+  const result=spawnSync(process.execPath,["scripts/jarvis-github-verifier-receipt.mjs","--execute-operator",join(tmpdir(),"absent")],
+    {encoding:"utf8",env:{GORIQ_VERIFIER_OPERATOR_ISOLATED:"1",SystemRoot:process.env.SystemRoot}});
+  assert.equal(result.status,1);assert.match(result.stderr,/GITHUB_VERIFIER_CURRENT_GUARD_REQUIRED/);
+});
+
 test("authenticated artifact size and a run attempt changed during audit cannot authorize signing", async () => {
   const api = await adapter();
   for (const variant of ["size", "changed-run"]) {
@@ -581,4 +587,226 @@ test("atomic bundle retains exact authenticated archive and job log and rejects 
   writeFileSync(join(output, "github-upload-job.log"), "corrupted retained job log");
   assert.throws(() => api.persistGitHubVerifierReceipt(result, output), /OUTPUT_MISMATCH/);
   assert.equal(f.signCalls(), 1);
+});
+
+async function bundleFixture(t, options) {
+  const api = await adapter(), f = githubFixture(options), root = mkdtempSync(join(tmpdir(), "github-transfer-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const outputDirectory = join(root, "operator");
+  const scope = { requestBytes: f.requestBytes, publicKeyPem: f.pins.publicKeyPem, verifierId: f.pins.verifierId, workspaces: [process.cwd()] };
+  const result = await api.issueGitHubVerifierReceipt({ requestBytes: f.requestBytes, pins: f.pins,
+    provider: api.createGitHubVerifierProvider({ transport: f.transport }), signerTransport: f.signerTransport });
+  assert.equal(api.persistGitHubVerifierReceipt(result, outputDirectory), undefined);
+  const bytes = api.exportGitHubVerifierBundle({ ...scope, outputDirectory });
+  return { api, f, root, outputDirectory, scope, bytes, result };
+}
+
+test("signed PASS and FAIL bundles round trip byte-for-byte and immutable replay never signs", async t => {
+  for (const passed of [true, false]) {
+    const { api, f, root, outputDirectory, scope, bytes } = await bundleFixture(t, { passed });
+    const receiver = join(root, "received");
+    assert.ok(Buffer.isBuffer(bytes) && bytes.length <= api.GITHUB_VERIFIER_BUNDLE_MAX_BYTES);
+    assert.equal(bytes.includes(scope.publicKeyPem), false);
+    let calls = 0;
+    const input = { ...scope, outputDirectory: receiver, bytes, assertCurrent: async () => { calls++; } };
+    await api.importGitHubVerifierBundle(input);
+    const original = api.readExistingGitHubVerifierReceipt(outputDirectory);
+    assert.deepEqual(api.readExistingGitHubVerifierReceipt(receiver), original);
+    assert.equal(JSON.parse(original.receiptBytes).payload.checks[0].status, passed ? "passed" : "failed");
+    assert.ok(api.exportGitHubVerifierBundle(input).equals(bytes));
+    const receipt = join(receiver, "receipt.json"), before = statSync(receipt);
+    await api.importGitHubVerifierBundle(input);
+    assert.equal(statSync(receipt).ino, before.ino);
+    assert.equal(calls, 4);
+    writeFileSync(join(receiver, "github-upload-job.log"), "do not replace");
+    await assert.rejects(() => api.importGitHubVerifierBundle(input), /OUTPUT_MISMATCH/);
+    assert.equal(readFileSync(join(receiver, "github-upload-job.log"), "utf8"), "do not replace");
+    assert.equal(f.signCalls(), 1);
+  }
+});
+
+test("both ends reject another request, contract, identity, signer, stale receipt and unsafe destination", async t => {
+  const { api, f, root, outputDirectory, scope, bytes, result } = await bundleFixture(t);
+  const receiver = join(root, "received"), changed = change => {
+    const packet = globalThis.structuredClone(f.packet); change(packet);
+    return { requestBytes: Buffer.from(JSON.stringify(packet) + "\n") };
+  };
+  const reject = async overrides => {
+    assert.throws(() => api.exportGitHubVerifierBundle({ ...scope, outputDirectory, ...overrides }));
+    await assert.rejects(() => api.importGitHubVerifierBundle({ ...scope, bytes, outputDirectory: receiver,
+      assertCurrent: async () => {}, ...overrides }));
+    assert.equal(existsSync(receiver), false);
+  };
+  for (const overrides of [{ verifierId: "another-verifier" }, { publicKeyPem: f.files.get("public-key.pem").toString() },
+    { requestBytes: Buffer.concat([scope.requestBytes, Buffer.from("\n")]) }, { workspaces: [root] },
+    changed(p => { p.request.jobId = "another-job"; }), changed(p => { p.executionContractDigest = "6".repeat(64); }),
+    changed(p => { p.request.requiredChecks.push("visual"); }), changed(p => { p.expiresAt = new Date(0).toISOString(); })]) {
+    await reject(overrides);
+  }
+  // Recompute the candidate revision for a UI path while hiding its visual
+  // requirement in the declared six checks. Derive the plan from actual files.
+  const ui = changed(p => {
+    p.files[0].path = p.request.targetPath = p.request.trackedEdits.files[0].path = "src/ui/value.ts";
+    const manifest = p.files.map((file, i) => [file.path, p.request.trackedEdits.files[i]?.beforeSha256 ?? null, file.sha256]);
+    const patch = hash("tracked-edits-v2\0" + JSON.stringify(manifest));
+    p.request.sourceRevision = hash("candidate\0" + p.request.baseRevision + "\0" + patch);
+  });
+  assert.throws(() => api.exportGitHubVerifierBundle({ ...scope, outputDirectory, ...ui }), /UNSUPPORTED_CHECKS/);
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...scope, bytes, outputDirectory: receiver,
+    assertCurrent: async () => {}, ...ui }), /UNSUPPORTED_CHECKS/);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(result.receipt.payload.expiresAt) });
+  await reject({});
+});
+
+test("fixed bundle refuses extra, truncated, repeated, oversized and corrupted data, including every retained file", async t => {
+  const { api, root, scope, outputDirectory, bytes, result } = await bundleFixture(t);
+  const receiver = join(root, "received"), reject = async bad => {
+    await assert.rejects(() => api.importGitHubVerifierBundle({ ...scope, outputDirectory: receiver, bytes: bad, assertCurrent: async () => {} }));
+    assert.equal(existsSync(receiver), false);
+  };
+  const oversized = Buffer.from(bytes);
+  oversized.writeUInt32BE(0xffffffff, oversized.indexOf(Buffer.from(JSON.stringify(result.receipt))) - 4);
+  for (const bad of [Buffer.alloc(0), bytes.subarray(1), bytes.subarray(0, -1), Buffer.concat([bytes, Buffer.from("!")]),
+    Buffer.concat([bytes, bytes]), oversized]) await reject(bad);
+  for (const [name, content] of [["receipt.json", readFileSync(join(outputDirectory, "receipt.json"))],
+    ...[...result.envelopes].map(([check, raw]) => [join("receipt.json.logs", check + ".json"), raw]), ...result.rawEvidence]) {
+    const start = bytes.indexOf(content), altered = Buffer.from(bytes);
+    assert.ok(start > 0);
+    altered[start + Math.floor(content.length / 2)] ^= 1;
+    await reject(altered);
+    writeFileSync(join(outputDirectory, name), altered.subarray(start, start + content.length));
+    assert.throws(() => api.exportGitHubVerifierBundle({ ...scope, outputDirectory }));
+    writeFileSync(join(outputDirectory, name), content);
+  }
+  writeFileSync(join(outputDirectory, "extra.pem"), "never send");
+  assert.throws(() => api.exportGitHubVerifierBundle({ ...scope, outputDirectory }));
+});
+
+test("even a signed envelope with another execution contract or unrelated retained digest cannot leave the operator", async t => {
+  const { api, f, outputDirectory, scope, result } = await bundleFixture(t);
+  for (const mutate of [log => { log.executionContractDigest = "8".repeat(64); },
+    log => { log.retainedEvidenceSha256["github-upload-job.log"] = "0".repeat(64); },
+    log => { log.requestBinding.jobId = "other"; }, log => { log.physicalAcceptanceVerified = true; }]) {
+    const log = JSON.parse(result.envelopes.get("security")); mutate(log);
+    const raw = Buffer.from(JSON.stringify(log) + "\n"), payload = globalThis.structuredClone(result.receipt.payload);
+    payload.checks.find(c => c.check === "security").outputDigest = hash(raw);
+    const signatureBase64 = f.signerTransport.sign(Buffer.from(canonicalLocalVerifierPayload(payload)));
+    writeFileSync(join(outputDirectory, "receipt.json.logs", "security.json"), raw);
+    writeFileSync(join(outputDirectory, "receipt.json"), JSON.stringify({ payload, signatureBase64 }) + "\n");
+    assert.throws(() => api.exportGitHubVerifierBundle({ ...scope, outputDirectory }));
+  }
+});
+
+test("operator and import require a fresh async guard, including after staging and on replay", async t => {
+  const { api, root, scope, bytes, result } = await bundleFixture(t);
+  const receiver = join(root, "received"), input = { ...scope, outputDirectory: receiver, bytes };
+  for (const guard of [undefined, { current: true }, () => true, async () => false, async () => ({ current: false })]) {
+    await assert.rejects(() => api.runGuardedGitHubOperator(join(root, "absent"), guard), /CURRENT/);
+    await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, assertCurrent: guard }), /CURRENT/);
+  }
+  const paused = async () => { throw Error("PAUSED"); };
+  await assert.rejects(() => api.runGuardedGitHubOperator(join(root, "absent"), paused), /PAUSED/);
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, assertCurrent: paused }), /PAUSED/);
+  let calls = 0;
+  const latePause = async () => {
+    if (++calls === 2) {
+      assert.ok(existsSync(receiver) || readdirSync(root).some(name => name.startsWith("received.pending-")));
+      await paused();
+    }
+  };
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, assertCurrent: latePause }), /PAUSED/);
+  assert.deepEqual(readdirSync(root), ["operator"]);
+  calls = 0;
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, assertCurrent: async () => {
+    if (++calls === 2) {
+      const staging = readdirSync(root).find(name => name.startsWith("received.pending-"));
+      writeFileSync(join(root, staging, "github-upload-job.log"), "tampered during guard");
+    }
+  } }), /OUTPUT_MISMATCH/);
+  assert.deepEqual(readdirSync(root), ["operator"]);
+  await api.importGitHubVerifierBundle({ ...input, assertCurrent: async () => {} });
+  calls = 0;
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, assertCurrent: latePause }), /PAUSED/);
+  assert.ok(api.exportGitHubVerifierBundle(input).equals(bytes));
+  calls = 0;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await assert.rejects(() => api.importGitHubVerifierBundle({ ...input, outputDirectory: join(root, "expired"),
+    assertCurrent: async () => { if (++calls === 2) t.mock.timers.setTime(Date.parse(result.receipt.payload.expiresAt)); } }), /EXPIRED/);
+  assert.deepEqual(readdirSync(root).sort(), ["operator", "received"]);
+});
+
+async function deviceExchangeFixture(t) {
+  const {structuredClone}=globalThis;
+  const { exchangeOnBuilder, exchangeOnOperator }=await import("../scripts/jarvis-verifier-device-exchange.mjs");
+  const { transferName }=await import("../scripts/jarvis-verifier-taildrop.mjs");
+  const { api,root,f,scope:pins,bytes,result }=await bundleFixture(t,{passed:true});
+  const { packet }=f, r=packet.request;
+  const outputDirectory=join(root,"received"), requestFile=join(root,"outgoing.json"), publicKeyFile=join(root,"public.pem");
+  const inbox=join(root,"inbox");mkdirSync(inbox);
+  writeFileSync(requestFile,pins.requestBytes);writeFileSync(publicKeyFile,pins.publicKeyPem);
+  const scope={requestSha256:hash(pins.requestBytes),publicKeySha256:hash(pins.publicKeyPem),verifierId:pins.verifierId,
+    executionContractDigest:packet.executionContractDigest,builderDevice:hash("test-builder"),operatorDevice:hash("test-operator"),attempt:1,
+    taskScopeId:"test-only",goalId:r.goalId,jobId:r.jobId,changeSetId:r.changeSetId,expiresAt:packet.expiresAt};
+  const snapshot={goalId:r.goalId,goal:{title:"Test only"},control:{status:"READY",blockers:[],active:[]},work:null,
+    run:{goalId:r.goalId,phase:"RUNNING",blockers:[],nextAction:"verification_wait"}};
+  const job={jobId:r.jobId,goalId:r.goalId,phase:"VERIFYING",blockers:[],attempts:[],baseRevision:r.baseRevision,
+    approvalScope:{taskScopeId:scope.taskScopeId,maxRisk:"low",expiresAt:scope.expiresAt}};
+  const change={status:"LOCAL",jobId:r.jobId,changeSetId:r.changeSetId,deviceId:r.builderId,baseRevision:r.baseRevision,
+    candidateRevision:r.sourceRevision,artifactDigest:r.artifactDigest,changedPaths:packet.files.map(item=>item.path)};
+  const authority={kind:"compass",assertFence:async()=>{},read:async()=>structuredClone(snapshot),
+    persistence:{jobs:{get:async()=>structuredClone(job)},changeSets:{get:async()=>structuredClone(change)}}};
+  const calls=[];
+  const transport=(args,body)=>{
+    if(args[0]==="status")return JSON.stringify({BackendState:"Running",Self:{ID:"test-builder",OS:"windows",UserID:7,Online:true},
+      Peer:{test:{ID:"test-operator",UserID:7,OS:"macOS",Online:true,TailscaleIPs:["100.80.1.2"]}}});
+    if(args.includes("--targets"))return "100.80.1.2\tfixture\n";
+    calls.push({name:args[3],body});
+  };
+  const input={scope,authority,transport,assertApproved:async()=>{},inbox,requestFile,publicKeyFile,outputDirectory,
+    workspaces:pins.workspaces,wait:false};
+  return {exchangeOnBuilder,exchangeOnOperator,input,snapshot,change,job,bytes,calls,api,outputDirectory,
+    incoming:join(inbox,transferName("reply",scope.requestSha256)),result,pins};
+}
+
+test("device exchange bridges an exact signed bundle to the existing wake across restart without a second send",async t=>{
+  const {exchangeOnBuilder,input,calls,bytes,incoming,outputDirectory,api,pins}=await deviceExchangeFixture(t);
+  const {GoalVerifierReceiptWake}=await import("../src/orchestrator/goal-verifier-receipt-wake.ts");
+  const wake=new GoalVerifierReceiptWake(join(outputDirectory,"receipt.json"));
+  assert.equal((await exchangeOnBuilder(input)).status,"AWAITING_SIGNED_BUNDLE");
+  assert.equal(wake.pendingDigest(),null);
+  assert.equal(calls.length,1);assert.deepEqual(calls[0].body,pins.requestBytes);
+  const damaged=Buffer.from(bytes);damaged[damaged.length-1]^=1;writeFileSync(incoming,damaged);
+  await assert.rejects(exchangeOnBuilder(input));assert.equal(existsSync(outputDirectory),false);
+  writeFileSync(incoming,bytes);
+  const delivered=await exchangeOnBuilder(input);assert.equal(delivered.delivery.reused,true);
+  assert.equal(delivered.status,"DELIVERED_FOR_RESIDENT_CHECK");
+  const digest=wake.pendingDigest();assert.equal(digest,hash(readFileSync(join(outputDirectory,"receipt.json"))));
+  wake.markScheduled(digest);await exchangeOnBuilder(input);
+  assert.equal(wake.pendingDigest(),null);assert.equal(calls.length,1);
+  assert.deepEqual(api.exportGitHubVerifierBundle({...pins,outputDirectory}),bytes);
+});
+
+test("device exchange refuses stale work, missing current approval, consumed attempt and signer on local Builder",async t=>{
+  const {exchangeOnBuilder,exchangeOnOperator,input,snapshot,job,change,calls,outputDirectory}=await deviceExchangeFixture(t);
+  await assert.rejects(exchangeOnOperator(input),/SCOPE_MISMATCH/);
+  await assert.rejects(exchangeOnBuilder({...input,assertApproved:undefined}),/SCOPE_MISMATCH/);
+  await assert.rejects(exchangeOnBuilder({...input,assertApproved:async()=>false}),/SCOPE_MISMATCH/);
+  await assert.rejects(exchangeOnBuilder({...input,assertApproved:async()=>{throw Error("BUDGET_STOP");}}),/BUDGET_STOP/);
+  snapshot.control.status="PAUSED";await assert.rejects(exchangeOnBuilder(input),/paused/);
+  snapshot.control.status="READY";snapshot.run.phase="HUMAN_GATE";await assert.rejects(exchangeOnBuilder(input),/human_gate/);
+  snapshot.run.phase="RUNNING";job.attempts.push({});await assert.rejects(exchangeOnBuilder(input),/AUTHORITY_CHANGED/);
+  job.attempts=[];change.status="REJECTED";await assert.rejects(exchangeOnBuilder(input),/AUTHORITY_CHANGED/);
+  change.status="LOCAL";let count=0;
+  await assert.rejects(exchangeOnBuilder({...input,assertApproved:async()=>{if(++count===3)snapshot.control.status="PAUSED";}}),/paused/);
+  assert.equal(count,3);assert.equal(calls.length,0);assert.equal(existsSync(outputDirectory),false);
+});
+
+test("device exchange cannot publish if approval is withdrawn while waiting",async t=>{
+  const {exchangeOnBuilder,input,snapshot,bytes,calls,outputDirectory,incoming}=await deviceExchangeFixture(t);
+  await exchangeOnBuilder(input);
+  writeFileSync(incoming,bytes);
+  await assert.rejects(exchangeOnBuilder({...input,assertApproved:async()=>{
+    if(readdirSync(join(outputDirectory,"..")).some(p=>p.startsWith("received.pending-")))snapshot.control.status="PAUSED";
+  }}),/paused/);
+  assert.equal(existsSync(outputDirectory),false);assert.equal(calls.length,1);
 });

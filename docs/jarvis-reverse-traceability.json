@@ -1075,7 +1075,7 @@
     },
     {
       "path": "scripts/jarvis-github-verifier-receipt.mjs",
-      "sha256": "cd3e477e455eabda350aae9e84ce120120aa59875c1ef097ac6e67bf2162f004",
+      "sha256": "41158b05669bdd5bac57906c252f7ce8004b43099459ad9b9305097a49048dbb",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6894,7 +6894,7 @@
     },
     {
       "path": "src/orchestrator/resident-goal-scheduling.ts",
-      "sha256": "5a9868adff38e8de2217722f9a2c02117ba87ca30af575e2465be6a210e84402",
+      "sha256": "1d93c700534810d6cdb5541aff7e18535b91864442e350fd59714dcc41fa281a",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-014",
@@ -6934,6 +6934,28 @@
         "GOV-008"
       ],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."
+    },
+    {
+      "path": "scripts/jarvis-verifier-device-exchange.mjs",
+      "sha256": "3913351133c20e1bcbd5ca77770500cb4418ea3ee9bcc5c1eb284ed309ad1dbe",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "CORE-014",
+        "AUTO-004",
+        "GOV-025"
+      ],
+      "reason": "#1984 Binds device delivery to the current resident Goal, Job, attempt, signed evidence and approved independent caller. Source only. Live signing custody and activation still require independent approval."
+    },
+    {
+      "path": "scripts/jarvis-verifier-taildrop.mjs",
+      "sha256": "5f4817fbe58da28707692cadd33e58868ce90305fbe312395453292d88b0ff39",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "CORE-014",
+        "AUTO-004",
+        "GOV-025"
+      ],
+      "reason": "#1984 Sends pinned request or signed evidence to an eligible existing peer without configuration changes. Send acknowledgment cannot authorize acceptance."
     }
   ],
   "hash_policy": "utf8-crlf-to-lf-v1;binary-raw"

@@ -6,10 +6,11 @@
 import assert from "node:assert/strict";
 import { createHash, createPrivateKey, createPublicKey, randomUUID, sign } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { crc32, inflateRawSync } from "node:zlib";
 import { auditCompleteLiveVerifierEvidence, boundaryProbe, verifierTimeoutsForRunner } from "./jarvis-verifier-live-ci.mjs";
 import { createTrustedVerifierSigner } from "./jarvis-independent-check-runner.mjs";
@@ -34,6 +35,9 @@ const JOB_LOG_ENTRY = /^\d{1,3}_independent-verifier-container\.txt$/;
 const JOB_LOG_ESCAPE = "GITHUB_VERIFIER_JOB_LOG_TERMINAL_ESCAPE";
 const GH_ESCAPE_REFUSAL = Buffer.from("the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n");
 const RETAINED = new Map([["github-artifact.zip", ZIP_LIMIT], ["github-upload-job.log", JOB_LOG_LIMIT], ["github-provenance.json", 16384]]);
+const BUNDLE_MAGIC = Buffer.from("GORIQ-GITHUB-VERIFIER\0\x01");
+const BUNDLE_LIMITS = [24576, ...CHECKS.map(() => 32768), ...RETAINED.values()];
+export const GITHUB_VERIFIER_BUNDLE_MAX_BYTES = BUNDLE_LIMITS.reduce((n, limit) => n + 4 + limit, BUNDLE_MAGIC.length);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const revision = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -179,10 +183,18 @@ function validatePins(requestBytes, pins, now, inspection = false) {
     && [pins.workflowId, pins.runId, pins.runAttempt, pins.jobId, pins.artifactId].every(value => Number.isSafeInteger(value) && value > 0)
     && (inspection || /^[A-Za-z0-9_.:-]{1,128}$/.test(pins.verifierId ?? "")), "GITHUB_VERIFIER_HOST_PINS_INVALID");
   assert.ok(Buffer.isBuffer(requestBytes) && requestBytes.length <= 1024 * 1024 && hash(requestBytes) === pins.requestSha256, "GITHUB_VERIFIER_REQUEST_PIN_MISMATCH");
-  const packet = data(requestBytes); const edits = validateTrackedTransferPacket(packet);
-  assert.ok(packet.executionContractDigest === pins.executionContractDigest && stable(packet.request) === stable(pins.request)
-    && (inspection || packet.request.builderId !== pins.verifierId) && JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
-  assert.ok([...packet.files.map(file => file.path)].every(path => !PROTECTED.includes(path) && !GENERATED.includes(path)), "GITHUB_VERIFIER_TOOL_EDIT_REJECTED");
+  const scope = validateRequest(requestBytes);
+  assert.ok(scope.packet.executionContractDigest === pins.executionContractDigest && stable(scope.packet.request) === stable(pins.request)
+    && (inspection || scope.packet.request.builderId !== pins.verifierId), "GITHUB_VERIFIER_SCOPE_MISMATCH");
+  return scope;
+}
+
+export function validateRequest(requestBytes) {
+  const packet = data(requestBytes), edits = validateTrackedTransferPacket(packet);
+  assert.ok(JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
+  // Preserve historical proof schemas. New transport tooling is also off limits.
+  const tools = [...PROTECTED, ...GENERATED, "scripts/jarvis-verifier-taildrop.mjs", "scripts/jarvis-verifier-device-exchange.mjs"];
+  assert.ok(packet.files.every(file => !tools.includes(file.path)), "GITHUB_VERIFIER_TOOL_EDIT_REJECTED");
   const plan = createDevelopmentVerificationPlan({ builderId: packet.request.builderId, sourceRevision: packet.request.sourceRevision,
     artifactDigest: packet.request.artifactDigest, changedPaths: packet.files.map(file => file.path) });
   assert.deepEqual(plan.requiredChecks, CHECKS, "GITHUB_VERIFIER_UNSUPPORTED_CHECKS");
@@ -398,12 +410,9 @@ async function auditGitHubEvidence({ requestBytes, pins, provider }, operator) {
       checks: audited.checks.map(({ check, status, outputDigest, recordedAt }) => ({ check, status, outputDigest, recordedAt })),
       physicalAcceptanceVerified: false };
   }
-  const envelopes = new Map(audited.checks.map(check => [check.check, Buffer.from(JSON.stringify({ version: 1,
-    kind: "github-restricted-check-provenance", check: check.check, status: check.status, auditedAt: issuedAt,
-    requestSha256: pins.requestSha256, executionContractDigest: packet.executionContractDigest, requestBinding: packet.request, github,
-    ci: ciProvenance,
-    reviewedBase: { revision: base.sha, protectedFileSha256: protectedHashes }, rawEvidenceSha256: rawHashes, retainedEvidenceSha256,
-    rawOutputSha256: check.outputDigest, rawRecordedAt: check.recordedAt, physicalAcceptanceVerified: false }) + "\n")]));
+  const envelopes = new Map(audited.checks.map(check => [check.check, checkEnvelope(check, {
+    issuedAt, requestSha256: pins.requestSha256, packet, github, ci: ciProvenance, protectedHashes, rawHashes, retainedEvidenceSha256,
+  })]));
   const payload = { version: 1, verifierId: pins.verifierId, goalId: packet.request.goalId, jobId: packet.request.jobId,
     changeSetId: packet.request.changeSetId, builderId: packet.request.builderId, baseRevision: packet.request.baseRevision,
     sourceRevision: packet.request.sourceRevision, artifactDigest: packet.request.artifactDigest, issuedAt, expiresAt: expiry,
@@ -414,11 +423,24 @@ async function auditGitHubEvidence({ requestBytes, pins, provider }, operator) {
     for (const [name, bytes] of rawEvidence) assert.ok(existing.rawEvidence?.get(name)?.equals(bytes), "GITHUB_VERIFIER_REPLAY_MISMATCH");
     return { receipt: prior, envelopes, rawEvidence, reused: true, physicalAcceptanceVerified: false };
   }
+  if (operator.beforeSign) {
+    // Finish the async authority read outside the signer's bounded timeout.
+    // A timed-out transport must never wake up later and touch the key.
+    await operator.beforeSign();
+    assert.ok(Date.parse(expiry) > Date.now(), "GITHUB_VERIFIER_RECEIPT_EXPIRED");
+  }
   const signatureBase64 = await signPayload(Buffer.from(canonicalLocalVerifierPayload(payload)));
   validatePins(requestBytes, pins, new Date());
   const actualReceipt = { payload, signatureBase64 };
   validateSignedLocalVerifierReceipt({ receipt: actualReceipt, publicKeyPem: pins.publicKeyPem, plan, goalId: packet.request.goalId, changeSet: packet.request });
   return { receipt: actualReceipt, envelopes, rawEvidence, reused: false, physicalAcceptanceVerified: false };
+}
+
+function checkEnvelope(check, { issuedAt, requestSha256, packet, github, ci, protectedHashes, rawHashes, retainedEvidenceSha256 }) {
+  return Buffer.from(JSON.stringify({ version: 1, kind: "github-restricted-check-provenance", check: check.check, status: check.status,
+    auditedAt: issuedAt, requestSha256, executionContractDigest: packet.executionContractDigest, requestBinding: packet.request, github,
+    ci, reviewedBase: { revision: packet.request.baseRevision, protectedFileSha256: protectedHashes }, rawEvidenceSha256: rawHashes,
+    retainedEvidenceSha256, rawOutputSha256: check.outputDigest, rawRecordedAt: check.recordedAt, physicalAcceptanceVerified: false }) + "\n");
 }
 
 export function readExistingGitHubVerifierReceipt(outputDirectory, workspaces = []) {
@@ -427,50 +449,194 @@ export function readExistingGitHubVerifierReceipt(outputDirectory, workspaces = 
   assert.ok(lstatSync(output).isDirectory(), "GITHUB_VERIFIER_OUTPUT_UNSAFE");
   return { receiptBytes: readBoundedRuntimeFile(join(output, "receipt.json"), 24576, workspaces),
     envelopes: new Map(CHECKS.map(check => [check, readBoundedRuntimeFile(join(output, "receipt.json.logs", check + ".json"), 32768, workspaces)])),
-    rawEvidence: new Map([...RETAINED].map(([name, maximum]) => [name, readBoundedRuntimeFile(join(output, name), maximum, workspaces)])) };
+    rawEvidence: new Map([...RETAINED].map(([name, maximum]) => {
+      const path = join(output, name);
+      return [name, readBoundedRuntimeFile(path, Math.min(lstatSync(path).size, maximum), workspaces)];
+    })) };
+}
+
+function assertBundleFiles(output) {
+  assert.ok(isDeepStrictEqual(readdirSync(output).sort(), ["receipt.json", "receipt.json.logs", ...RETAINED.keys()].sort())
+    && isDeepStrictEqual(readdirSync(join(output, "receipt.json.logs")).sort(), CHECKS.map(check => check + ".json").sort()),
+  "GITHUB_VERIFIER_BUNDLE_FILES_INVALID");
+}
+
+// Only the independently supplied public pin can authenticate the receipt.
+// Its six signed output digests authenticate the exact envelopes, each of
+// which authenticates all three retained files. Keep the archive opaque.
+function validateBundle({ receiptBytes, envelopes, rawEvidence }, { requestBytes, publicKeyPem, verifierId }) {
+  const { packet, plan } = validateRequest(requestBytes), receipt = data(receiptBytes, 24576);
+  assert.ok(typeof publicKeyPem === "string" && publicKeyPem.length <= 8192
+    && /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/.test(publicKeyPem)
+    && typeof verifierId === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(verifierId)
+    && verifierId !== "ci-host-signer" && verifierId === receipt.payload?.verifierId, "GITHUB_VERIFIER_BUNDLE_PIN_INVALID");
+  validateSignedLocalVerifierReceipt({ receipt, publicKeyPem, plan, goalId: packet.request.goalId, changeSet: packet.request });
+  const { payload, signatureBase64 } = receipt;
+  assert.ok(Buffer.from(signatureBase64, "base64").toString("base64") === signatureBase64
+    && receiptBytes.equals(Buffer.from(JSON.stringify({ payload: JSON.parse(canonicalLocalVerifierPayload(payload)), signatureBase64 }) + "\n"))
+    && Date.parse(payload.expiresAt) <= Date.parse(packet.expiresAt)
+    && isDeepStrictEqual(payload.checks.map(row => row.check), plan.requiredChecks), "GITHUB_VERIFIER_BUNDLE_RECEIPT_INVALID");
+  const retainedEvidenceSha256 = Object.fromEntries([...rawEvidence].map(([name, bytes]) => [name, hash(bytes)]));
+  const provenanceBytes = rawEvidence.get("github-provenance.json"), provenance = data(provenanceBytes, 16384);
+  const { event, github } = provenance;
+  assert.ok(provenanceBytes.equals(Buffer.from(JSON.stringify({ version: 1, event, github }) + "\n"))
+    && ["workflow_dispatch", "pull_request"].includes(event) && github?.repository === REPOSITORY && github.workflowPath === WORKFLOW
+    && github.artifactZipSha256 === retainedEvidenceSha256["github-artifact.zip"]
+    && github.jobLogSha256 === retainedEvidenceSha256["github-upload-job.log"], "GITHUB_VERIFIER_BUNDLE_PROVENANCE_INVALID");
+  const first = data(envelopes.get(CHECKS[0]), 32768);
+  const { ci, rawEvidenceSha256: rawHashes } = first, protectedHashes = first.reviewedBase?.protectedFileSha256;
+  assert.ok(PROTECTED.every(path => digest(protectedHashes?.[path])) && RAW_FILES.every(name => digest(rawHashes?.[name]))
+    && ci?.baseRevision === github.commit && ci.receiptSha256 === rawHashes["receipt.json"]
+    && ci.publicKeySha256 === rawHashes["public-key.pem"] && ci.publicKeySha256 !== hash(publicKeyPem),
+  "GITHUB_VERIFIER_BUNDLE_PROVENANCE_INVALID");
+  const common = { issuedAt: payload.issuedAt, requestSha256: hash(requestBytes), packet, github, ci, protectedHashes, rawHashes, retainedEvidenceSha256 };
+  for (const row of payload.checks) {
+    const bytes = envelopes.get(row.check), { rawRecordedAt } = data(bytes, 32768);
+    const original = { ...row, recordedAt: rawRecordedAt, outputDigest: rawHashes["checks/" + row.check + ".json"] };
+    assert.ok(["passed", "failed"].includes(row.status) && row.recordedAt === payload.issuedAt && iso(rawRecordedAt)
+      && hash(bytes) === row.outputDigest && bytes.equals(checkEnvelope(original, common)), "GITHUB_VERIFIER_BUNDLE_BINDING_MISMATCH");
+  }
+  return { receipt, envelopes, rawEvidence };
+}
+
+// Protocol v1 has exactly ten positions: receipt, six checks in plan order,
+// then three retained files in RETAINED order. No sender-controlled names.
+export function exportGitHubVerifierBundle({ outputDirectory, workspaces = [], ...scope }) {
+  const existing = readExistingGitHubVerifierReceipt(outputDirectory, workspaces);
+  assert.ok(existing, "GITHUB_VERIFIER_BUNDLE_MISSING");
+  assertBundleFiles(outputDirectory);
+  validateBundle(existing, scope);
+  const parts = [BUNDLE_MAGIC];
+  for (const bytes of [existing.receiptBytes, ...existing.envelopes.values(), ...existing.rawEvidence.values()]) {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    parts.push(length, bytes);
+  }
+  return Buffer.concat(parts);
+}
+
+function decodeBundle(bytes) {
+  assert.ok(Buffer.isBuffer(bytes) && bytes.length <= GITHUB_VERIFIER_BUNDLE_MAX_BYTES
+    && bytes.subarray(0, BUNDLE_MAGIC.length).equals(BUNDLE_MAGIC), "GITHUB_VERIFIER_BUNDLE_INVALID");
+  let cursor = BUNDLE_MAGIC.length;
+  const parts = BUNDLE_LIMITS.map(maximum => {
+    assert.ok(cursor + 4 <= bytes.length, "GITHUB_VERIFIER_BUNDLE_TRUNCATED");
+    const length = bytes.readUInt32BE(cursor);
+    cursor += 4;
+    assert.ok(length > 0 && length <= maximum && cursor + length <= bytes.length, "GITHUB_VERIFIER_BUNDLE_LENGTH_INVALID");
+    cursor += length;
+    return Buffer.from(bytes.subarray(cursor - length, cursor));
+  });
+  assert.equal(cursor, bytes.length, "GITHUB_VERIFIER_BUNDLE_TRAILING_DATA");
+  return { receiptBytes: parts.shift(), envelopes: new Map(CHECKS.map(check => [check, parts.shift()])),
+    rawEvidence: new Map([...RETAINED.keys()].map(name => [name, parts.shift()])) };
+}
+
+async function requireCurrent(assertCurrent) {
+  assert.ok(typeof assertCurrent === "function", "GITHUB_VERIFIER_CURRENT_GUARD_REQUIRED");
+  const pending = assertCurrent();
+  assert.ok(pending && typeof pending.then === "function" && await pending === undefined, "GITHUB_VERIFIER_CURRENT_GUARD_REFUSED");
+}
+
+export async function importGitHubVerifierBundle({ bytes, outputDirectory, workspaces = [], assertCurrent, ...scope }) {
+  await requireCurrent(assertCurrent);
+  const result = validateBundle(decodeBundle(bytes), scope);
+  await guardedPublication(result, outputDirectory, workspaces, () => requireCurrent(assertCurrent));
 }
 
 /** One atomic directory publication; no half-written receipt or overwrites.
  * Replays must independently re-audit GitHub provenance and signature first. */
 export function persistGitHubVerifierReceipt(result, outputDirectory, workspaces = []) {
+  stageReceipt(result, outputDirectory, workspaces).publish();
+}
+
+async function guardedPublication(result, outputDirectory, workspaces, beforePublish) {
+  const pending = stageReceipt(result, outputDirectory, workspaces, true);
+  try {
+    await beforePublish();
+    pending.publish();
+  } catch (error) {
+    pending.discard?.();
+    throw error;
+  }
+}
+
+function stageReceipt(result, outputDirectory, workspaces, guarded = false) {
   const output = assertExternalRuntimePath(outputDirectory, workspaces), bytes = Buffer.from(JSON.stringify(result.receipt) + "\n");
   const retainedHashes = data(result.envelopes.get("lint"), 32768).retainedEvidenceSha256;
   for (const [name, maximum] of RETAINED) {
     const raw = result.rawEvidence?.get(name);
     assert.ok(Buffer.isBuffer(raw) && raw.length > 0 && raw.length <= maximum && hash(raw) === retainedHashes?.[name], "GITHUB_VERIFIER_OUTPUT_MISMATCH");
   }
-  const existing = readExistingGitHubVerifierReceipt(output, workspaces);
-  if (existing) {
-    assert.ok(existing.receiptBytes.equals(bytes) && CHECKS.every(check => existing.envelopes.get(check).equals(result.envelopes.get(check)))
+  const verify = directory => {
+    const existing = readExistingGitHubVerifierReceipt(directory, workspaces);
+    assert.ok(existing?.receiptBytes.equals(bytes) && CHECKS.every(check => existing.envelopes.get(check).equals(result.envelopes.get(check)))
       && [...RETAINED.keys()].every(name => existing.rawEvidence.get(name).equals(result.rawEvidence.get(name))), "GITHUB_VERIFIER_OUTPUT_MISMATCH");
-    return;
-  }
+    if (guarded) {
+      assertBundleFiles(directory);
+      assert.ok(Date.parse(result.receipt.payload.expiresAt) > Date.now(), "GITHUB_VERIFIER_RECEIPT_EXPIRED");
+    }
+  };
+  if (existsSync(output)) return { publish: () => verify(output) };
   assert.ok(lstatSync(dirname(output)).isDirectory(), "GITHUB_VERIFIER_OUTPUT_PARENT_REQUIRED");
   const staging = assertExternalRuntimePath(join(dirname(output), `${basename(output)}.pending-${randomUUID()}`), workspaces);
-  mkdirSync(staging, { mode: 0o700 }); mkdirSync(join(staging, "receipt.json.logs"), { mode: 0o700 });
-  for (const name of RETAINED.keys()) writeFileSync(join(staging, name), result.rawEvidence.get(name), { flag: "wx", mode: 0o600 });
-  for (const check of CHECKS) writeFileSync(join(staging, "receipt.json.logs", check + ".json"), result.envelopes.get(check), { flag: "wx", mode: 0o600 });
-  writeFileSync(join(staging, "receipt.json"), bytes, { flag: "wx", mode: 0o600 });
-  renameSync(staging, output);
+  mkdirSync(staging, { mode: 0o700 });
+  const created = lstatSync(staging);
+  const discard = () => {
+    const current = lstatSync(assertExternalRuntimePath(staging, workspaces), { throwIfNoEntry: false });
+    if (current?.isDirectory() && current.ino === created.ino && current.dev === created.dev) rmSync(staging, { recursive: true });
+  };
+  try {
+    mkdirSync(join(staging, "receipt.json.logs"), { mode: 0o700 });
+    for (const name of RETAINED.keys()) writeFileSync(join(staging, name), result.rawEvidence.get(name), { flag: "wx", mode: 0o600 });
+    for (const check of CHECKS) writeFileSync(join(staging, "receipt.json.logs", check + ".json"), result.envelopes.get(check), { flag: "wx", mode: 0o600 });
+    writeFileSync(join(staging, "receipt.json"), bytes, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    discard();
+    throw error;
+  }
+  return { discard, publish() {
+    if (guarded) verify(staging);
+    assert.ok(!lstatSync(assertExternalRuntimePath(output, workspaces), { throwIfNoEntry: false }), "GITHUB_VERIFIER_OUTPUT_MISMATCH");
+    renameSync(staging, output);
+  } };
 }
 
-async function operatorCLI() {
-  if (process.argv.length !== 4 || process.argv[2] !== "--execute-operator" || !isAbsolute(process.argv[3])) throw Error("GITHUB_VERIFIER_EXPLICIT_OPERATOR_REQUIRED");
+export async function runGuardedGitHubOperator(configPath, assertCurrent, expectedConfigSha256) {
+  await requireCurrent(assertCurrent);
+  assert.ok(digest(expectedConfigSha256), "GITHUB_VERIFIER_OPERATOR_CONFIG_MISMATCH");
+  return operatorCLI(configPath, assertCurrent, expectedConfigSha256);
+}
+
+async function operatorCLI(configPath, assertCurrent, expectedConfigSha256) {
+  if (!isAbsolute(configPath)) throw Error("GITHUB_VERIFIER_EXPLICIT_OPERATOR_REQUIRED");
   if (process.platform !== "darwin" || process.env.GORIQ_VERIFIER_OPERATOR_ISOLATED !== "1") throw Error("GITHUB_VERIFIER_MAC_OPERATOR_REQUIRED");
   // The acknowledgement and filesystem checks do not provision a principal or
   // grant signing authority. The owner must approve/provision it separately.
-  const configFile = assertExternalRuntimePath(process.argv[3], [process.cwd()]);
-  const config = data(readBoundedRuntimeFile(configFile, 65536));
+  const configFile = assertExternalRuntimePath(configPath, [process.cwd()]);
+  const configBytes = readBoundedRuntimeFile(configFile, 65536);
+  assert.equal(hash(configBytes), expectedConfigSha256, "GITHUB_VERIFIER_OPERATOR_CONFIG_MISMATCH");
+  const config = data(configBytes);
   assert.ok(Object.keys(config).sort().join(",") === "outputDirectory,pins,privateKeyFile,requestFile,workspaces"
     && Array.isArray(config.workspaces) && config.workspaces.length <= 8 && config.workspaces.every(isAbsolute), "GITHUB_VERIFIER_OPERATOR_CONFIG_INVALID");
   const workspaces = [process.cwd(), ...config.workspaces];
-  for (const file of [configFile, config.requestFile, config.privateKeyFile, config.outputDirectory]) assertExternalRuntimePath(file, workspaces);
-  for (const directory of [dirname(configFile), dirname(config.outputDirectory)]) {
-    const info = lstatSync(directory); assert.ok(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o022), "GITHUB_VERIFIER_OPERATOR_DIRECTORY_UNSAFE");
-  }
-  const info = lstatSync(configFile); assert.ok(info.uid === process.getuid() && !(info.mode & 0o022), "GITHUB_VERIFIER_OPERATOR_CONFIG_UNSAFE");
+  const checkPaths = () => {
+    for (const file of [configFile, config.requestFile, config.privateKeyFile, config.outputDirectory]) assertExternalRuntimePath(file, workspaces);
+    for (const directory of [dirname(configFile), dirname(config.outputDirectory)]) {
+      const info = lstatSync(directory); assert.ok(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o022), "GITHUB_VERIFIER_OPERATOR_DIRECTORY_UNSAFE");
+    }
+    const info = lstatSync(configFile); assert.ok(info.uid === process.getuid() && !(info.mode & 0o022), "GITHUB_VERIFIER_OPERATOR_CONFIG_UNSAFE");
+  };
+  checkPaths();
   const requestBytes = readBoundedRuntimeFile(config.requestFile, 1024 * 1024, workspaces);
-  const result = await issueGitHubVerifierReceipt({ requestBytes, pins: config.pins, provider: createGitHubVerifierProvider(),
+  const recheck = async () => {
+    await requireCurrent(assertCurrent);
+    checkPaths();
+    assert.ok(readBoundedRuntimeFile(configFile, 65536, workspaces).equals(configBytes)
+      && readBoundedRuntimeFile(config.requestFile, 1024 * 1024, workspaces).equals(requestBytes), "GITHUB_VERIFIER_OPERATOR_CONFIG_MISMATCH");
+    validatePins(requestBytes, config.pins, new Date());
+  };
+  const result = await auditGitHubEvidence({ requestBytes, pins: config.pins, provider: createGitHubVerifierProvider() }, { beforeSign: recheck,
     existing: readExistingGitHubVerifierReceipt(config.outputDirectory, workspaces), signerTransport: {
       publicKeyPem: config.pins.publicKeyPem,
       sign: bytes => {
@@ -484,14 +650,19 @@ async function operatorCLI() {
         } finally { keyBytes.fill(0); }
       },
     } });
-  persistGitHubVerifierReceipt(result, config.outputDirectory, workspaces);
-  process.stdout.write(JSON.stringify({ receiptFile: join(config.outputDirectory, "receipt.json"),
+  await guardedPublication(result, config.outputDirectory, workspaces, recheck);
+  return { receiptFile: join(config.outputDirectory, "receipt.json"),
+    expiresAt: result.receipt.payload.expiresAt,
     receiptSha256: hash(Buffer.from(JSON.stringify(result.receipt) + "\n")), reused: result.reused,
-    checks: result.receipt.payload.checks.map(({ check, status }) => ({ check, status })), physicalAcceptanceVerified: false }) + "\n");
+    checks: result.receipt.payload.checks.map(({ check, status }) => ({ check, status })), physicalAcceptanceVerified: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { await operatorCLI(); }
+  try {
+    if (process.argv.length !== 4 || process.argv[2] !== "--execute-operator") throw Error("GITHUB_VERIFIER_EXPLICIT_OPERATOR_REQUIRED");
+    // Static CLI arguments cannot supply the trusted lead's live authority.
+    throw Error("GITHUB_VERIFIER_CURRENT_GUARD_REQUIRED");
+  }
   catch (error) {
     const code = /^(?:GITHUB_VERIFIER_|LIVE_|SIGNED_VERIFIER_|VERIFIER_)[A-Z0-9_]+/.exec(String(error.message))?.[0] ?? "GITHUB_VERIFIER_REFUSED";
     process.stderr.write(code + "\n"); process.exitCode = 1;

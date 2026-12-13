@@ -10,6 +10,9 @@ import { ResidentExecutionStop } from "./resident-development-admission.ts";
 export interface SharedResidentGoalBinding {
   authority: ResidentExecutionAuthority;
   runtimeFor(snapshot: ResidentAuthoritySnapshot): Promise<DevelopmentGoalRuntime>;
+  /** Trusted device transport only. Delivery can wake the existing verifier,
+   * never satisfy a criterion or write a Job outcome. */
+  exchangeVerification?(input: {authority: ResidentExecutionAuthority; goalId: string; jobId: string; attempt: number}): Promise<{status:string}>;
   maxRuns?: number;
 }
 
@@ -39,7 +42,31 @@ export function createBrokerResidentGoalScheduling(input: {
           const runtime=await selected.runtimeFor(current);
           // Runtime selection awaited host code; the runner independently rereads
           // canonical control/budget/fence before any work or result mutation.
-          const result=await executeGoal({goalId,context,authority,runtime,maxRuns:selected.maxRuns});
+          let remaining=selected.maxRuns??12;
+          const run=async()=>{
+            const outcome=await executeGoal({goalId,context,authority,runtime,maxRuns:remaining});
+            remaining-=Math.max(1,outcome.reports?.length??1);
+            return outcome;
+          };
+          let result=await run();
+          // No writer is held while waiting. Each independently delivered
+          // attempt can request one new read, never a spin on the same receipt.
+          const delivered=new Set<string>();
+          while(selected.exchangeVerification && result.reason==="verification_wait"){
+            await authority.assertFence();
+            const verifying=(await authority.persistence.jobs.getByGoal(goalId)).filter(job=>job.phase==="VERIFYING");
+            const job=verifying[0];
+            if(!job||verifying.length!==1||job.blockers.length)break;
+            const attempt=job.attempts.length+1, key=JSON.stringify([job.jobId,attempt]);
+            if(delivered.has(key))break;
+            const latest=await authority.read(goalId);
+            assertResidentAuthority(latest);
+            if(latest.run.nextAction!=="verification_wait"||latest.run.blockers.length)break;
+            const transfer=await selected.exchangeVerification({authority,goalId,jobId:job.jobId,attempt});
+            if(transfer.status!=="DELIVERED_FOR_RESIDENT_CHECK"||remaining<=0)break;
+            delivered.add(key);
+            result=await run();
+          }
           return result.executed&&result.reason!=="paused";
         }
         return await input.dispatchLocal(decision,context);

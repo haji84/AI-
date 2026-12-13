@@ -42,6 +42,43 @@ function fixture(t:import("node:test").TestContext) {
   return {...shared,get rootWrites(){return shared.rootWrites;},root,path,builds,stages,bind,setReady(){ready=true;}};
 }
 
+for(const received of [false,true])test(`shared Broker rechecks a delivered attempt once and requires independent evidence (${received})`,async t=>{
+  const {createBrokerResidentGoalScheduling}=await import("../src/orchestrator/resident-goal-scheduling.ts");
+  const {residentExecutorDecision}=await import("../src/orchestrator/resident-goal-executor.ts");
+  const f=fixture(t),{authority,runtime}=await f.bind();
+  const scheduler=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>assert.fail("no fallback")});
+  let count=0;
+  scheduler.bindShared({authority,runtimeFor:async()=>runtime,exchangeVerification:async input=>{
+    assert.equal(input.goalId,f.goalId);assert.equal(input.attempt,1);
+    assert.equal((await authority.persistence.jobs.get(input.jobId))?.phase,"VERIFYING");
+    assert.equal((await authority.read(f.goalId)).run.nextAction,"verification_wait");
+    assert.equal(++count,1);
+    if(received)f.setReady();
+    return {status:"DELIVERED_FOR_RESIDENT_CHECK"};
+  }});
+  await scheduler.schedule(residentExecutorDecision(f.goalId));
+  const snapshot=await authority.read(f.goalId);
+  assert.equal(count,1);
+  assert.equal(f.builds.length,received?4:2);
+  if(received)assert.equal(snapshot.run.phase,"COMPLETED");
+  else assert.equal(snapshot.run.nextAction,"verification_wait");
+});
+
+test("receipt delivery cannot renew a spent shared Broker dispatch budget",async t=>{
+  const {createBrokerResidentGoalScheduling}=await import("../src/orchestrator/resident-goal-scheduling.ts");
+  const {residentExecutorDecision}=await import("../src/orchestrator/resident-goal-executor.ts");
+  const f=fixture(t),{authority,runtime}=await f.bind();
+  const scheduler=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>assert.fail("no fallback")});
+  let sent=0;
+  scheduler.bindShared({authority,runtimeFor:async()=>runtime,maxRuns:1,exchangeVerification:async()=>{
+    sent++;f.setReady();return {status:"DELIVERED_FOR_RESIDENT_CHECK"};
+  }});
+  await scheduler.schedule(residentExecutorDecision(f.goalId));
+  assert.equal(sent,1);assert.equal(f.builds.length,2);
+  assert.equal((await authority.read(f.goalId)).run.nextAction,"verification_wait");
+  assert.equal((await authority.persistence.jobs.getByGoal(f.goalId))[0]!.phase,"VERIFYING");
+});
+
 test("actual executor and existing bridge/host resume shared history and automatically execute the successor",async t=>{
   const f=fixture(t),a=await f.bind();
   const first=await executeGoal({goalId:f.goalId,context:[],...a});

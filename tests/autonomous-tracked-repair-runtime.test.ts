@@ -1158,10 +1158,32 @@ for(const variant of ["profile","sequence","bundle"])test(`authenticated Broker 
   });
   assert.equal(calls,1);assert.equal((await f.jobs().getByGoal(accepted.goalId))[0]!.jobId,before.jobId);
   if(bundle){
+    const {exchangeWaitingRepair}=await import(new URL("../scripts/jarvis-verifier-device-exchange.mjs",import.meta.url).href);
+    const {createCompassResidentExecutionAuthority}=await import("../src/orchestrator/compass-resident-execution-authority.ts");
+    const requestBytes=readFileSync(requestFile),packet=JSON.parse(requestBytes.toString("utf8"));
+    const inbox=join(f.root,"fixture-inbox");mkdirSync(inbox);
+    const sent:Buffer[]=[];
+    const transfer={authority:createCompassResidentExecutionAuthority({compassPath:f.compassPath}),goalId:accepted.goalId,
+      env:f.env,inbox,wait:false,assertApproved:async()=>{},approvedScope:{
+        requestSha256:hash(requestBytes),executionContractDigest:f.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256,
+        builderDevice:hash("fixture-a"),operatorDevice:hash("fixture-b"),publicKeySha256:f.manifest.verifier.publicKeySha256,
+        verifierId:"fixture-not-independent",taskScopeId:f.manifest.sequence.taskScopeId,goalId:accepted.goalId,
+        jobId:before.jobId,changeSetId:packet.request.changeSetId,attempt:1,expiresAt:f.manifest.sequence.expiresAt},
+      transport:(args:string[],bytes?:Buffer)=>{
+        if(args[0]==="status")return JSON.stringify({BackendState:"Running",Self:{ID:"fixture-a",OS:"windows",UserID:7,Online:true},
+          Peer:{test:{ID:"fixture-b",UserID:7,OS:"macOS",Online:true,TailscaleIPs:["100.80.1.2"]}}});
+        if(args.includes("--targets"))return "100.80.1.2\tfixture\n";
+        assert.ok(bytes);sent.push(bytes);return "";
+      }};
+    assert.equal((await exchangeWaitingRepair(transfer)).status,"AWAITING_SIGNED_BUNDLE");
+    assert.equal((await exchangeWaitingRepair(transfer)).delivery.reused,true);
+    assert.deepEqual(sent,[requestBytes]);
     await publishFixtureBundle({...f,goalId:accepted.goalId},requestFile,output);
     await wait("automatic signed integration",async()=>{const db=new CompassStore(f.compassPath);try{return(await new CompassWorkRunStore(db).getByGoal(accepted.goalId))?.phase==="COMPLETED";}finally{db.close();}});
     const jobs=await f.jobs().getByGoal(accepted.goalId);
     assert.deepEqual(jobs.map(j=>[j.jobId,j.phase]),[[before.jobId,"COMPLETED"]]);
+    await assert.rejects(exchangeWaitingRepair(transfer),/AUTHORITY_CHANGED|no_longer_runnable/);
+    assert.equal(sent.length,1);
     assert.equal(calls,1);
     for(const file of JSON.parse(readFileSync(requestFile,"utf8")).files)assert.equal(hash(readFileSync(join(dest,file.path))),file.sha256);
   }
