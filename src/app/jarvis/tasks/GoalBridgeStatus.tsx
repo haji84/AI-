@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CompletionCycle } from '../../../orchestrator/completion-path';
 import type { DevelopmentJobPhase } from "../../../orchestrator/development-job";
 import type { DevelopmentReview } from "../../../orchestrator/development-review-summary";
-import { developmentReason } from "./development-reason";
+import { developmentReason } from "./development-reason.ts";
 
 type WorkRun = {
   runId: string;
