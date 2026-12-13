@@ -126,7 +126,7 @@ function zip(files) {
   end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...entries, directory, end]);
 }
-function githubFixture({ runner = runnerBytes } = {}) {
+function githubFixture({ runner = runnerBytes, passed = false } = {}) {
   const base = "1".repeat(40), published = "2".repeat(40), baseTree = "3".repeat(40), candidateTree = "4".repeat(40);
   const at = Date.now(), iso = delta => new Date(at + delta).toISOString();
   const original = Buffer.from("export const value = 1;\n"), changed = Buffer.from("export const value = 2;\n");
@@ -155,6 +155,10 @@ function githubFixture({ runner = runnerBytes } = {}) {
     sourceRevision: ciSource, artifactDigest: ciFiles["docs/verifier-live-result.txt"], allowedUntracked: Object.keys(ciFiles) });
   Object.assign(raw.payload, { goalId: ci.goalId, jobId: ci.jobId, changeSetId: ci.changeSetId, baseRevision: published,
     sourceRevision: ciSource, artifactDigest: ci.artifactDigest, issuedAt: iso(-80000), expiresAt: iso(600000) });
+  if (passed) {
+    raw.payload.checks[0].status = "passed";
+    raw.change("lint", log => { log.exit = 0; });
+  }
   for (const check of checks) {
     raw.payload.checks.find(item => item.check === check).recordedAt = iso(-30000);
     raw.change(check, log => { log.sourceRevision = ciSource; log.fileHashes = ciFiles;
@@ -163,7 +167,7 @@ function githubFixture({ runner = runnerBytes } = {}) {
   const image = raw.input().expectedImage, files = new Map(raw.logs.entries().map(([name, bytes]) => [`checks/${name}.json`, bytes]));
   const put = (name, data) => files.set(name, Buffer.from(JSON.stringify(data) + "\n"));
   files.set("public-key.pem", Buffer.from(raw.input().publicKeyPem)); files.set("receipt.json", raw.input().receiptBytes);
-  put("runner-result.json", { verified: false, checks: raw.payload.checks.map(({ check, status, outputDigest }) => ({ check, status, outputDigest })),
+  put("runner-result.json", { verified: passed, checks: raw.payload.checks.map(({ check, status, outputDigest }) => ({ check, status, outputDigest })),
     receiptPath, artifactDigest: ci.artifactDigest, sourceRevision: ciSource });
   put("image.json", { image, buildProfile: "next-webpack-v1", buildContextHashes: Object.fromEntries([
     ["package.json", "package.json"], ["pnpm-lock.yaml", "pnpm-lock.yaml"], ["Dockerfile", "tests/fixtures/verifier-image/Dockerfile"],
@@ -171,16 +175,17 @@ function githubFixture({ runner = runnerBytes } = {}) {
   put("environment.json", { evidenceClass: "HOSTED_CONTAINER_CI", physicalAcceptanceVerified: false, baseRevision: published,
     githubRunId: "200", node: "v24.19.0", limits: { timeoutMs: 180000, timeoutMsByCheck: approvedTimeouts,
       memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 } });
-  put("result.json", { status: "FAILED", physicalAcceptanceVerified: false, baseRevision: published, image,
-    error: "LIVE_CHECK_NOT_PASSED", fixtureCleanupConfirmed: true });
+  put("result.json", { status: passed ? "PASSED" : "FAILED", physicalAcceptanceVerified: false, baseRevision: published, image,
+    ...(passed ? { receiptSha256: hash(files.get("receipt.json")) } : { error: "LIVE_CHECK_NOT_PASSED" }), fixtureCleanupConfirmed: true });
   const artifact = { id: 400, name: `independent-verifier-container-${published}`, expired: false, created_at: iso(-20000), expires_at: iso(86400000),
     workflow_run: { id: 200, head_sha: published } };
+  const conclusion = passed ? "success" : "failure";
   const run = { id: 200, run_attempt: 1, workflow_id: 100, event: "workflow_dispatch", head_sha: published, path: ".github/workflows/ci.yml",
-    status: "completed", conclusion: "failure", created_at: iso(-110000), updated_at: iso(-10000), repository: { full_name: "haji84/AI-" }, head_repository: { full_name: "haji84/AI-" } };
-  const job = { id: 300, run_id: 200, run_attempt: 1, head_sha: published, name: "independent-verifier-container", status: "completed", conclusion: "failure",
+    status: "completed", conclusion, created_at: iso(-110000), updated_at: iso(-10000), repository: { full_name: "haji84/AI-" }, head_repository: { full_name: "haji84/AI-" } };
+  const job = { id: 300, run_id: 200, run_attempt: 1, head_sha: published, name: "independent-verifier-container", status: "completed", conclusion,
     started_at: iso(-90000), completed_at: iso(-10000), labels: ["ubuntu-24.04"], runner_group_name: "GitHub Actions", runner_group_id: 0, steps: [
       { name: "Run actions/checkout@v4", status: "completed", conclusion: "success" }, { name: "Run actions/setup-node@v4", status: "completed", conclusion: "success" },
-      { name: "Real restricted-container six-check verification", status: "completed", conclusion: "failure" }, { name: "Retain hosted-container evidence", status: "completed", conclusion: "success" }] };
+      { name: "Real restricted-container six-check verification", status: "completed", conclusion }, { name: "Retain hosted-container evidence", status: "completed", conclusion: "success" }] };
   const root = "/repos/haji84/AI-", responses = new Map([
     [`${root}/git/commits/${base}`, { sha: base, tree: { sha: baseTree } }], [`${root}/git/commits/${published}`, { sha: published, tree: { sha: candidateTree }, parents: [{ sha: base }] }],
     [`${root}/git/trees/${baseTree}?recursive=1`, { sha: baseTree, truncated: false, tree: [...before].map(([path, bytes]) => ({ path, mode: "100644", type: "blob", sha: gitBlob(bytes), size: bytes.length })) }],
@@ -220,6 +225,85 @@ async function adapter() {
   try { return await import("../scripts/jarvis-github-verifier-receipt.mjs"); }
   catch (error) { assert.fail(`production GitHub verifier adapter unavailable: ${error.code}`); }
 }
+
+function inspectionInput(api, f) {
+  const pins = { ...f.pins };
+  delete pins.verifierId;
+  delete pins.publicKeyPem;
+  return { requestBytes: f.requestBytes, pins, provider: api.createGitHubVerifierProvider({ transport: f.transport }) };
+}
+
+test("keyless inspection reports authenticated PR provenance and all six raw outcomes without issuing a receipt", async () => {
+  const api = await adapter(), f = pullRequestFixture();
+  const report = await api.inspectGitHubVerifierEvidence(inspectionInput(api, f));
+  assert.equal(report.kind, "github-verifier-evidence-inspection");
+  assert.equal(report.requestSha256, hash(f.requestBytes));
+  assert.equal(report.executionContractDigest, f.packet.executionContractDigest);
+  assert.equal(report.sourceRevision, f.packet.request.sourceRevision);
+  assert.equal(report.artifactDigest, f.packet.request.artifactDigest);
+  assert.equal(report.github.commit, f.pins.candidateCommit);
+  assert.equal(report.github.pullRequestMerge.commit, f.synthetic);
+  assert.equal(report.github.artifactId, f.pins.artifactId);
+  assert.equal(report.github.artifactZipSha256, hash(zip(f.files)));
+  assert.equal(report.github.jobLogSha256, hash(f.responses.get("/repos/haji84/AI-/actions/jobs/300/logs")));
+  const ci = JSON.parse(f.files.get("receipt.json")).payload;
+  assert.equal(report.ci.goalId, ci.goalId);
+  assert.notEqual(report.ci.sourceRevision, report.sourceRevision);
+  assert.equal(report.ci.receiptSha256, hash(f.files.get("receipt.json")));
+  assert.deepEqual(report.checks, ci.checks);
+  assert.equal(report.checks[0].status, "failed");
+  for (const [name, bytes] of f.files) assert.equal(report.rawEvidenceSha256[name], hash(bytes));
+  assert.equal(report.retainedEvidenceSha256["github-artifact.zip"], report.github.artifactZipSha256);
+  assert.equal(report.physicalAcceptanceVerified, false);
+  for (const key of ["receipt", "envelopes", "rawEvidence", "payload", "signatureBase64"]) assert.equal(key in report, false);
+  assert.equal(f.signCalls(), 0);
+});
+
+test("six passing CI records still leave inspection unsigned and unusable for receipt replay", async () => {
+  const api = await adapter(), f = githubFixture({ passed: true }), input = inspectionInput(api, f);
+  const report = await api.inspectGitHubVerifierEvidence(input);
+  assert.deepEqual(report.checks.map(item => item.status), checks.map(() => "passed"));
+  assert.equal(report.physicalAcceptanceVerified, false);
+  assert.equal(report.receipt, undefined);
+  assert.equal(report.envelopes, undefined);
+  assert.equal(report.signatureBase64, undefined);
+  await assert.rejects(() => api.issueGitHubVerifierReceipt({ ...input, pins: f.pins, signerTransport: f.signerTransport, existing: report }), /DATA_BOUND/);
+  assert.equal(f.signCalls(), 0);
+});
+
+test("inspection checks request bytes, the published candidate, upload binding, ZIP and raw signature", async () => {
+  const api = await adapter();
+  for (const [mutate, error] of [
+    [f => { f.requestBytes[0] ^= 1; }, /REQUEST_PIN_MISMATCH/],
+    [f => {
+      const tree = f.responses.get(`/repos/haji84/AI-/git/trees/${"4".repeat(40)}?recursive=1`);
+      tree.tree.find(entry => entry.path === "src/value.ts").sha = gitBlob(f.after.get("tests/frozen-probe.test.mjs"));
+    }, /PUBLISHED_BYTES_MISMATCH/],
+    [f => { f.responses.set("/repos/haji84/AI-/actions/jobs/300/logs", Buffer.from("missing upload")); }, /UPLOAD/],
+    [f => { f.files.get("checks/unit.json")[0] ^= 1; }, /ARCHIVE_DIGEST_MISMATCH/],
+    [f => {
+      const path = "/repos/haji84/AI-/actions/jobs/300/logs", digest = f.artifact.digest.slice(7);
+      const receipt = JSON.parse(f.files.get("receipt.json"));
+      receipt.signatureBase64 = Buffer.alloc(64).toString("base64");
+      f.files.set("receipt.json", Buffer.from(JSON.stringify(receipt) + "\n"));
+      f.refresh();
+      f.responses.set(path, Buffer.from(f.responses.get(path).toString().replace(digest, f.artifact.digest.slice(7))));
+    }, /SIGNATURE/],
+  ]) {
+    const f = githubFixture(); mutate(f);
+    await assert.rejects(() => api.inspectGitHubVerifierEvidence(inspectionInput(api, f)), error);
+    assert.equal(f.signCalls(), 0);
+  }
+});
+
+test("inspection and receipt issuance reject each other's pins and inspection refuses signer options", async () => {
+  const api = await adapter(), f = githubFixture(), input = inspectionInput(api, f);
+  await assert.rejects(() => api.inspectGitHubVerifierEvidence({ ...input, pins: f.pins }), /HOST_PINS_INVALID/);
+  await assert.rejects(() => api.inspectGitHubVerifierEvidence({ ...input, signerTransport: f.signerTransport }), /INSPECTION/);
+  await assert.rejects(() => api.issueGitHubVerifierReceipt({ ...input, signerTransport: f.signerTransport }), /HOST_PINS_INVALID/);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.signCalls(), 0);
+});
 
 test("authenticated raw GitHub evidence maps distinct CI identity to a NEW actual Goal-bound signed FAIL receipt", async () => {
   const api = await adapter(), f = githubFixture();

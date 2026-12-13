@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { localCandidateIdentity } from "../src/orchestrator/local-candidate-identity.ts";
 import { validateResidentVerifierRequest } from "../src/orchestrator/resident-verifier-request.ts";
-import { prepareTransferredVerifierRequest } from "../scripts/jarvis-verifier-request-transfer.mjs";
+import { prepareTransferredVerifierRequest, stageTrackedIntegration } from "../scripts/jarvis-verifier-request-transfer.mjs";
 import { attestLocalCandidate } from "../scripts/jarvis-independent-artifact-attestation.mjs";
 
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -54,6 +54,20 @@ function bindTrackedPacket(packet) {
     packet.request.trackedEdits.files.find(edit => edit.path === file.path)?.beforeSha256 ?? null, file.sha256]);
   packet.request.sourceRevision = hash(`candidate\0${packet.request.baseRevision}\0${hash(`tracked-edits-v2\0${JSON.stringify(manifest)}`)}`);
 }
+test("tracked integration rechecks stop and destination after preflight and can resume a partial copy", async t => {
+  const f = fixture(t, { tracked: true });
+  const stage = beforeWrite => stageTrackedIntegration(f.packet, f.candidate, beforeWrite, () => {});
+  const a = join(f.candidate, "src/a.ts"), b = join(f.candidate, "src/b.ts");
+  await assert.rejects(stage(async () => { throw Error("project_paused"); }), /project_paused/);
+  assert.equal(readFileSync(a, "utf8"), f.baseline["src/a.ts"]);
+  const newlyCreated = join(f.candidate, "tests/frozen-probe.test.mjs");
+  await assert.rejects(stage(async () => { writeFileSync(newlyCreated, f.contents["tests/frozen-probe.test.mjs"]); }), /TARGET_CHANGED/);
+  assert.equal(readFileSync(b, "utf8"), f.baseline["src/b.ts"]);
+  writeFileSync(a, f.contents["src/a.ts"]);
+  await stage(async () => {});
+  for (const [path, bytes] of Object.entries(f.contents)) assert.equal(readFileSync(join(f.candidate, path), "utf8"), bytes);
+});
+
 test("portable request stages exact bytes on a distinct detached checkout and replays without overwrite", t => {
   const f = fixture(t), req = f.prepare();
   assert.equal(req.candidateWorkspace, f.candidate);

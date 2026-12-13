@@ -6,6 +6,17 @@ The highest Goal remains full GORIQ delivery under #681/#921 and owner comment72
 
 `native-chatgpt-handoff.json` records an actual owner-authorized Codex → existing native ChatGPT conversation → Codex readback, followed by actual reply persistence/readback in conversation1955. The unique identifier, fresh response, native timestamps and zero manual human relay are observed. The first resident-Chrome attempt failed `CHATGPT_LOGIN_REQUIRED`; it was stopped before changing strategy. One successful native exchange does not prove an unattended GORIQ transport consumer. Private conversation/message IDs remain in the ignored local record; this repository stores their hashes and the nonsecret reply.
 
+## Tracked integration
+
+既存の `tracked-source-repair-v1` は、既存ソース最大8件、固定回帰テスト1件、必要な場合だけ要件対応表を扱う。端末管理者は変更前のハッシュ、修正箇所、基点、テスト、実行期限、独立署名者の公開鍵とそのハッシュをマニフェストに固定する。本文やモデルの出力から実行権限を作らない。
+
+1. 組み込みを行う場合は、同じ基点の別の空き作業ツリーを detached HEAD で用意し、その絶対パスをホストの `integrationWorkspace` に指定してからマニフェストのハッシュを固定する。作業中のブランチ、基準版、モデル作業先、再試行先、検証者、秘密情報の保管先と分ける。指定しない既存の案件は従来の成果物のみを残す。
+2. GORIQは変更前に固定テストの失敗を確認し、変更後に全ファイルを読み戻す。署名待ちのときは `receiptFile` に `.request.json` を付けたファイルに、テストを含む候補、Job、変更前後のハッシュ、必須検査を保存する。別の候補で上書きしない。
+3. GitHubの既存CIで調べる場合は、その依頼の全ファイルだけを基点の直後のコミットにし、検証対象と無関係な差分を含めない。認証済みの読み取り環境では `inspectGitHubVerifierEvidence({requestBytes, pins, provider})` で、下記の署名用 pins から `publicKeyPem` と `verifierId` を除いた値を使える。戻り値は原本とログの照合結果で、署名済み受領証には使えない。六つの検査に加えて画面や実機が必要な候補は、全項目を検証できる独立環境で扱う。
+4. 既存の独立署名者が下記の条件を満たして発行した受領証を指定先で検出すると、既存の監視処理が再開を要求する。GORIQは署名、Goal、Job、候補、全検査の合格、停止指示と有効期限を確認し、指定の作業ツリーに全ファイルを組み込む。中断した場合は同じ版の未変更ファイルと既に一致する内容のみ再開可能。別の編集があれば保持して停止する。最後に別プロセスで候補のハッシュを再確認する。
+
+この処理の完了範囲は隔離したローカル成果物。コミット、push、mainへのマージや配備は行わない。不採用の候補はその作業ツリーに残し、元の基点を使い続ける。運用鍵を開発担当に渡さない。公開の試験用鍵を実運用に登録しない。
+
 ## Existing-CI verifier adapter
 
 `scripts/jarvis-github-verifier-receipt.mjs` reads authenticated GitHub provenance through the already installed Mac GitHub CLI. It checks the exact request, reviewed base, published candidate tree, unchanged trusted CI tools, hosted job, uploading step, artifact bytes, distinct CI instrumentation, complete six-check logs, signature, expiry and cleanup before issuing a **new** actual-Goal receipt through an independently held signer. Real failed checks remain FAIL; incomplete execution grants no receipt. It creates no Goal, attempt budget, credential, workflow, daemon or permission.

@@ -15,6 +15,8 @@ GORIQの「新規開発」画面（`/jarvis/new-development`）で作りたい�
 
 実装前に別プロセスでテストの失敗を確認し、生成後にソースとテストの両方をハッシュで照合する。「独立検証の証拠待ち」では同じ候補を保持する。正式受入には対象ファイルに応じた独立検証と署名が必要になる。
 
+既存ファイルをまとめて直す場合は、[複数ファイルの独立検証とローカル組み込み](docs/evidence/1944-practical-delivery/README.md#tracked-integration)を使う。対象とテストを固定しておけば、署名が届いたあとに同じJobで組み込みまで進められる。
+
 ## Operating model
 JARVIS/AI Company follows the goal-directed autonomous development protocol in `AGENTS.md`: Goal Controller/decomposition drives discovery, planning, capability routing, implementation, testing, verification, autonomous recovery, Goal-progress evaluation, and write-back. ChatGPT/Work, Codex, local models, code engines, and future providers are replaceable capabilities rather than fixed owners of planning or implementation. GitHub remains repository governance state and GitHub Actions provides deterministic quality evidence. Human approval remains mandatory for approval-scoped and non-bypassable actions.
 

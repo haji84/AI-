@@ -1,4 +1,5 @@
 import type { ResidentPersistence } from "./resident-execution-authority.ts";
+import { stageTrackedIntegration } from "../../scripts/jarvis-verifier-request-transfer.mjs";
 import { createHash, createPublicKey } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -28,7 +29,6 @@ const exact=(v:unknown,keys:string):v is Record<string,unknown>=>!!v&&typeof v==
 const canonical=(value:string)=>process.platform==="win32"?resolve(value).toLowerCase():resolve(value);
 const contains=(parent:string,child:string)=>{const rel=relative(canonical(parent),canonical(child));return !rel||(!isAbsolute(rel)&&rel!==".."&&!rel.startsWith(".."+sep));};
 const builderId="local-tracked-model-builder";
-const checks=["lint","typecheck","unit","integration","security","build"];
 interface FilePin {path:string;beforeSha256:string}
 interface Slot {id:number;path:string;before:string}
 const bookkeepingPath="docs/jarvis-reverse-traceability.json";
@@ -36,6 +36,8 @@ const fileLimit=(name:string)=>name===bookkeepingPath?1048576:131072;
 export interface TrackedRepairManifest {
   version:1;profile:"tracked-source-repair-v1";sequence:ResidentDevelopmentSequence;
   workspace:string;baselineWorkspace:string;targetPath:string;trackedFiles:FilePin[];slots:Slot[];bookkeeping?:FilePin;
+  /** Optional distinct host-owned detached checkout for the independently accepted files. */
+  integrationWorkspace?:string;
   probe:{file:string;sha256:string;targetPath:string;expectedRedText:string};
   model:{endpoint:string;id:string;sha256:string;nPredict:number;timeoutMs:number;provider?:"llama.cpp"|"ollama"};
   verifier:{publicKeyFile:string;publicKeySha256:string;receiptFile:string};
@@ -85,7 +87,7 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   if(hash(bytes)!==pin)throw Error("TRACKED_REPAIR_MANIFEST_PIN_MISMATCH");
   const value:unknown=JSON.parse(bytes.toString("utf8"));
   if(!value||typeof value!=="object"||Array.isArray(value)
-    ||Object.keys(value).filter(key=>key!=="bookkeeping"&&key!=="recoveryAttempts"&&key!=="promptContext").sort().join(",")!=="baselineWorkspace,model,probe,profile,sequence,slots,targetPath,trackedFiles,verifier,version,workspace"
+    ||Object.keys(value).filter(key=>key!=="bookkeeping"&&key!=="recoveryAttempts"&&key!=="promptContext"&&key!=="integrationWorkspace").sort().join(",")!=="baselineWorkspace,model,probe,profile,sequence,slots,targetPath,trackedFiles,verifier,version,workspace"
     ||("version" in value&&value.version!==1)||!("profile" in value)||value.profile!=="tracked-source-repair-v1")throw Error("TRACKED_REPAIR_MANIFEST_INVALID");
   const m=value as unknown as TrackedRepairManifest;
   validateTrackedRepairPromptContext(m.promptContext);
@@ -120,7 +122,8 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   const targets=[...m.trackedFiles.map(f=>f.path),...(m.bookkeeping?[m.bookkeeping.path]:[]),m.probe.targetPath].sort();
   if(JSON.stringify([...m.sequence.jobs[0]!.targetFiles].sort())!==JSON.stringify(targets)||!/^[a-f0-9]{40}$/.test(m.sequence.jobs[0]!.baseRevision))
     throw Error("TRACKED_REPAIR_TARGET_MISMATCH");
-  const workspaces=[m.workspace,m.baselineWorkspace,...(m.recoveryAttempts??[]).map(a=>a.workspace)];
+  if(m.integrationWorkspace!==undefined&&(typeof m.integrationWorkspace!=="string"||!isAbsolute(m.integrationWorkspace)))throw Error("TRACKED_REPAIR_INTEGRATION_INVALID");
+  const workspaces=trackedRepairWorkspaces(m);
   for(const [index,root] of workspaces.entries()){
     assertExternalRuntimePath(root,[]);
     if(workspaces.slice(0,index).some(other=>contains(root,other)||contains(other,root)))throw Error("TRACKED_REPAIR_WORKSPACE_OVERLAP");
@@ -135,6 +138,10 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   if(!/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/.test(publicKey.toString("utf8"))
     ||createPublicKey(publicKey).asymmetricKeyType!=="ed25519")throw Error("TRACKED_REPAIR_PUBLIC_KEY_INVALID");
   return {manifest:m,pin};
+}
+
+export function trackedRepairWorkspaces(m:TrackedRepairManifest):string[] {
+  return [m.workspace,m.baselineWorkspace,...(m.recoveryAttempts??[]).map(a=>a.workspace),...(m.integrationWorkspace?[m.integrationWorkspace]:[])];
 }
 
 export function readTrackedRepairManifest(env:Record<string,string|undefined>,goal?:Goal):{manifest:TrackedRepairManifest;pin:string}|null {
@@ -162,11 +169,16 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     if(!definition||!digest(composition.executionContractDigest)||!isDeepStrictEqual(m.sequence,{...composition.sequence,jobs:[definition]}))throw Error("TRACKED_SEQUENCE_LEAF_BINDING_INVALID");
   }
   const layouts=[{workspace:m.workspace,receiptFile:m.verifier.receiptFile},...(m.recoveryAttempts??[])];
-  const workspaces=[...layouts.map(a=>a.workspace),m.baselineWorkspace];
+  const workspaces=trackedRepairWorkspaces(m);
   if(workspaces.some(workspace=>contains(workspace,input.runtimeRoot)||contains(input.runtimeRoot,workspace)))throw Error("TRACKED_REPAIR_RUNTIME_OVERLAP");
   const sequence={...(composition?.sequence??m.sequence),executionContractDigest:composition?.executionContractDigest??pin},base=m.sequence.jobs[0]!.baseRevision;
   const stateRoot=join(dirname(input.compassPath),"self-development"),privateRoot=join(stateRoot,"tracked-repair");
   assertExternalRuntimePath(privateRoot,workspaces); mkdirSync(privateRoot,{recursive:true,mode:0o700});
+  if(m.integrationWorkspace){
+    assertExternalRuntimePath(input.compassPath,workspaces);
+    assertExternalRuntimePath(stateRoot,workspaces);
+    if(contains(stateRoot,m.integrationWorkspace))throw Error("TRACKED_REPAIR_RUNTIME_OVERLAP");
+  }
   const changes=input.persistence?.changeSets??new JsonFileDevelopmentChangeSetStore(join(stateRoot,"change-sets.json"));
   const key=readBoundedRuntimeFile(m.verifier.publicKeyFile,8192).toString("utf8");
   const probe=readBoundedRuntimeFile(m.probe.file,131072);
@@ -253,6 +265,21 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     const p=loadPrepared(jobId,attempt,recoveryDigest);
     const trackedEdits={version:2,files:p.files.map(f=>({path:f.path,beforeSha256:filePins.find(p=>p.path===f.path)!.beforeSha256,afterSha256:hash(f.content)}))};
     return {prepared:p,trackedEdits,identity:attest(layouts[attempt-1]!.workspace,trackedEdits)};
+  };
+  // Always derive the signed scope from the re-attested files. A shortened
+  // stored path list must not turn a visual/platform plan into a six-check one.
+  const verificationPacket=(job:DevelopmentJob,changeSet:DevelopmentChangeSet,c:ReturnType<typeof candidate>)=>{
+    const files=[...c.prepared.files.map(f=>({path:f.path,sha256:hash(f.content),contentBase64:Buffer.from(f.content).toString("base64")})),
+      {path:m.probe.targetPath,sha256:m.probe.sha256,contentBase64:probe.toString("base64")}];
+    const plan=createDevelopmentVerificationPlan({builderId,sourceRevision:c.identity.candidateRevision,
+      artifactDigest:c.identity.artifactDigest,changedPaths:files.map(f=>f.path)});
+    if(job.phase!=="VERIFYING"||job.blockers.length||changeSet.status!=="LOCAL"||changeSet.deviceId!==builderId
+      ||changeSet.baseRevision!==base||changeSet.patchDigest!==c.identity.patchDigest
+      ||!isDeepStrictEqual(plan.changedPaths,[...changeSet.changedPaths].sort())
+      ||changeSet.evidenceDigest!==hash(JSON.stringify(c.prepared)))throw Error("TRACKED_REPAIR_CANDIDATE_BINDING_MISMATCH");
+    return {version:2,kind:"tracked-repair-verifier-request",executionContractDigest:pin,expiresAt:sequence.expiresAt,
+      request:{goalId:job.goalId,jobId:job.jobId,changeSetId:changeSet.changeSetId,builderId,baseRevision:base,sourceRevision:plan.sourceRevision,
+        artifactDigest:plan.artifactDigest,targetPath:m.targetPath,allowedUntracked:[m.probe.targetPath],trackedEdits:c.trackedEdits,requiredChecks:plan.requiredChecks},files};
   };
   const recoveryContext=async(job:DevelopmentJob,attempt:number)=>{
     const history:Array<{changeSetId:string;sourceRevision:string;artifactDigest:string;receiptSha256:string;signature:string;strategyId:string;hypothesis:string}>=[];
@@ -438,12 +465,8 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
         const c=candidate(job.jobId,attempt,recovery.digest);
         if(c.identity.candidateRevision!==plan.sourceRevision||c.identity.artifactDigest!==plan.artifactDigest
           ||hash(JSON.stringify(c.prepared))!==changeSet.evidenceDigest)throw Error("TRACKED_REPAIR_CANDIDATE_BINDING_MISMATCH");
+        const request=verificationPacket(job,changeSet,c);
         if(!existsSync(receiptFile)){
-          const request={version:2,kind:"tracked-repair-verifier-request",executionContractDigest:pin,expiresAt:sequence.expiresAt,
-            request:{goalId:job.goalId,jobId:job.jobId,changeSetId:changeSet.changeSetId,builderId,baseRevision:base,sourceRevision:plan.sourceRevision,artifactDigest:plan.artifactDigest,
-              targetPath:m.targetPath,allowedUntracked:[m.probe.targetPath],trackedEdits:c.trackedEdits,requiredChecks:checks},
-            files:[...c.prepared.files.map(f=>({path:f.path,sha256:hash(f.content),contentBase64:Buffer.from(f.content).toString("base64")})),
-              {path:m.probe.targetPath,sha256:m.probe.sha256,contentBase64:probe.toString("base64")} ]};
           const file=receiptFile+".request.json",bytes=JSON.stringify(request)+"\n";mkdirSync(dirname(file),{recursive:true,mode:0o700});
           if(existsSync(file)){if(readBoundedRuntimeFile(file,1048576).toString("utf8")!==bytes)throw Error("TRACKED_REPAIR_REQUEST_CONFLICT");}
           else writeFileSync(file,bytes,{flag:"wx",mode:0o600});return [];
@@ -456,14 +479,32 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
         if(m.recoveryAttempts&&consumable)writeOnce(preparedPath(job.jobId,attempt)+".receipt.json",bytes);
         return evidence;
       },
-      async acceptanceEvidence({job,changeSet,plan}){
+      async acceptanceEvidence({job,changeSet,plan,beforeWrite}){
         scope();const attempt=changeAttempt(job,changeSet),{receiptFile}=layouts[attempt-1]!,recovery=await recoveryContext(job,attempt);
         const c=candidate(job.jobId,attempt,recovery.digest);
         if(c.identity.candidateRevision!==plan.sourceRevision||c.identity.artifactDigest!==plan.artifactDigest)throw Error("TRACKED_REPAIR_ACCEPTANCE_SOURCE_CHANGED");
         const bytes=readBoundedRuntimeFile(receiptFile,24576,workspaces),receipt=JSON.parse(bytes.toString("utf8"));
         if(m.recoveryAttempts)writeOnce(preparedPath(job.jobId,attempt)+".receipt.json",bytes);
-        const evidence=validateSignedLocalVerifierReceipt({receipt,publicKeyPem:key,plan,changeSet,goalId:job.goalId});
-        if(!checks.every(check=>evidence.some(e=>e.check===check&&e.status==="passed")))throw Error("TRACKED_REPAIR_CHECKS_INCOMPLETE");
+        const packet=verificationPacket(job,changeSet,c);
+        const assertCurrent=()=>{
+          scope();
+          const evidence=validateSignedLocalVerifierReceipt({receipt,publicKeyPem:key,plan,changeSet,goalId:job.goalId});
+          if(!isDeepStrictEqual(plan.requiredChecks,packet.request.requiredChecks)||!evaluateDevelopmentVerification(plan,evidence).passed
+            ||evidence.some(e=>Date.parse(e.recordedAt)<Date.parse(changeSet.createdAt)-60000||Date.parse(e.recordedAt)>Date.now()+60000))
+            throw Error("TRACKED_REPAIR_CHECKS_INCOMPLETE");
+          if(m.integrationWorkspace&&(!readBoundedRuntimeFile(receiptFile,24576,workspaces).equals(bytes)
+            ||hash(readBoundedRuntimeFile(m.verifier.publicKeyFile,8192,workspaces))!==m.verifier.publicKeySha256))
+            throw Error("TRACKED_REPAIR_INTEGRATION_AUTHORITY_CHANGED");
+        };
+        assertCurrent();
+        if(m.integrationWorkspace){
+          if(!beforeWrite)throw Error("TRACKED_REPAIR_INTEGRATION_ADMISSION_REQUIRED");
+          await stageTrackedIntegration(packet,m.integrationWorkspace,beforeWrite,assertCurrent);
+          const copied=attest(m.integrationWorkspace,c.trackedEdits);
+          if(copied.candidateRevision!==plan.sourceRevision||copied.patchDigest!==changeSet.patchDigest
+            ||copied.artifactDigest!==plan.artifactDigest)throw Error("TRACKED_REPAIR_INTEGRATION_MISMATCH");
+          assertCurrent();
+        }
         return job.definitionOfDone.map(criterion=>({id:job.jobId+":"+criterion.id,criterionId:criterion.id,kind:"tracked-repair-frozen-probe-and-signed-suite",
           issuer:receipt.payload.verifierId,verified:true,sourceRevision:plan.sourceRevision,artifactDigest:plan.artifactDigest,environment:m.probe.targetPath,recordedAt:new Date().toISOString()}));
       },

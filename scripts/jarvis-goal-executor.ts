@@ -30,7 +30,7 @@ import { HttpDevelopmentReleaseCapability } from "../src/orchestrator/http-devel
 import { normalizeTaskCompletionAuthorization, type TaskCompletionAuthorization } from "../src/orchestrator/task-authorization.ts";
 import { buildRepositoryDevelopmentContext } from "../src/orchestrator/repository-development-context.ts";
 import { createSequencedResidentRuntime } from "../src/orchestrator/sequenced-resident-runtime.ts";
-import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
+import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest, trackedRepairWorkspaces } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
 import { createTrackedRepairSequenceRuntime, readTrackedRepairSequence } from "../src/orchestrator/tracked-repair-sequence.ts";
 import { readResidentExecutionManifest } from "../src/orchestrator/resident-execution-manifest.ts";
 import { ResidentDevelopmentSequenceExpired, residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
@@ -125,8 +125,7 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
     if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = tracked.workspaces; }
   } else if (routingRequested && (process.env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE || process.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256)) {
     const tracked = readTrackedRepairManifest(process.env, persistedGoal);
-    if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = [tracked.manifest.workspace, tracked.manifest.baselineWorkspace,
-      ...(tracked.manifest.recoveryAttempts ?? []).map(attempt => attempt.workspace)]; }
+    if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = trackedRepairWorkspaces(tracked.manifest); }
   } else if (routingRequested && (process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE || process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256)) {
     const sequence = readResidentExecutionManifest(process.env, process.cwd(), persistedGoal);
     if (sequence) { executionContractDigest = process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256!.trim(); candidateWorkspaces = sequence.executions.map(item => item.workspace); }

@@ -1075,7 +1075,7 @@
     },
     {
       "path": "scripts/jarvis-github-verifier-receipt.mjs",
-      "sha256": "29101b781f83a57fcc612922393f6b8bac26cee2fe0a3614c4f9004fb45bc519",
+      "sha256": "cd3e477e455eabda350aae9e84ce120120aa59875c1ef097ac6e67bf2162f004",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "scripts/jarvis-goal-executor.ts",
-      "sha256": "855a5f8838ab185d762e494298a7c150c48b0719b7428beaf6e83570685385b4",
+      "sha256": "a3c9b07dec6605f11c01a68d66b48157420f773dbcdb239368de0b21ed9a47be",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
@@ -5167,7 +5167,7 @@
     },
     {
       "path": "src/orchestrator/development-builder.ts",
-      "sha256": "30941083c8c1b32398a52351d20ad100b92cdc4bf56f53913c0137095a4b7c37",
+      "sha256": "eb818dfd77efd525ac5f591b60d5717319c78267646ae589605db2fdd2dd61c4",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -5191,7 +5191,7 @@
     },
     {
       "path": "src/orchestrator/development-change-set.ts",
-      "sha256": "3ff98867177e9c28c659389addadfce5e1a50e501eff027be1c17405e3517147",
+      "sha256": "1ebf786b2809c55c3fa64fcba7a8dd620f83d3677a2075be73d6d51bbdea98da",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -5982,7 +5982,7 @@
     },
     {
       "path": "src/orchestrator/resident-development-goal-host.ts",
-      "sha256": "437d1a7f89a5b0f9fb34112eb94719b48c0e9e6628e4c2cdddb3a38ff5233bda",
+      "sha256": "9fbd067a28367bbcff54f47676740a854d500b72cac08c7a0389b78589bca2e8",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6735,8 +6735,19 @@
       "reason": "#1219 bounded verifier request transfer and offline preparation; implementation mapping only, no physical completion claim. #1219 adds bounded before-check observations of fixed cgroup files and derived Node24 default concurrency; unavailable data stays explicit and these observations do not prove runtime throttling, observed concurrency or physical acceptance."
     },
     {
+      "path": "scripts/jarvis-verifier-request-transfer.d.mts",
+      "sha256": "0141e6d58d6f929cbc5cd73df5c5c7ed98d83e29b2994fcdf5be4892c7836cc4",
+      "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
+      "requirement_ids": [
+        "CORE-014",
+        "AUTO-004",
+        "GOV-025"
+      ],
+      "reason": "#1984 typed host interface to existing detached verifier transfer for local integration of accepted files. No signer or release authority."
+    },
+    {
       "path": "scripts/jarvis-verifier-request-transfer.mjs",
-      "sha256": "894ae4c24958728495a427184ad1a4161acd5e90160a3783fde39fc05ce544cf",
+      "sha256": "06106c9637684858bad68ad4e9287f08bcc772ee001e59ce446883d626c20950",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6779,7 +6790,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-resident-runtime.ts",
-      "sha256": "7e5dce75d057b38aa47f3e1a027d6dc086c45201fa902d39b25b1b25ce196f2a",
+      "sha256": "6fc0fb10335617f1ac0bbcb2bab66b33ee1ff7631e44a769839ade03f76f4139",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",
@@ -6894,7 +6905,7 @@
     },
     {
       "path": "src/orchestrator/tracked-repair-sequence.ts",
-      "sha256": "6113823df7c80e1a28b8075d5dafda903799094fba2782b688a47705fa9690b2",
+      "sha256": "8ed1a7490d1148ebbf25fd369dca44e05a58e3ff1445c7e6601b9ef920c6fcc3",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-014",

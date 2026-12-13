@@ -15,7 +15,7 @@ const save = changedPaths => createDevelopmentChangeSet({
 
 for (const [name, convert] of [["Builder", build], ["Change Set", save]]) {
   test(name + " refuses a directory among file edits", () => {
-    for (const path of ["src/tools/", "src\\tools\\", "src/child/../", "./"]) {
+    for (const path of ["src/tools/", "src\\tools\\", "src/child/../", "./", "src/tools/.", "src/tools/sub/..", "src\\tools\\."]) {
       assert.throws(() => convert(["src/run.ts", path]), /outside declared scope|unsafe path/, "DIRECTORY_IS_NOT_A_FILE");
     }
   });

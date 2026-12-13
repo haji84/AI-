@@ -168,17 +168,20 @@ async function readGitHubVerifierJobLog(api, pins) {
   return readGitHubVerifierJobLogArchive(archive);
 }
 
-function validatePins(requestBytes, pins, now) {
-  assert.ok(pins && Object.keys(pins).sort().join(",") === "artifactId,candidateCommit,executionContractDigest,expiresAt,jobId,notBefore,publicKeyPem,repository,request,requestSha256,runAttempt,runId,verifierId,version,workflowId"
+const EVIDENCE_PINS = "artifactId,candidateCommit,executionContractDigest,expiresAt,jobId,notBefore,repository,request,requestSha256,runAttempt,runId,version,workflowId";
+const OPERATOR_PINS = [...EVIDENCE_PINS.split(","), "publicKeyPem", "verifierId"].sort().join(",");
+
+function validatePins(requestBytes, pins, now, inspection = false) {
+  assert.ok(pins && Object.keys(pins).sort().join(",") === (inspection ? EVIDENCE_PINS : OPERATOR_PINS)
     && pins.version === 1 && pins.repository === REPOSITORY && digest(pins.requestSha256) && digest(pins.executionContractDigest)
     && revision(pins.candidateCommit) && iso(pins.notBefore) && iso(pins.expiresAt) && Date.parse(pins.notBefore) <= now.getTime()
     && Date.parse(pins.expiresAt) > now.getTime() && Date.parse(pins.expiresAt) > Date.parse(pins.notBefore)
     && [pins.workflowId, pins.runId, pins.runAttempt, pins.jobId, pins.artifactId].every(value => Number.isSafeInteger(value) && value > 0)
-    && /^[A-Za-z0-9_.:-]{1,128}$/.test(pins.verifierId ?? ""), "GITHUB_VERIFIER_HOST_PINS_INVALID");
+    && (inspection || /^[A-Za-z0-9_.:-]{1,128}$/.test(pins.verifierId ?? "")), "GITHUB_VERIFIER_HOST_PINS_INVALID");
   assert.ok(Buffer.isBuffer(requestBytes) && requestBytes.length <= 1024 * 1024 && hash(requestBytes) === pins.requestSha256, "GITHUB_VERIFIER_REQUEST_PIN_MISMATCH");
   const packet = data(requestBytes); const edits = validateTrackedTransferPacket(packet);
   assert.ok(packet.executionContractDigest === pins.executionContractDigest && stable(packet.request) === stable(pins.request)
-    && packet.request.builderId !== pins.verifierId && JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
+    && (inspection || packet.request.builderId !== pins.verifierId) && JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
   assert.ok([...packet.files.map(file => file.path)].every(path => !PROTECTED.includes(path) && !GENERATED.includes(path)), "GITHUB_VERIFIER_TOOL_EDIT_REJECTED");
   const plan = createDevelopmentVerificationPlan({ builderId: packet.request.builderId, sourceRevision: packet.request.sourceRevision,
     artifactDigest: packet.request.artifactDigest, changedPaths: packet.files.map(file => file.path) });
@@ -221,16 +224,31 @@ function auditUploadLog(bytes, pins, artifact) {
   for (const [line, pattern] of expected) assert.ok(group.filter(item => pattern.test(item)).length === 1 && group.includes(line), "GITHUB_VERIFIER_UPLOAD_BINDING_INVALID");
 }
 
+/** Read-only pre-audit. The result has no signature, receipt or check envelopes
+ * and cannot be reused as input to issuance. */
+export async function inspectGitHubVerifierEvidence(input) {
+  assert.ok(input && Object.keys(input).sort().join(",") === "pins,provider,requestBytes", "GITHUB_VERIFIER_INSPECTION_INPUT_INVALID");
+  return auditGitHubEvidence(input);
+}
+
 /** The caller supplies host pins and code-owned transports, never a caller's
  * CI verdict. All remote reads and audits finish before the signer is called.
  * The canonical caller must check current stop/approval state and consumed
  * attempt budget before activation; these static pins do not resume/reset it. */
 export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider, signerTransport, existing }) {
+  return auditGitHubEvidence({ requestBytes, pins, provider }, { signerTransport, existing });
+}
+
+async function auditGitHubEvidence({ requestBytes, pins, provider }, operator) {
   const api = providers.get(provider);
   assert.ok(api, "GITHUB_VERIFIER_PROVIDER_REQUIRED");
-  const { packet, edits, plan } = validatePins(requestBytes, pins, new Date());
-  assert.equal(signerTransport?.publicKeyPem, pins.publicKeyPem, "GITHUB_VERIFIER_SIGNER_PIN_MISMATCH");
-  const signPayload = createTrustedVerifierSigner(signerTransport);
+  const inspection = operator === undefined;
+  const { packet, edits, plan } = validatePins(requestBytes, pins, new Date(), inspection);
+  let signPayload;
+  if (!inspection) {
+    assert.equal(operator.signerTransport?.publicKeyPem, pins.publicKeyPem, "GITHUB_VERIFIER_SIGNER_PIN_MISMATCH");
+    signPayload = createTrustedVerifierSigner(operator.signerTransport);
+  }
   const json = async path => data(await api(API + path), 4 * 1024 * 1024);
   const [base, commit, workflow, latestRun, run, jobs, artifact, artifacts] = await Promise.all([
     json(`/git/commits/${packet.request.baseRevision}`), json(`/git/commits/${pins.candidateCommit}`), json(`/actions/workflows/${pins.workflowId}`),
@@ -331,9 +349,11 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
     && stable(environment.limits) === stable({ timeoutMs: 180000, timeoutMsByCheck,
       memoryBytes: 2147483648, pids: 128, tmpfsMiB: 1536, network: "none", uid: 65534 }), "GITHUB_VERIFIER_ENVIRONMENT_INVALID");
   const ciRequest = { ...ci, allowedUntracked: GENERATED }, publicKeyPem = files.get("public-key.pem").toString("utf8");
-  assert.ok(hash(createPublicKey(publicKeyPem).export({ type: "spki", format: "der" })) !== hash(createPublicKey(pins.publicKeyPem).export({ type: "spki", format: "der" }))
-    && ["goalId", "jobId", "changeSetId", "builderId"].every(field => packet.request[field] !== ci[field])
-    && pins.verifierId !== ci.verifierId, "GITHUB_VERIFIER_PRINCIPAL_REUSE");
+  assert.ok(["goalId", "jobId", "changeSetId", "builderId"].every(field => packet.request[field] !== ci[field]), "GITHUB_VERIFIER_PRINCIPAL_REUSE");
+  if (!inspection) {
+    assert.ok(hash(createPublicKey(publicKeyPem).export({ type: "spki", format: "der" })) !== hash(createPublicKey(pins.publicKeyPem).export({ type: "spki", format: "der" }))
+      && pins.verifierId !== ci.verifierId, "GITHUB_VERIFIER_PRINCIPAL_REUSE");
+  }
   const audited = auditCompleteLiveVerifierEvidence({ request: ciRequest, publicKeyPem, expectedImage: image.image, expectedFileHashes: fileHashes,
     boundaryMarker: marker, receiptBytes: files.get("receipt.json"), logs: new Map(CHECKS.map(check => [check, files.get(`checks/${check}.json`)])) }, timeoutMsByCheck);
   const conclusion = audited.passed ? "success" : "failure";
@@ -353,8 +373,9 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   // run attempt must still match the authenticated observations above.
   assert.equal(stable(await json(`/actions/runs/${pins.runId}`)), stable(latestRun), "GITHUB_VERIFIER_RUN_CHANGED");
   assert.equal(stable(await json(`/actions/artifacts/${pins.artifactId}`)), stable(artifact), "GITHUB_VERIFIER_ARTIFACT_CHANGED");
-  validatePins(requestBytes, pins, new Date());
+  validatePins(requestBytes, pins, new Date(), inspection);
   const expiry = new Date(Math.min(Date.parse(packet.expiresAt), Date.parse(pins.expiresAt), Date.parse(ci.expiresAt), Date.parse(artifact.expires_at))).toISOString();
+  const existing = operator?.existing;
   const prior = existing ? data(existing.receiptBytes, 24576) : null;
   if (prior) validateSignedLocalVerifierReceipt({ receipt: prior, publicKeyPem: pins.publicKeyPem, plan, goalId: packet.request.goalId,
     changeSet: packet.request });
@@ -368,11 +389,19 @@ export async function issueGitHubVerifierReceipt({ requestBytes, pins, provider,
   const rawEvidence = new Map([["github-artifact.zip", archive], ["github-upload-job.log", jobLog],
     ["github-provenance.json", Buffer.from(JSON.stringify({ version: 1, event: run.event, github }) + "\n")]]);
   const retainedEvidenceSha256 = Object.fromEntries([...rawEvidence].map(([name, bytes]) => [name, hash(bytes)]));
+  const ciProvenance = { goalId: ci.goalId, jobId: ci.jobId, changeSetId: ci.changeSetId, baseRevision: ci.baseRevision, sourceRevision: ci.sourceRevision,
+    artifactDigest: ci.artifactDigest, receiptSha256: rawHashes["receipt.json"], publicKeySha256: rawHashes["public-key.pem"], fileHashes };
+  if (inspection) {
+    return { kind: "github-verifier-evidence-inspection", requestSha256: pins.requestSha256, executionContractDigest: packet.executionContractDigest,
+      sourceRevision: packet.request.sourceRevision, artifactDigest: packet.request.artifactDigest, github, ci: ciProvenance,
+      rawEvidenceSha256: rawHashes, retainedEvidenceSha256,
+      checks: audited.checks.map(({ check, status, outputDigest, recordedAt }) => ({ check, status, outputDigest, recordedAt })),
+      physicalAcceptanceVerified: false };
+  }
   const envelopes = new Map(audited.checks.map(check => [check.check, Buffer.from(JSON.stringify({ version: 1,
     kind: "github-restricted-check-provenance", check: check.check, status: check.status, auditedAt: issuedAt,
     requestSha256: pins.requestSha256, executionContractDigest: packet.executionContractDigest, requestBinding: packet.request, github,
-    ci: { goalId: ci.goalId, jobId: ci.jobId, changeSetId: ci.changeSetId, baseRevision: ci.baseRevision, sourceRevision: ci.sourceRevision,
-      artifactDigest: ci.artifactDigest, receiptSha256: hash(files.get("receipt.json")), publicKeySha256: hash(files.get("public-key.pem")), fileHashes },
+    ci: ciProvenance,
     reviewedBase: { revision: base.sha, protectedFileSha256: protectedHashes }, rawEvidenceSha256: rawHashes, retainedEvidenceSha256,
     rawOutputSha256: check.outputDigest, rawRecordedAt: check.recordedAt, physicalAcceptanceVerified: false }) + "\n")]));
   const payload = { version: 1, verifierId: pins.verifierId, goalId: packet.request.goalId, jobId: packet.request.jobId,

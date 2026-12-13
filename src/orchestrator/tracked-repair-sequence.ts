@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ResidentDevelopmentGoalHost } from "./resident-development-goal-host.ts";
 import { assertResidentDevelopmentSequenceActive, residentDevelopmentSequenceJobId, validateResidentDevelopmentSequence, type ResidentDevelopmentSequence } from "./resident-development-sequence.ts";
 import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-runtime-files.ts";
-import { assertTrackedRepairProfileExclusive, createTrackedRepairRuntimeOptions, inspectPinnedTrackedRepairManifest, type TrackedRepairRuntimeInput } from "./tracked-repair-resident-runtime.ts";
+import { assertTrackedRepairProfileExclusive, createTrackedRepairRuntimeOptions, inspectPinnedTrackedRepairManifest, trackedRepairWorkspaces, type TrackedRepairRuntimeInput } from "./tracked-repair-resident-runtime.ts";
 import type { Goal } from "./goal-loop.ts";
 
 interface RepairBinding {key:string;manifestFile:string;manifestSha256:string;}
@@ -50,7 +50,7 @@ export function readTrackedRepairSequence(env:Record<string,string|undefined>,go
     if(!leaf||!isDeepStrictEqual(leaf.manifest.sequence,{...s,jobs:[s.jobs[index]!]}))throw Error("TRACKED_SEQUENCE_LEAF_BINDING_INVALID");
     return {binding,env:leafEnv,manifest:leaf.manifest};
   });
-  const workspaces=repairs.flatMap(r=>[r.manifest.workspace,r.manifest.baselineWorkspace,...(r.manifest.recoveryAttempts??[]).map(a=>a.workspace)]);
+  const workspaces=repairs.flatMap(r=>trackedRepairWorkspaces(r.manifest));
   for(const [index,workspace] of workspaces.entries())if(workspaces.slice(0,index).some(other=>contains(workspace,other)||contains(other,workspace)))throw Error("TRACKED_SEQUENCE_WORKSPACE_OVERLAP");
   const receipts=repairs.flatMap(r=>[r.manifest.verifier.receiptFile,...(r.manifest.recoveryAttempts??[]).map(a=>a.receiptFile)]);
   const writers=receipts.flatMap(p=>[p,p+".request.json"]),readers=[file,...repairs.flatMap(r=>[r.binding.manifestFile,r.manifest.probe.file,r.manifest.verifier.publicKeyFile])];

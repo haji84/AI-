@@ -29,12 +29,16 @@ const hash=(s:string|Buffer)=>createHash("sha256").update(s).digest("hex");
 const fixtureKey=createPrivateKey({key:Buffer.from("302e020100300506032b657004220420"+"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60","hex"),format:"der",type:"pkcs8"});
 const publicKey=createPublicKey(fixtureKey).export({format:"pem",type:"spki"}).toString();
 const admit=async<T>(work:()=>Promise<T>)=>work();
-function fixture(t:TestContext,bookkeeping=false,rows="valid",cleanup=true,padding=""){
+function fixture(t:TestContext,bookkeeping=false,rows="valid",cleanup=true,padding="",secondFile=""){
   const root=mkdtempSync(join(tmpdir(),"tracked-runtime-"));if(cleanup)t.after(()=>rmSync(root,{recursive:true,force:true}));
   const repo=join(root,"repo"),workspace=join(root,"candidate"),baselineWorkspace=join(root,"baseline"),runtimeRoot=join(root,"runtime");
   mkdirSync(repo);mkdirSync(runtimeRoot);mkdirSync(join(repo,"scripts"));mkdirSync(join(repo,"tests"));
   writeFileSync(join(repo,"tests/.keep"),"keep\n");const before="export const answer = 0;\n"+padding;
   writeFileSync(join(repo,"scripts/logic.mjs"),before);
+  if(secondFile){
+    if(secondFile.startsWith("src/ui/"))mkdirSync(join(repo,"src/ui"),{recursive:true});
+    writeFileSync(join(repo,secondFile),"export const delta = 0;\n");
+  }
   const mapPath="docs/jarvis-reverse-traceability.json",map=JSON.stringify({schema_version:1,scope:"unchanged",padding:"x".repeat(276713),surfaces:[{path:"scripts/logic.mjs",sha256:hash(before),classification:"INTERNAL_IMPLEMENTATION_DETAIL",requirement_ids:["CORE-014"],reason:"unchanged"}]},null,2)+"\n";
   if(bookkeeping){mkdirSync(join(repo,"docs"));const doc=JSON.parse(map);if(rows==="missing")doc.surfaces=[];if(rows==="duplicate")doc.surfaces.push(structuredClone(doc.surfaces[0]));
     const text=JSON.stringify(doc,null,2)+"\n";
@@ -53,6 +57,12 @@ function fixture(t:TestContext,bookkeeping=false,rows="valid",cleanup=true,paddi
     probe:{file:probeFile,sha256:hash(probe),targetPath:"tests/frozen.test.mjs",expectedRedText:"0 !== 42"},model:{endpoint:"http://127.0.0.1:11435/completion",id:"fixture-model",sha256:"a".repeat(64),nPredict:512,timeoutMs:5000},
     verifier:{publicKeyFile,publicKeySha256:hash(publicKey),receiptFile:join(root,"receipt.json")}};
   if(bookkeeping){Object.assign(manifest,{bookkeeping:{path:mapPath,beforeSha256:hash(readFileSync(join(repo,mapPath)))}});manifest.sequence.jobs[0]!.targetFiles.push(mapPath);}
+  if(secondFile){
+    const path=secondFile;
+    manifest.trackedFiles.push({path,beforeSha256:hash(readFileSync(join(repo,path)))});
+    manifest.sequence.jobs[0]!.targetFiles.push(path);
+    manifest.slots.push({id:2,path,before:"0"});
+  }
   const manifestFile=join(root,"manifest.json");let bytes=JSON.stringify(manifest);writeFileSync(manifestFile,bytes);
   const env={GORIQ_TRACKED_REPAIR_MANIFEST_FILE:manifestFile,GORIQ_TRACKED_REPAIR_MANIFEST_SHA256:hash(bytes)};
   const compassPath=join(root,"state/compass.sqlite"),stateRoot=join(root,"state/self-development");
@@ -69,6 +79,8 @@ function fixture(t:TestContext,bookkeeping=false,rows="valid",cleanup=true,paddi
       return new Response(JSON.stringify({prompt:"<|im_start|>user\n"+prompt+"<|im_end|>\n<|im_start|>assistant\n"}));
     }
     calls++;assert.ok(existsSync(join(stateRoot,"tracked-repair")),"state exists before inference");
+    if(secondFile)return new Response(JSON.stringify({model:"fixture-model",stop:true,truncated:false,stop_type:"eos",
+      content:JSON.stringify({edits:[{slot:1,after:"42"},{slot:2,after:"7"}]})}));
     return new Response(JSON.stringify({model:"fixture-model",stop:true,truncated:false,stop_type:"eos",content:JSON.stringify({edits:[{slot:1,after:"42"}]})}));
   };
   const create=(overrides:Partial<Parameters<typeof createTrackedRepairResidentRuntime>[0]>={})=>createTrackedRepairResidentRuntime({env,runtimeRoot,compassPath,goal,fetchImpl,resourceAdmission:admit,...overrides})!;
@@ -809,6 +821,69 @@ test("real durable host performs trusted RED then one bounded edit and waits for
   const restarted=await f.create({fetchImpl:async()=>{assert.fail("persisted candidate must not reinvoke model");}}).run({goalId:f.goalId,goal:f.goal,context:[]});
   assert.equal(restarted.goalEvaluation?.achieved,false);assert.deepEqual(f.counts(),{calls:1,templates:1});
   assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.jobId,job.jobId);
+});
+
+function integrationFixture(t:TestContext,secondFile="scripts/other.mjs") {
+  const f=fixture(t,false,"valid",true,"",secondFile);
+  const dest=join(f.root,"integration");
+  execFileSync("git",["worktree","add","--detach",dest,f.manifest.sequence.jobs[0]!.baseRevision],{cwd:f.workspace,stdio:"ignore"});
+  Object.assign(f.manifest,{integrationWorkspace:dest});f.repin();
+  const run=()=>f.create().run({goalId:f.goalId,goal:f.goal,context:[]});
+  const status=()=>execFileSync("git",["status","--porcelain","-uall"],{cwd:dest,encoding:"utf8"});
+  return {f,dest,run,status};
+}
+
+test("signed integration waits for the same candidate and combines both edits and the frozen test on restart",async t=>{
+  const {f,dest,run,status}=integrationFixture(t);
+  assert.equal((await run()).goalEvaluation?.achieved,false);
+  assert.equal(status(),"");
+  await fixtureReceipt(f,f.manifest.verifier.receiptFile);
+  assert.equal((await run()).goalEvaluation?.achieved,true);
+  for(const name of ["scripts/logic.mjs","scripts/other.mjs",f.manifest.probe.targetPath]){
+    assert.deepEqual(readFileSync(join(dest,name)),readFileSync(join(f.workspace,name)));
+  }
+  assert.equal(readFileSync(join(dest,"scripts/other.mjs"),"utf8"),"export const delta = 7;\n");
+  assert.equal(readFileSync(join(f.baselineWorkspace,"scripts/other.mjs"),"utf8"),"export const delta = 0;\n");
+  assert.equal((await run()).goalEvaluation?.achieved,true);
+  assert.equal(f.counts().calls,1);
+});
+
+test("signed integration rejects workspace overlap and unrelated destination changes before any write",async t=>{
+  const {f,dest,run,status}=integrationFixture(t);
+  Object.assign(f.manifest,{integrationWorkspace:f.workspace});f.repin();
+  assert.throws(()=>f.create(),/WORKSPACE_OVERLAP/);
+  Object.assign(f.manifest,{integrationWorkspace:dest});f.repin();
+  await run();
+  await fixtureReceipt(f,f.manifest.verifier.receiptFile);
+  writeFileSync(join(dest,"scripts/other.mjs"),"unrelated\n");
+  const before=status();
+  await assert.rejects(run(),/EXISTING_MISMATCH/);
+  assert.equal(status(),before);
+  assert.equal((await f.jobs().getByGoal(f.goalId))[0]!.phase,"VERIFYING");
+});
+
+test("signed integration requests visual even when only the second edited file is UI",async t=>{
+  const {f,run,status}=integrationFixture(t,"src/ui/other.ts");
+  await run();
+  const packet=JSON.parse(readFileSync(f.manifest.verifier.receiptFile+".request.json","utf8"));
+  assert.deepEqual(packet.request.requiredChecks,["lint","typecheck","unit","integration","security","build","visual"]);
+  await fixtureReceipt(f,f.manifest.verifier.receiptFile);
+  assert.equal((await run()).goalEvaluation?.achieved,false);
+  assert.equal(status(),"");
+});
+
+test("signed integration never stages failed, mismatched or incomplete evidence",async t=>{
+  for(const scenario of ["failed","wrong-candidate","missing"]){
+    const {f,run,status}=integrationFixture(t);
+    await run();
+    await fixtureReceipt(f,f.manifest.verifier.receiptFile,scenario==="failed",p=>{
+      if(scenario==="wrong-candidate")p.sourceRevision="d".repeat(64);
+      if(scenario==="missing")p.checks.pop();
+    });
+    if(scenario==="wrong-candidate")await assert.rejects(run(),/BINDING_INVALID/);
+    else assert.equal((await run()).goalEvaluation?.achieved,false);
+    assert.equal(status(),"");
+  }
 });
 
 test("the exact six-check receipt completes only the isolated criterion without rebuilding",async t=>{
