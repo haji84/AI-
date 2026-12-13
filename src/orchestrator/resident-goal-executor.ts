@@ -57,7 +57,7 @@ export async function executeGoal(input: {
       }
       if(Date.now()<Date.parse(current.resourceWait.retryAt))return idle("resource_retry_not_due");
     }
-    if(!await writeRun({phase:"RUNNING",nextAction:"Execute accepted Goal",blockers:[]}))return idle("canonical_authority_stopped");
+    if(!await writeRun({phase:"RUNNING",nextAction:current.nextAction === 'verification_wait' ? current.nextAction : 'Execute accepted Goal',blockers:[]}))return idle("canonical_authority_stopped");
     const adapter=new CompassGoalExecutionAdapter(authority.authorityPath,{}, {},{runtime:input.runtime,writer,authority});
     const result=await new GoalControllerExecutionBridge(adapter).executeUntilGoalTerminal(decision,{maxRuns:input.maxRuns??12,context:input.context});
     if(result.reason==="paused")return result;

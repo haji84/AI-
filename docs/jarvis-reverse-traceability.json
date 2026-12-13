@@ -6883,7 +6883,7 @@
     },
     {
       "path": "src/orchestrator/resident-goal-executor.ts",
-      "sha256": "b69a2749e222e58003e4be6eaf0ca94a951d0c7745ba7d7c2b31032a90867635",
+      "sha256": "4eff6e72fe26f75f7c458d40a242d8f7de4a54a83a1b928ecd912a9ee3430d45",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-014",
