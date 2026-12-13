@@ -1,23 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import test from "node:test";
-import { URL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ts from "typescript";
+import { loadGoalBridge } from "./helpers/load-goal-bridge.mjs";
 
 test("Goal Bridge follows the authenticated current Goal and projects scoped Job records", async t => {
-  const source = new URL("../src/app/jarvis/tasks/GoalBridgeStatus.tsx", import.meta.url);
-  const hooks = registerHooks({ load(url, context, nextLoad) {
-    if (url !== source.href) return nextLoad(url, context);
-    const compiled = ts.transpileModule(readFileSync(source, "utf8"), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
-    });
-    return { format: "module", source: compiled.outputText, shortCircuit: true };
-  } });
-  t.after(() => hooks.deregister());
-  const { default: GoalBridgeStatus, GoalWorkDetails } = await import(source.href);
+  const { default: GoalBridgeStatus, GoalWorkDetails } = await loadGoalBridge();
   const predecessor = "goal-1111111111111111";
   const successor = "goal-2222222222222222";
   await t.test("default selection follows the current Goal across changes", () => {
@@ -44,6 +32,16 @@ test("Goal Bridge follows the authenticated current Goal and projects scoped Job
   });
   const details = (result, selectedId = successor) =>
     renderToStaticMarkup(createElement(GoalWorkDetails, { result, selectedId }));
+
+  await t.test("development blockers show a Japanese explanation and preserve diagnostic codes", () => {
+    const result = sample();
+    result.run.blockers = ["real_builder_capability_unavailable", "unknown_condition"];
+    result.run.nextAction = "WAITING_FOR_RESOURCE";
+    const html = details(result);
+    assert.match(html, /コード生成を実行できる端末がありません（real_builder_capability_unavailable）/);
+    assert.match(html, /unknown_condition/);
+    assert.match(html, /端末の空き資源を待っています/);
+  });
 
   await t.test("saved stages, known completions, and actual verification wait are visible together", () => {
     const html = details(sample());

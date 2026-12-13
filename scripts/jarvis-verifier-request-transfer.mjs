@@ -77,9 +77,34 @@ export function prepareTransferredVerifierRequest(bytes, local) {
   for (const path of [req.privateKeyFile, req.receiptFile, req.receiptFile + ".logs"]) assertExternalRuntimePath(path, [candidate, verifier]);
   if (resolve(req.privateKeyFile) === resolve(req.receiptFile)) throw Error("VERIFIER_TRANSFER_AUTHORITY_OVERLAP");
   if (safeGit(verifier, ["status", "--porcelain", "-uall"]) !== "") throw Error("VERIFIER_TRANSFER_VERIFIER_STATUS_INVALID");
-  if (edits.length && [candidate, verifier].some(root => safeGit(root, ["ls-files", "-v", "-z"]).split("\0").filter(Boolean).some(entry => !entry.startsWith("H ")))) {
+  if (edits.length && unsafeIndex(verifier)) {
     throw Error("VERIFIER_TRANSFER_INDEX_UNSAFE");
   }
+  const write = prepareFiles(packet, edits, candidate);
+  write(() => validateVerifierRunRequest(req));
+  return { ...req, candidateWorkspace: candidate, verifierWorkspace: verifier };
+}
+
+function unsafeIndex(root) {
+  return safeGit(root, ["ls-files", "-v", "-z"]).split("\0").filter(Boolean).some(entry => !entry.startsWith("H "));
+}
+
+// Host-only staging primitive. The destination is never read from the packet.
+// No checkout, commit, command from the candidate, or change to the current branch.
+export async function stageTrackedIntegration(packet, destination, beforeWrite, assertCurrent) {
+  const edits = validateTrackedTransferPacket(packet);
+  const candidate = detachedRoot(destination, packet.request.baseRevision);
+  const write = prepareFiles(packet, edits, candidate);
+  // Git preflight can take seconds. Recheck durable Job, pause and writer
+  // authority after the last slow operation and before the synchronous writes.
+  await beforeWrite();
+  write(assertCurrent);
+}
+
+function prepareFiles(packet, edits, candidate) {
+  const req = packet.request;
+  const root = lstatSync(candidate);
+  if (edits.length && unsafeIndex(candidate)) throw Error("VERIFIER_TRANSFER_INDEX_UNSAFE");
   const expected = new Set([...req.allowedUntracked.map(path => "?? " + path), ...edits.map(edit => " M " + edit.path)]);
   if (safeGit(candidate, ["status", "--porcelain", "-uall"]).split("\n").filter(Boolean).some(line => !expected.has(line))) throw Error("VERIFIER_TRANSFER_CANDIDATE_STATUS_INVALID");
   // Validate all destinations and replay bytes before creating any file. No
@@ -97,13 +122,32 @@ export function prepareTransferredVerifierRequest(bytes, local) {
       const original = readBoundedRuntimeFile(target, fileLimit(file.path)), observed = lstatSync(target);
       if (process.platform !== "win32" && !!(observed.mode & 0o111) !== (entry[1] === "100755")) throw Error("VERIFIER_TRANSFER_TARGET_UNSAFE");
       if (!original.equals(content) && hash(original) !== edit.beforeSha256) throw Error("VERIFIER_TRANSFER_EXISTING_MISMATCH");
-      return { target, content, observed, replace: !original.equals(content) };
+      return { target, content, observed, original, replace: !original.equals(content) };
     }
-    if (existsSync(target) && !readBoundedRuntimeFile(target, 131072).equals(content)) throw Error("VERIFIER_TRANSFER_EXISTING_MISMATCH");
-    return { target, content, replace: false };
+    const original = existsSync(target) ? readBoundedRuntimeFile(target, 131072) : undefined;
+    if (original && !original.equals(content)) throw Error("VERIFIER_TRANSFER_EXISTING_MISMATCH");
+    return { target, content, original, replace: false };
   });
-  validateVerifierRunRequest(req); // preflight cannot extend the fixed approval deadline
-  for (const { target, content, observed, replace } of files) {
+  return assertCurrent => {
+    const current = lstatSync(assertExternalRuntimePath(candidate, []));
+    if (current.dev !== root.dev || current.ino !== root.ino) throw Error("VERIFIER_TRANSFER_TARGET_CHANGED");
+    for (const { target, original } of files) {
+      assertExternalRuntimePath(target, []);
+      if (original ? !readBoundedRuntimeFile(target, original.length).equals(original) : existsSync(target)) {
+        throw Error("VERIFIER_TRANSFER_TARGET_CHANGED");
+      }
+    }
+    assertCurrent();
+    writeFiles(files);
+    const attested = attestLocalCandidate({ workspace: candidate, baseRevision: req.baseRevision, targetPath: req.targetPath,
+      allowedUntracked: req.allowedUntracked, trackedEdits: req.trackedEdits });
+    if (attested.candidateRevision !== req.sourceRevision || attested.artifactDigest !== req.artifactDigest) throw Error("VERIFIER_TRANSFER_FINAL_MISMATCH");
+    assertCurrent();
+  };
+}
+
+function writeFiles(files) {
+  for (const { target, content, observed, replace, original } of files) {
     if (replace) {
       const fd = openSync(target, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
       try {
@@ -112,13 +156,8 @@ export function prepareTransferredVerifierRequest(bytes, local) {
           || opened.size !== observed.size || opened.mtimeMs !== observed.mtimeMs) throw Error("VERIFIER_TRANSFER_TARGET_CHANGED");
         writeFileSync(fd, content); ftruncateSync(fd, content.length);
       } finally { closeSync(fd); }
-    } else if (!existsSync(target)) writeFileSync(target, content, { flag: "wx", mode: 0o600 });
+    } else if (!original) writeFileSync(target, content, { flag: "wx", mode: 0o600 });
   }
-  const attested = attestLocalCandidate({ workspace: candidate, baseRevision: req.baseRevision, targetPath: req.targetPath,
-    allowedUntracked: req.allowedUntracked, trackedEdits: req.trackedEdits });
-  if (attested.candidateRevision !== req.sourceRevision || attested.artifactDigest !== req.artifactDigest) throw Error("VERIFIER_TRANSFER_FINAL_MISMATCH");
-  validateVerifierRunRequest(req);
-  return { ...req, candidateWorkspace: candidate, verifierWorkspace: verifier };
 }
 
 if (process.argv[1] && basename(process.argv[1]) === "jarvis-verifier-request-transfer.mjs") {

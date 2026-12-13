@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { CompassStore, GoalRecord } from "../compass/store.ts";
 import { compassGoalToLoopGoal } from "./compass-state-store.ts";
-import { assertIntakeReplayMatches, decisionFromResolution, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON, OWNER_PUBLIC_RESEARCH_GOAL_REASON, publicResearchIntakeDigest } from "./goal-controller-runtime.ts";
+import { assertIntakeReplayMatches, decisionFromResolution, isConfirmedDesign, OwnerMaterialGoalConflict, OWNER_MATERIAL_GOAL_REASON, OWNER_PUBLIC_RESEARCH_GOAL_REASON, publicResearchIntakeDigest } from "./goal-controller-runtime.ts";
 import type {
   ActiveGoal,
   GoalControllerDecision,
@@ -58,7 +58,7 @@ function decisionForPersistence(decision: GoalControllerDecision, keyDigest: str
 
 function canRecordCompletionApproval(decision: GoalControllerDecision): boolean {
   const { intake, kind } = decision.resolution;
-  return Boolean(decision.goalId) && decision.action === "CONTINUE_GOAL" && (kind === "NEW_GOAL" || kind === "EXISTING_GOAL")
+  return !isConfirmedDesign(intake) && Boolean(decision.goalId) && decision.action === "CONTINUE_GOAL" && (kind === "NEW_GOAL" || kind === "EXISTING_GOAL")
     && (intake.source === "jarvis" || intake.source === "device") && requestsTaskCompletion(intake.text);
 }
 
@@ -104,6 +104,10 @@ function findMaterialOrigin(records: DecisionRecord[], goalId: string) {
     && decision.resolution.kind === "NEW_GOAL" && decision.resolution.intake.source === "jarvis");
 }
 
+function findDesignOrigin(records: DecisionRecord[], goalId: string) {
+  return records.find(({ decision }) => decision.goalId === goalId && isConfirmedDesign(decision.resolution.intake));
+}
+
 export function hasOwnerMaterialGoal(active: unknown[], goalId: string): boolean {
   return Boolean(findMaterialOrigin(active.find(isDecisionEnvelope)?.records ?? [], goalId));
 }
@@ -141,6 +145,7 @@ function recordDecision(active: unknown[], decision: GoalControllerDecision, act
   // Keep the active Goal's authorized intake route when ordinary receipts roll over.
   const origin = activeGoalId
     ? findMaterialOrigin(envelope.records, activeGoalId) ?? findResearchOrigin(envelope.records, activeGoalId)
+      ?? findDesignOrigin(envelope.records, activeGoalId)
     : undefined;
   if (origin && !approved.has(origin) && !ordinary.includes(origin)) ordinary.splice(0, 1, origin);
   const keep = new Set([...approved, ...ordinary]);
@@ -241,10 +246,24 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
   async put(idempotencyKey: string, decision: GoalControllerDecision): Promise<void> {
     this.compass.updateActive(active => {
       const record = this.compass.getGoal();
-      return recordDecision(active, {
+      if (isConfirmedDesign(decision.resolution.intake) && (!record
+        || goalWorkStateId(compassGoalToLoopGoal(record)) !== decision.goalId
+        || record.description !== decision.resolution.intake.text
+        || !isDeepStrictEqual(record.successCriteria, decision.resolution.intake.goalContract?.successCriteria)
+        || !isDeepStrictEqual(record.constraints, decision.resolution.intake.goalContract?.constraints))) {
+        throw new Error("確定した設計と現在のGoalが一致しません。");
+      }
+      const next = recordDecision(active, {
         ...decision, resolution: { ...decision.resolution,
           intake: { ...decision.resolution.intake, idempotencyKey } },
       }, record ? goalWorkStateId(compassGoalToLoopGoal(record)) : undefined).active;
+      if (decision.goalId && isConfirmedDesign(decision.resolution.intake)) {
+        if (hasOwnerMaterialGoal(active, decision.goalId) || ownerPublicResearchDigest(active, decision.goalId)) {
+          throw new OwnerMaterialGoalConflict(decision.goalId);
+        }
+        return queueAcceptedWorkRun(next, decision.goalId);
+      }
+      return next;
     });
   }
 
@@ -263,7 +282,7 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
     if (!Number.isFinite(createdAt)) return undefined;
     if (owner?.intakeId === undefined) {
       // A pre-intake Goal can retain only the original instruction and deadline.
-      if (record.updatedAt !== record.createdAt) return undefined;
+      if (record.updatedAt !== record.createdAt || findDesignOrigin(this.read().records, goalWorkStateId(goal))) return undefined;
       return createTaskCompletionAuthorization(goal.description?.trim() || goal.title,
         { scopeId, now: new Date(createdAt) });
     }
@@ -310,7 +329,11 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
       }
       const next = recordDecision(active, decision, goalId);
       committed = next.decision;
-      return researchDigest ? queueAcceptedWorkRun(next.active, goalId) : next.active;
+      if (isConfirmedDesign(decision.resolution.intake) && !created
+        && (hasOwnerMaterialGoal(active, goalId) || ownerPublicResearchDigest(active, goalId))) {
+        throw new OwnerMaterialGoalConflict(goalId);
+      }
+      return researchDigest || isConfirmedDesign(decision.resolution.intake) ? queueAcceptedWorkRun(next.active, goalId) : next.active;
     });
     if (!committed) throw new Error("Goal intake decision was not committed");
     return committed;

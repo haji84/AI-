@@ -46,7 +46,8 @@ export interface NormalizedDevelopmentBuilderResult {
 
 function canonicalPath(value: string): string {
   const normalized = posix.normalize(value.replaceAll("\\", "/"));
-  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith("/")) {
+  if (!normalized || normalized === "." || normalized === ".." || normalized.startsWith("../") || normalized.startsWith('/') || normalized.endsWith('/')
+    || /[\\/]\.{1,2}$/.test(value)) {
     throw new Error(`Builder changed path outside declared scope: ${value}`);
   }
   return normalized;

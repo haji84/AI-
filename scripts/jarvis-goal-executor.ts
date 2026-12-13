@@ -30,10 +30,13 @@ import { HttpDevelopmentReleaseCapability } from "../src/orchestrator/http-devel
 import { normalizeTaskCompletionAuthorization, type TaskCompletionAuthorization } from "../src/orchestrator/task-authorization.ts";
 import { buildRepositoryDevelopmentContext } from "../src/orchestrator/repository-development-context.ts";
 import { createSequencedResidentRuntime } from "../src/orchestrator/sequenced-resident-runtime.ts";
-import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
+import { assertTrackedRepairProfileExclusive, createTrackedRepairResidentRuntime, readTrackedRepairManifest, trackedRepairWorkspaces } from "../src/orchestrator/tracked-repair-resident-runtime.ts";
 import { createTrackedRepairSequenceRuntime, readTrackedRepairSequence } from "../src/orchestrator/tracked-repair-sequence.ts";
 import { readResidentExecutionManifest } from "../src/orchestrator/resident-execution-manifest.ts";
-import { ResidentDevelopmentSequenceExpired } from "../src/orchestrator/resident-development-sequence.ts";
+import { ResidentDevelopmentSequenceExpired, residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
+import { boundNodeCases, parseNodeCases, readNodeCandidate, stageNodeTest, verifyNodeRed } from "../src/orchestrator/local-node-cases.ts";
+import { createPreparedLocalWriteCheckpoint } from "../src/orchestrator/local-prepared-write.ts";
+import { isolatedWorkspace } from "../src/orchestrator/runtime-local-ollama-builder.ts";
 import { createRuntimeResidentAdmission } from "../src/orchestrator/runtime-resident-admission.ts";
 import { acquireResidentExecutionWriter, ResidentExecutionBusyError, type ResidentExecutionWriter } from "../src/orchestrator/resident-development-admission.ts";
 import type { Goal } from "../src/orchestrator/goal-loop.ts";
@@ -106,6 +109,14 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
     goalStore.close();
   }
   const routingRequested = Boolean(process.env.GORIQ_EXECUTION_HOST_MODE || process.env.GORIQ_HOSTED_ROUTING_FILE || process.env.GORIQ_HOSTED_ROUTING_SHA256);
+  const nodeCaseData = process.env.GORIQ_LOCAL_NODE_CASES_JSON;
+  if (nodeCaseData !== undefined && (routingRequested || !persistedGoal || process.env.GORIQ_LOCAL_OLLAMA_TDD_PROFILE
+    || process.env.GORIQ_LOCAL_OLLAMA_BUILDER_ENABLED !== "1" || process.env.GORIQ_LOCAL_OLLAMA_FALLBACK_MODELS
+    || process.env.GORIQ_TRACKED_REPAIR_SEQUENCE_FILE || process.env.GORIQ_TRACKED_REPAIR_SEQUENCE_SHA256
+    || process.env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE || process.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256
+    || process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE || process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256)) {
+    throw Error("NODE_CASES_SCOPE_CONFLICT");
+  }
   if (routingRequested && !persistedGoal) throw Error("HOSTED_PERSISTED_GOAL_REQUIRED");
   let executionContractDigest: string | undefined;
   let candidateWorkspaces: string[] = [];
@@ -114,8 +125,7 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
     if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = tracked.workspaces; }
   } else if (routingRequested && (process.env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE || process.env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256)) {
     const tracked = readTrackedRepairManifest(process.env, persistedGoal);
-    if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = [tracked.manifest.workspace, tracked.manifest.baselineWorkspace,
-      ...(tracked.manifest.recoveryAttempts ?? []).map(attempt => attempt.workspace)]; }
+    if (tracked) { executionContractDigest = tracked.pin; candidateWorkspaces = trackedRepairWorkspaces(tracked.manifest); }
   } else if (routingRequested && (process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE || process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256)) {
     const sequence = readResidentExecutionManifest(process.env, process.cwd(), persistedGoal);
     if (sequence) { executionContractDigest = process.env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256!.trim(); candidateWorkspaces = sequence.executions.map(item => item.workspace); }
@@ -156,6 +166,13 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
   const repositoryRoot = executionScope.repositoryRoot;
   const baseRevision = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim();
   const tracked = execFileSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+  const nodeCases = nodeCaseData !== undefined && persistedGoal
+    ? parseNodeCases(nodeCaseData, residentDevelopmentGoalDigest(persistedGoal), baseRevision, targetFiles[0])
+    : undefined;
+  if (nodeCases) {
+    isolatedWorkspace(repositoryRoot);
+    if (tracked.includes(nodeCases.testPath) || tracked.includes(nodeCases.sourcePath)) throw Error("NODE_CASES_NEW_FILES_REQUIRED");
+  }
   const resolvedTargets = targetFiles.length
     ? targetFiles
     : executionScope.localOllama ? [] : tracked.filter((path) => /^(?:src|scripts|apps)\//.test(path)).slice(0, 80);
@@ -218,6 +235,18 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
         const workItem = job.workItems.find((item) => item.id === workItemId);
         if (!workItem) throw new Error("resident Builder Work Item is not in the durable Job");
         const tddPhase = workItem.id.endsWith(":test") ? "red" as const : "green" as const;
+        if (nodeCases && tddPhase === "red") {
+          await beforeWrite?.();
+          const identity = stageNodeTest(repositoryRoot, job.baseRevision, nodeCases);
+          return createDevelopmentChangeSet({
+            changeSetId: job.jobId + ":node-test", jobId: job.jobId, workItemId,
+            deviceId: "host-frozen-test", baseRevision: job.baseRevision, changedPaths: [nodeCases.testPath],
+            affectedSymbols: [], patchDigest: identity.patchDigest, artifactDigest: identity.artifactDigest,
+            evidenceDigest: identity.artifactDigest, tddPhase, tddEvidenceDigest: identity.artifactDigest,
+            rollback: { kind: "git-base", reference: job.baseRevision },
+          });
+        }
+        const frozen = boundNodeCases(job, nodeCases);
         const action = {
           id: `${job.jobId}:build:${workItem.id}:attempt:${job.attempts.length + 1}`,
           description: workItem.objective,
@@ -238,7 +267,17 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
             tddPhase,
           },
         };
-        const router = createRuntimeBuilderRouter(process.env, fetch, { beforeWrite });
+        const preparedWrite = nodeCases && nodeCaseData ? createPreparedLocalWriteCheckpoint({
+          stateRoot, workspaces: [repositoryRoot],
+          binding: {
+            executionContractDigest: createHash("sha256").update(nodeCaseData).digest("hex"),
+            goalId: job.goalId, jobId: job.jobId, workItemId,
+            attemptId: action.input.attemptId, strategyId: action.input.strategyId,
+            phase: tddPhase, baseRevision: job.baseRevision, workspace: repositoryRoot,
+            path: nodeCases.sourcePath, model: requiredEnv("GAI_LOCAL_MODEL_NAME"),
+          },
+        }) : undefined;
+        const router = createRuntimeBuilderRouter(process.env, fetch, { beforeWrite, nodeCases: frozen, preparedWrite });
         const result = await router.execute(action, [...runtimeContext, { source: "repository.development-context", summary: `Selected ${repositoryContext.selectedPaths.length} repository files`, data: repositoryContext }]);
         if (!result.ok) throw (result.blocker === "WAITING_FOR_RESOURCE" ? resourceWaitFromEvidence(result.evidence) : null) ?? new Error(result.blocker ?? result.summary);
         const envelope = (result.evidence as { changeSet?: { baseRevision?: string | null; changedPaths?: string[]; patchDigest?: string; candidateRevision?: string; artifactDigest?: string; artifactRef?: string; tddPhase?: "red" | "green"; tddEvidenceDigest?: string; builderId?: string } } | undefined)?.changeSet;
@@ -261,7 +300,14 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
           rollback: { kind: "git-base", reference: job.baseRevision },
         });
       },
-      ...(executionScope.localOllama && process.env.GORIQ_LOCAL_OLLAMA_TDD_PROFILE === "python_add_v1" ? {
+      ...(nodeCases ? {
+        async verifyRed({ changeSet }) {
+          const observed = readNodeCandidate(repositoryRoot, changeSet.baseRevision, nodeCases, "red");
+          if (observed.candidateRevision !== changeSet.candidateRevision
+            || observed.artifactDigest !== changeSet.artifactDigest) throw Error("NODE_CASES_RED_NOT_BOUND");
+          return verifyNodeRed(repositoryRoot, changeSet.baseRevision, nodeCases);
+        },
+      } : executionScope.localOllama && process.env.GORIQ_LOCAL_OLLAMA_TDD_PROFILE === "python_add_v1" ? {
         async verifyRed({ changeSet }: { changeSet: { baseRevision: string; artifactDigest: string; candidateRevision: string; changedPaths: string[] } }) {
           const red = runLocalTddVerification(repositoryRoot, changeSet.baseRevision, "red");
           if (!red.ok || !red.evidenceDigest ||
@@ -274,6 +320,7 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
         },
       } : {}),
       async verify({ job, changeSet, plan, goal, context: runtimeContext }) {
+        const frozen = boundNodeCases(job, nodeCases);
         const action = {
           id: `${job.jobId}:verify:${changeSet.changeSetId}`,
           description: `Independently verify ${goal.title}`,
@@ -301,6 +348,11 @@ function configuredDevelopmentRuntime(compassPath: string, context: unknown[], p
             status: "passed" as const, recordedAt: green.evidence!.recordedAt }];
         }
         if (executionScope.localOllama) {
+          if (frozen) {
+            const observed = readNodeCandidate(repositoryRoot, job.baseRevision, frozen, "green");
+            if (observed.candidateRevision !== plan.sourceRevision || observed.artifactDigest !== plan.artifactDigest
+              || observed.patchDigest !== changeSet.patchDigest) throw Error("NODE_CASES_GREEN_NOT_BOUND");
+          }
           if (!verifierReceipt || !verifierPublicKey || !existsSync(verifierReceipt)) return [];
           return readSignedLocalVerifierReceipt({ receiptPath: verifierReceipt,
             publicKeyPem: verifierKeyPem!, plan, changeSet, goalId: job.goalId });

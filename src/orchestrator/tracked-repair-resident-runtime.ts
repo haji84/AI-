@@ -1,8 +1,9 @@
 import type { ResidentPersistence } from "./resident-execution-authority.ts";
+import { stageTrackedIntegration } from "../../scripts/jarvis-verifier-request-transfer.mjs";
 import { createHash, createPublicKey } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Goal } from "./goal-loop.ts";
 import { createDevelopmentChangeSet } from "./development-change-set.ts";
@@ -16,7 +17,7 @@ import type { DevelopmentChangeSet } from "./development-change-set.ts";
 import { createDevelopmentVerificationPlan, evaluateDevelopmentVerification } from "./development-verification-plan.ts";
 import { assertResidentDevelopmentSequenceActive, validateResidentDevelopmentSequence, type ResidentDevelopmentSequence } from "./resident-development-sequence.ts";
 import { assertExternalRuntimePath, readBoundedRuntimeFile } from "./resident-runtime-files.ts";
-import { validateSignedLocalVerifierReceipt } from "./signed-local-verifier-receipt.ts";
+import { validateSignedLocalVerifierReceipt, type SignedLocalVerifierReceipt } from "./signed-local-verifier-receipt.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
 import { isDeepStrictEqual } from "node:util";
 import { describeRejectedSourceSyntax, locateTrackedRepairSlot, renderTrackedRepairSources, validateTrackedRepairPromptContext, type TrackedRepairPromptContext } from "./tracked-repair-prompt-context.ts";
@@ -25,22 +26,36 @@ const hash=(bytes:string|Buffer)=>createHash("sha256").update(bytes).digest("hex
 const digest=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
 const path=(v:unknown):v is string=>typeof v==="string"&&/^(src|scripts)\/[A-Za-z0-9_./-]+$/.test(v)&&!v.split("/").some(p=>!p||p==="."||p==="..");
 const exact=(v:unknown,keys:string):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join(",")===keys;
-const canonical=(value:string)=>process.platform==="win32"?resolve(value).toLowerCase():resolve(value);
+// An unpublished directory or receipt still inherits the identity of its
+// nearest existing parent, including Windows aliases.
+export function canonicalTrackedPath(value:string){
+  let ancestor=resolve(value);const missing:string[]=[];
+  while(!existsSync(ancestor)){const parent=dirname(ancestor);if(parent===ancestor)break;missing.unshift(basename(ancestor));ancestor=parent;}
+  const path=resolve(realpathSync.native(ancestor),...missing);
+  return process.platform==="win32"?path.toLowerCase():path;
+}
+const canonical=canonicalTrackedPath;
 const contains=(parent:string,child:string)=>{const rel=relative(canonical(parent),canonical(child));return !rel||(!isAbsolute(rel)&&rel!==".."&&!rel.startsWith(".."+sep));};
 const builderId="local-tracked-model-builder";
-const checks=["lint","typecheck","unit","integration","security","build"];
 interface FilePin {path:string;beforeSha256:string}
 interface Slot {id:number;path:string;before:string}
 const bookkeepingPath="docs/jarvis-reverse-traceability.json";
 const fileLimit=(name:string)=>name===bookkeepingPath?1048576:131072;
+interface ReceiptLocation {
+  receiptFile:string;
+  /** Host-owned outgoing request. The operator publishes the whole incoming directory atomically. */
+  githubRequestFile?:string;
+}
 export interface TrackedRepairManifest {
   version:1;profile:"tracked-source-repair-v1";sequence:ResidentDevelopmentSequence;
   workspace:string;baselineWorkspace:string;targetPath:string;trackedFiles:FilePin[];slots:Slot[];bookkeeping?:FilePin;
+  /** Optional distinct host-owned detached checkout for the independently accepted files. */
+  integrationWorkspace?:string;
   probe:{file:string;sha256:string;targetPath:string;expectedRedText:string};
   model:{endpoint:string;id:string;sha256:string;nPredict:number;timeoutMs:number;provider?:"llama.cpp"|"ollama"};
-  verifier:{publicKeyFile:string;publicKeySha256:string;receiptFile:string};
+  verifier:ReceiptLocation & {publicKeyFile:string;publicKeySha256:string};
   /** Explicitly provisioned capacity; never reuse or reset a rejected worktree. */
-  recoveryAttempts?:Array<{workspace:string;receiptFile:string}>;
+  recoveryAttempts?:Array<ReceiptLocation & {workspace:string}>;
   /** Optional bounded excerpts. Omission retains the original complete-source prompt. */
   promptContext?:TrackedRepairPromptContext;
 }
@@ -75,6 +90,35 @@ export function assertTrackedRepairProfileExclusive(env:Record<string,string|und
       ||env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_FILE||env.GORIQ_SELF_DEVELOPMENT_SEQUENCE_SHA256))throw Error("TRACKED_REPAIR_MULTIPLE_RUNTIME_PROFILES");
 }
 
+const requestPath=(location:ReceiptLocation)=>location.githubRequestFile??location.receiptFile+".request.json";
+export function trackedVerifierLocations(m:TrackedRepairManifest){
+  return [m.verifier,...(m.recoveryAttempts??[])];
+}
+
+// Reserve the entire operator directory, including its evidence and log names.
+// An outgoing request must never pre-create it, even for a different Job.
+export function assertTrackedBundleIsolation(locations:ReceiptLocation[],other:string[]){
+  if(!locations.some(l=>l.githubRequestFile))return;
+  const reserved=locations.flatMap(l=>[requestPath(l),l.githubRequestFile?dirname(l.receiptFile):l.receiptFile]);
+  const paths=[...reserved,...other].map(canonical);
+  for(const [i,l] of locations.entries()){
+    if(!l.githubRequestFile)continue;
+    for(const index of [2*i,2*i+1]){
+      const root=paths[index]!;
+      if(dirname(root)===root||paths.some((p,j)=>j!==index&&(root===p||root.startsWith(p+sep)||p.startsWith(root+sep))))
+        throw Error("TRACKED_REPAIR_BUNDLE_AUTHORITY_OVERLAP");
+    }
+  }
+}
+
+function safeBundlePath(file:string){
+  const native=process.platform==="win32"?file.replaceAll("/","\\"):file;
+  if(!isAbsolute(native)||resolve(native)!==native)return false;
+  if(process.platform!=="win32")return true;
+  return /^[a-zA-Z]:\\/.test(native)&&!native.slice(3).split("\\").some(part=>/[.: ]$|:/.test(part));
+}
+const bundleChecks=["lint","typecheck","unit","integration","security","build"];
+
 /** Inspect the immutable pin and file bindings. Runtime creation uses the strict reader below. */
 export function inspectPinnedTrackedRepairManifest(env:Record<string,string|undefined>):{manifest:TrackedRepairManifest;pin:string}|null {
   const file=env.GORIQ_TRACKED_REPAIR_MANIFEST_FILE?.trim(),pin=env.GORIQ_TRACKED_REPAIR_MANIFEST_SHA256?.trim();
@@ -85,7 +129,7 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   if(hash(bytes)!==pin)throw Error("TRACKED_REPAIR_MANIFEST_PIN_MISMATCH");
   const value:unknown=JSON.parse(bytes.toString("utf8"));
   if(!value||typeof value!=="object"||Array.isArray(value)
-    ||Object.keys(value).filter(key=>key!=="bookkeeping"&&key!=="recoveryAttempts"&&key!=="promptContext").sort().join(",")!=="baselineWorkspace,model,probe,profile,sequence,slots,targetPath,trackedFiles,verifier,version,workspace"
+    ||Object.keys(value).filter(key=>key!=="bookkeeping"&&key!=="recoveryAttempts"&&key!=="promptContext"&&key!=="integrationWorkspace").sort().join(",")!=="baselineWorkspace,model,probe,profile,sequence,slots,targetPath,trackedFiles,verifier,version,workspace"
     ||("version" in value&&value.version!==1)||!("profile" in value)||value.profile!=="tracked-source-repair-v1")throw Error("TRACKED_REPAIR_MANIFEST_INVALID");
   const m=value as unknown as TrackedRepairManifest;
   validateTrackedRepairPromptContext(m.promptContext);
@@ -111,22 +155,29 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   const endpoint=new URL(m.model.endpoint);
   if(endpoint.protocol!=="http:"||endpoint.hostname!=="127.0.0.1"||endpoint.pathname!==(m.model.provider==="ollama"?"/api/generate":"/completion")||endpoint.username||endpoint.password||endpoint.search||endpoint.hash)
     throw Error("TRACKED_REPAIR_MODEL_ENDPOINT_INVALID");
-  if(!exact(m.verifier,"publicKeyFile,publicKeySha256,receiptFile")||!isAbsolute(m.verifier.publicKeyFile??"")||!isAbsolute(m.verifier.receiptFile??"")||!digest(m.verifier.publicKeySha256))
+  const github=m.verifier?.githubRequestFile!==undefined;
+  const prefix=github?"githubRequestFile,":"";
+  if(!exact(m.verifier,prefix+"publicKeyFile,publicKeySha256,receiptFile")||!isAbsolute(m.verifier.publicKeyFile??"")||!isAbsolute(m.verifier.receiptFile??"")||!digest(m.verifier.publicKeySha256))
     throw Error("TRACKED_REPAIR_VERIFIER_INVALID");
   if(m.recoveryAttempts!==undefined&&(!Array.isArray(m.recoveryAttempts)||!m.recoveryAttempts.length||m.recoveryAttempts.length>8
-    ||m.recoveryAttempts.some(a=>!exact(a,"receiptFile,workspace")||typeof a.workspace!=="string"||!isAbsolute(a.workspace)
+    ||m.recoveryAttempts.some(a=>!exact(a,prefix+"receiptFile,workspace")||typeof a.workspace!=="string"||!isAbsolute(a.workspace)
       ||typeof a.receiptFile!=="string"||!isAbsolute(a.receiptFile))))throw Error("TRACKED_REPAIR_RECOVERY_INVALID");
   if(m.bookkeeping!==undefined&&(!exact(m.bookkeeping,"beforeSha256,path")||m.bookkeeping.path!==bookkeepingPath||!digest(m.bookkeeping.beforeSha256)))throw Error("TRACKED_REPAIR_BOOKKEEPING_INVALID");
   const targets=[...m.trackedFiles.map(f=>f.path),...(m.bookkeeping?[m.bookkeeping.path]:[]),m.probe.targetPath].sort();
   if(JSON.stringify([...m.sequence.jobs[0]!.targetFiles].sort())!==JSON.stringify(targets)||!/^[a-f0-9]{40}$/.test(m.sequence.jobs[0]!.baseRevision))
     throw Error("TRACKED_REPAIR_TARGET_MISMATCH");
-  const workspaces=[m.workspace,m.baselineWorkspace,...(m.recoveryAttempts??[]).map(a=>a.workspace)];
+  if(m.integrationWorkspace!==undefined&&(typeof m.integrationWorkspace!=="string"||!isAbsolute(m.integrationWorkspace)))throw Error("TRACKED_REPAIR_INTEGRATION_INVALID");
+  const workspaces=trackedRepairWorkspaces(m);
   for(const [index,root] of workspaces.entries()){
     assertExternalRuntimePath(root,[]);
     if(workspaces.slice(0,index).some(other=>contains(root,other)||contains(other,root)))throw Error("TRACKED_REPAIR_WORKSPACE_OVERLAP");
   }
-  const receipts=[m.verifier.receiptFile,...(m.recoveryAttempts??[]).map(a=>a.receiptFile)];
-  const authorities=[file,m.probe.file,m.verifier.publicKeyFile,...receipts.flatMap(receipt=>[receipt,receipt+".request.json"])];
+  const locations=trackedVerifierLocations(m),readers=[file,m.probe.file,m.verifier.publicKeyFile];
+  if(github&&locations.some(l=>typeof l.githubRequestFile!=="string"||!safeBundlePath(l.githubRequestFile)
+    ||basename(l.receiptFile)!=="receipt.json"||!safeBundlePath(l.receiptFile)))
+    throw Error("TRACKED_REPAIR_BUNDLE_PATH_INVALID");
+  assertTrackedBundleIsolation(locations,[...readers,...workspaces]);
+  const authorities=[...readers,...locations.flatMap(location=>[location.receiptFile,requestPath(location)])];
   if(new Set(authorities.map(canonical)).size!==authorities.length)throw Error("TRACKED_REPAIR_AUTHORITY_OVERLAP");
   for(const authority of authorities)assertExternalRuntimePath(authority,workspaces);
   if(hash(readBoundedRuntimeFile(m.probe.file,131072))!==m.probe.sha256)throw Error("TRACKED_REPAIR_PROBE_PIN_MISMATCH");
@@ -135,6 +186,10 @@ export function inspectPinnedTrackedRepairManifest(env:Record<string,string|unde
   if(!/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----\r?\n?$/.test(publicKey.toString("utf8"))
     ||createPublicKey(publicKey).asymmetricKeyType!=="ed25519")throw Error("TRACKED_REPAIR_PUBLIC_KEY_INVALID");
   return {manifest:m,pin};
+}
+
+export function trackedRepairWorkspaces(m:TrackedRepairManifest):string[] {
+  return [m.workspace,m.baselineWorkspace,...(m.recoveryAttempts??[]).map(a=>a.workspace),...(m.integrationWorkspace?[m.integrationWorkspace]:[])];
 }
 
 export function readTrackedRepairManifest(env:Record<string,string|undefined>,goal?:Goal):{manifest:TrackedRepairManifest;pin:string}|null {
@@ -161,12 +216,18 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     const definition=composition.sequence.jobs.find(job=>job.key===composition.key);
     if(!definition||!digest(composition.executionContractDigest)||!isDeepStrictEqual(m.sequence,{...composition.sequence,jobs:[definition]}))throw Error("TRACKED_SEQUENCE_LEAF_BINDING_INVALID");
   }
-  const layouts=[{workspace:m.workspace,receiptFile:m.verifier.receiptFile},...(m.recoveryAttempts??[])];
-  const workspaces=[...layouts.map(a=>a.workspace),m.baselineWorkspace];
+  const layouts=[{workspace:m.workspace,...m.verifier},...(m.recoveryAttempts??[])];
+  const workspaces=trackedRepairWorkspaces(m);
   if(workspaces.some(workspace=>contains(workspace,input.runtimeRoot)||contains(input.runtimeRoot,workspace)))throw Error("TRACKED_REPAIR_RUNTIME_OVERLAP");
   const sequence={...(composition?.sequence??m.sequence),executionContractDigest:composition?.executionContractDigest??pin},base=m.sequence.jobs[0]!.baseRevision;
   const stateRoot=join(dirname(input.compassPath),"self-development"),privateRoot=join(stateRoot,"tracked-repair");
+  assertTrackedBundleIsolation(layouts,[input.compassPath,stateRoot,input.runtimeRoot]);
   assertExternalRuntimePath(privateRoot,workspaces); mkdirSync(privateRoot,{recursive:true,mode:0o700});
+  if(m.integrationWorkspace){
+    assertExternalRuntimePath(input.compassPath,workspaces);
+    assertExternalRuntimePath(stateRoot,workspaces);
+    if(contains(stateRoot,m.integrationWorkspace))throw Error("TRACKED_REPAIR_RUNTIME_OVERLAP");
+  }
   const changes=input.persistence?.changeSets??new JsonFileDevelopmentChangeSetStore(join(stateRoot,"change-sets.json"));
   const key=readBoundedRuntimeFile(m.verifier.publicKeyFile,8192).toString("utf8");
   const probe=readBoundedRuntimeFile(m.probe.file,131072);
@@ -253,6 +314,50 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
     const p=loadPrepared(jobId,attempt,recoveryDigest);
     const trackedEdits={version:2,files:p.files.map(f=>({path:f.path,beforeSha256:filePins.find(p=>p.path===f.path)!.beforeSha256,afterSha256:hash(f.content)}))};
     return {prepared:p,trackedEdits,identity:attest(layouts[attempt-1]!.workspace,trackedEdits)};
+  };
+  // Always derive the signed scope from the re-attested files. A shortened
+  // stored path list must not turn a visual/platform plan into a six-check one.
+  const verificationPacket=(job:DevelopmentJob,changeSet:DevelopmentChangeSet,c:ReturnType<typeof candidate>)=>{
+    const files=[...c.prepared.files.map(f=>({path:f.path,sha256:hash(f.content),contentBase64:Buffer.from(f.content).toString("base64")})),
+      {path:m.probe.targetPath,sha256:m.probe.sha256,contentBase64:probe.toString("base64")}];
+    const plan=createDevelopmentVerificationPlan({builderId,sourceRevision:c.identity.candidateRevision,
+      artifactDigest:c.identity.artifactDigest,changedPaths:files.map(f=>f.path)});
+    if(job.phase!=="VERIFYING"||job.blockers.length||changeSet.status!=="LOCAL"||changeSet.deviceId!==builderId
+      ||changeSet.baseRevision!==base||changeSet.patchDigest!==c.identity.patchDigest
+      ||!isDeepStrictEqual(plan.changedPaths,[...changeSet.changedPaths].sort())
+      ||changeSet.evidenceDigest!==hash(JSON.stringify(c.prepared)))throw Error("TRACKED_REPAIR_CANDIDATE_BINDING_MISMATCH");
+    return {version:2,kind:"tracked-repair-verifier-request",executionContractDigest:pin,expiresAt:sequence.expiresAt,
+      request:{goalId:job.goalId,jobId:job.jobId,changeSetId:changeSet.changeSetId,builderId,baseRevision:base,sourceRevision:plan.sourceRevision,
+        artifactDigest:plan.artifactDigest,targetPath:m.targetPath,allowedUntracked:[m.probe.targetPath],trackedEdits:c.trackedEdits,requiredChecks:plan.requiredChecks},files};
+  };
+  // Called only after checking the pinned signature. The operator's signed
+  // output digests bind each result to the exact request, including its pin.
+  const assertBundle=(location:ReceiptLocation,packet:ReturnType<typeof verificationPacket>,receipt:SignedLocalVerifierReceipt)=>{
+    if(!location.githubRequestFile)return;
+    const request=readBoundedRuntimeFile(location.githubRequestFile,1048576,workspaces);
+    if(!request.equals(Buffer.from(JSON.stringify(packet)+"\n")))throw Error("TRACKED_REPAIR_REQUEST_CONFLICT");
+    const payload=receipt.payload;
+    if(!isDeepStrictEqual(payload.checks.map(c=>c.check),packet.request.requiredChecks)
+      ||!isDeepStrictEqual(packet.request.requiredChecks,bundleChecks)
+      ||Date.parse(payload.expiresAt)>Date.parse(packet.expiresAt))throw Error("TRACKED_REPAIR_BUNDLE_CHECKS_INVALID");
+    const requestSha256=hash(request);
+    const retained:Record<string,string>={};
+    for(const [name,limit] of [["github-artifact.zip",64*1024*1024],["github-upload-job.log",8*1024*1024],["github-provenance.json",16384]] as const){
+      const file=assertExternalRuntimePath(join(dirname(location.receiptFile),name),workspaces);
+      retained[name]=hash(readBoundedRuntimeFile(file,Math.min(lstatSync(file).size,limit),workspaces));
+    }
+    for(const row of payload.checks){
+      const file=join(location.receiptFile+".logs",row.check+".json");
+      const bytes=readBoundedRuntimeFile(file,32768,workspaces);
+      if(hash(bytes)!==row.outputDigest)throw Error("TRACKED_REPAIR_BUNDLE_LOG_MISMATCH");
+      const log=JSON.parse(bytes.toString("utf8"));
+      if(log.version!==1||log.kind!=="github-restricted-check-provenance"||log.check!==row.check||log.status!==row.status
+        ||row.status==="inconclusive"||log.auditedAt!==payload.issuedAt||row.recordedAt!==payload.issuedAt
+        ||log.requestSha256!==requestSha256||log.executionContractDigest!==packet.executionContractDigest
+        ||!isDeepStrictEqual(log.retainedEvidenceSha256,retained)
+        ||!isDeepStrictEqual(log.requestBinding,packet.request)||log.physicalAcceptanceVerified!==false)
+        throw Error("TRACKED_REPAIR_BUNDLE_BINDING_MISMATCH");
+    }
   };
   const recoveryContext=async(job:DevelopmentJob,attempt:number)=>{
     const history:Array<{changeSetId:string;sourceRevision:string;artifactDigest:string;receiptSha256:string;signature:string;strategyId:string;hypothesis:string}>=[];
@@ -433,37 +538,67 @@ export function createTrackedRepairRuntimeOptions(input:TrackedRepairRuntimeInpu
         const file=redPath(job.jobId),bytes=JSON.stringify(evidence);if(existsSync(file)){if(readBoundedRuntimeFile(file,8192).toString("utf8")!==bytes)throw Error("TRACKED_REPAIR_RED_RECORD_CONFLICT");}
         else writeFileSync(file,bytes,{flag:"wx",mode:0o600});return {digest:hash(bytes),issuer:"trusted-baseline-probe"};
       },
-      async verify({job,changeSet,plan}){
+      async verify({job,changeSet,plan,beforeWrite}){
         scope();const attempt=changeAttempt(job,changeSet),{receiptFile}=layouts[attempt-1]!,recovery=await recoveryContext(job,attempt);
         const c=candidate(job.jobId,attempt,recovery.digest);
         if(c.identity.candidateRevision!==plan.sourceRevision||c.identity.artifactDigest!==plan.artifactDigest
           ||hash(JSON.stringify(c.prepared))!==changeSet.evidenceDigest)throw Error("TRACKED_REPAIR_CANDIDATE_BINDING_MISMATCH");
+        const request=verificationPacket(job,changeSet,c);
+        const location=layouts[attempt-1]!;
+        if(location.githubRequestFile){
+          if(!isDeepStrictEqual(request.request.requiredChecks,bundleChecks))throw Error("TRACKED_REPAIR_BUNDLE_UNSUPPORTED_CHECKS");
+          if(!beforeWrite)throw Error("TRACKED_REPAIR_BUNDLE_ADMISSION_REQUIRED");
+          await beforeWrite();scope();
+          if(hash(readBoundedRuntimeFile(m.verifier.publicKeyFile,8192,workspaces))!==m.verifier.publicKeySha256)
+            throw Error("SIGNED_LOCAL_VERIFIER_PUBLIC_KEY_PIN_MISMATCH");
+        }
+        // Check the directory first so an atomic publication cannot be mistaken
+        // for a partial delivery between the two existence checks.
+        const published=location.githubRequestFile&&existsSync(dirname(receiptFile));
         if(!existsSync(receiptFile)){
-          const request={version:2,kind:"tracked-repair-verifier-request",executionContractDigest:pin,expiresAt:sequence.expiresAt,
-            request:{goalId:job.goalId,jobId:job.jobId,changeSetId:changeSet.changeSetId,builderId,baseRevision:base,sourceRevision:plan.sourceRevision,artifactDigest:plan.artifactDigest,
-              targetPath:m.targetPath,allowedUntracked:[m.probe.targetPath],trackedEdits:c.trackedEdits,requiredChecks:checks},
-            files:[...c.prepared.files.map(f=>({path:f.path,sha256:hash(f.content),contentBase64:Buffer.from(f.content).toString("base64")})),
-              {path:m.probe.targetPath,sha256:m.probe.sha256,contentBase64:probe.toString("base64")} ]};
-          const file=receiptFile+".request.json",bytes=JSON.stringify(request)+"\n";mkdirSync(dirname(file),{recursive:true,mode:0o700});
-          if(existsSync(file)){if(readBoundedRuntimeFile(file,1048576).toString("utf8")!==bytes)throw Error("TRACKED_REPAIR_REQUEST_CONFLICT");}
+          if(published)throw Error("TRACKED_REPAIR_BUNDLE_INCOMPLETE");
+          const file=assertExternalRuntimePath(requestPath(location),workspaces),bytes=JSON.stringify(request)+"\n";
+          if(Buffer.byteLength(bytes)>1048576)throw Error("TRACKED_REPAIR_REQUEST_TOO_LARGE");
+          mkdirSync(dirname(file),{recursive:true,mode:0o700});
+          if(existsSync(file)){if(readBoundedRuntimeFile(file,1048576,workspaces).toString("utf8")!==bytes)throw Error("TRACKED_REPAIR_REQUEST_CONFLICT");}
           else writeFileSync(file,bytes,{flag:"wx",mode:0o600});return [];
         }
         const bytes=readBoundedRuntimeFile(receiptFile,24576,workspaces),receipt=JSON.parse(bytes.toString("utf8"));
         const evidence=validateSignedLocalVerifierReceipt({receipt,publicKeyPem:key,plan,changeSet,goalId:job.goalId});
+        assertBundle(location,request,receipt);
         const consumable=plan.requiredChecks.every(check=>
           evidence.some(e=>e.check===check&&["passed","failed"].includes(e.status)))
           &&evidence.every(e=>Date.parse(e.recordedAt)>=Date.parse(changeSet.createdAt)-60000&&Date.parse(e.recordedAt)<=Date.now()+60000);
         if(m.recoveryAttempts&&consumable)writeOnce(preparedPath(job.jobId,attempt)+".receipt.json",bytes);
         return evidence;
       },
-      async acceptanceEvidence({job,changeSet,plan}){
+      async acceptanceEvidence({job,changeSet,plan,beforeWrite}){
         scope();const attempt=changeAttempt(job,changeSet),{receiptFile}=layouts[attempt-1]!,recovery=await recoveryContext(job,attempt);
         const c=candidate(job.jobId,attempt,recovery.digest);
         if(c.identity.candidateRevision!==plan.sourceRevision||c.identity.artifactDigest!==plan.artifactDigest)throw Error("TRACKED_REPAIR_ACCEPTANCE_SOURCE_CHANGED");
         const bytes=readBoundedRuntimeFile(receiptFile,24576,workspaces),receipt=JSON.parse(bytes.toString("utf8"));
         if(m.recoveryAttempts)writeOnce(preparedPath(job.jobId,attempt)+".receipt.json",bytes);
-        const evidence=validateSignedLocalVerifierReceipt({receipt,publicKeyPem:key,plan,changeSet,goalId:job.goalId});
-        if(!checks.every(check=>evidence.some(e=>e.check===check&&e.status==="passed")))throw Error("TRACKED_REPAIR_CHECKS_INCOMPLETE");
+        const packet=verificationPacket(job,changeSet,c);
+        const assertCurrent=()=>{
+          scope();
+          const evidence=validateSignedLocalVerifierReceipt({receipt,publicKeyPem:key,plan,changeSet,goalId:job.goalId});
+          assertBundle(layouts[attempt-1]!,packet,receipt);
+          if(!isDeepStrictEqual(plan.requiredChecks,packet.request.requiredChecks)||!evaluateDevelopmentVerification(plan,evidence).passed
+            ||evidence.some(e=>Date.parse(e.recordedAt)<Date.parse(changeSet.createdAt)-60000||Date.parse(e.recordedAt)>Date.now()+60000))
+            throw Error("TRACKED_REPAIR_CHECKS_INCOMPLETE");
+          if((m.integrationWorkspace||layouts[attempt-1]!.githubRequestFile)&&(!readBoundedRuntimeFile(receiptFile,24576,workspaces).equals(bytes)
+            ||hash(readBoundedRuntimeFile(m.verifier.publicKeyFile,8192,workspaces))!==m.verifier.publicKeySha256))
+            throw Error("TRACKED_REPAIR_INTEGRATION_AUTHORITY_CHANGED");
+        };
+        assertCurrent();
+        if(m.integrationWorkspace){
+          if(!beforeWrite)throw Error("TRACKED_REPAIR_INTEGRATION_ADMISSION_REQUIRED");
+          await stageTrackedIntegration(packet,m.integrationWorkspace,beforeWrite,assertCurrent);
+          const copied=attest(m.integrationWorkspace,c.trackedEdits);
+          if(copied.candidateRevision!==plan.sourceRevision||copied.patchDigest!==changeSet.patchDigest
+            ||copied.artifactDigest!==plan.artifactDigest)throw Error("TRACKED_REPAIR_INTEGRATION_MISMATCH");
+          assertCurrent();
+        }
         return job.definitionOfDone.map(criterion=>({id:job.jobId+":"+criterion.id,criterionId:criterion.id,kind:"tracked-repair-frozen-probe-and-signed-suite",
           issuer:receipt.payload.verifierId,verified:true,sourceRevision:plan.sourceRevision,artifactDigest:plan.artifactDigest,environment:m.probe.targetPath,recordedAt:new Date().toISOString()}));
       },

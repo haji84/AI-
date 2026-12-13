@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import type { CapabilityHandler } from "./capabilities.ts";
 import { BuilderRouter, type BuilderCapability } from "./builder-router.ts";
 import { configuredLocalOllamaBuilder } from "./runtime-local-ollama-builder.ts";
+import type { NodeCases } from "./local-node-cases.ts";
 import type { PreparedLocalWriteCheckpoint } from "./local-prepared-write.ts";
 import { withDevelopmentResourceAdmission } from "../gai/development-resource-admission.ts";
 import { HttpWorkerBuilderCapability, createEnvHttpWorkerBuilders } from "../gai/http-worker-builder-capability.ts";
@@ -120,7 +121,7 @@ function planCodexBuilder(
 export function createRuntimeBuilderRouter(
   env: Record<string, string | undefined> = process.env,
   fetchImpl: typeof fetch = fetch,
-  hostOptions: { preparedWrite?: PreparedLocalWriteCheckpoint; resourceAdmission?: typeof withDevelopmentResourceAdmission; beforeWrite?: () => Promise<void> } | typeof withDevelopmentResourceAdmission = {},
+  hostOptions: { preparedWrite?: PreparedLocalWriteCheckpoint; nodeCases?: NodeCases; resourceAdmission?: typeof withDevelopmentResourceAdmission; beforeWrite?: () => Promise<void> } | typeof withDevelopmentResourceAdmission = {},
 ): BuilderRouter {
   // Explicit Codex-free selection: never fall back to the 8796/8797 coding engines
   // or any potentially billable remote endpoint for this isolated Goal.

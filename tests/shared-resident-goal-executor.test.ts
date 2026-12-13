@@ -42,6 +42,43 @@ function fixture(t:import("node:test").TestContext) {
   return {...shared,get rootWrites(){return shared.rootWrites;},root,path,builds,stages,bind,setReady(){ready=true;}};
 }
 
+for(const received of [false,true])test(`shared Broker rechecks a delivered attempt once and requires independent evidence (${received})`,async t=>{
+  const {createBrokerResidentGoalScheduling}=await import("../src/orchestrator/resident-goal-scheduling.ts");
+  const {residentExecutorDecision}=await import("../src/orchestrator/resident-goal-executor.ts");
+  const f=fixture(t),{authority,runtime}=await f.bind();
+  const scheduler=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>assert.fail("no fallback")});
+  let count=0;
+  scheduler.bindShared({authority,runtimeFor:async()=>runtime,exchangeVerification:async input=>{
+    assert.equal(input.goalId,f.goalId);assert.equal(input.attempt,1);
+    assert.equal((await authority.persistence.jobs.get(input.jobId))?.phase,"VERIFYING");
+    assert.equal((await authority.read(f.goalId)).run.nextAction,"verification_wait");
+    assert.equal(++count,1);
+    if(received)f.setReady();
+    return {status:"DELIVERED_FOR_RESIDENT_CHECK"};
+  }});
+  await scheduler.schedule(residentExecutorDecision(f.goalId));
+  const snapshot=await authority.read(f.goalId);
+  assert.equal(count,1);
+  assert.equal(f.builds.length,received?4:2);
+  if(received)assert.equal(snapshot.run.phase,"COMPLETED");
+  else assert.equal(snapshot.run.nextAction,"verification_wait");
+});
+
+test("receipt delivery cannot renew a spent shared Broker dispatch budget",async t=>{
+  const {createBrokerResidentGoalScheduling}=await import("../src/orchestrator/resident-goal-scheduling.ts");
+  const {residentExecutorDecision}=await import("../src/orchestrator/resident-goal-executor.ts");
+  const f=fixture(t),{authority,runtime}=await f.bind();
+  const scheduler=createBrokerResidentGoalScheduling({authority,dispatchLocal:async()=>assert.fail("no fallback")});
+  let sent=0;
+  scheduler.bindShared({authority,runtimeFor:async()=>runtime,maxRuns:1,exchangeVerification:async()=>{
+    sent++;f.setReady();return {status:"DELIVERED_FOR_RESIDENT_CHECK"};
+  }});
+  await scheduler.schedule(residentExecutorDecision(f.goalId));
+  assert.equal(sent,1);assert.equal(f.builds.length,2);
+  assert.equal((await authority.read(f.goalId)).run.nextAction,"verification_wait");
+  assert.equal((await authority.persistence.jobs.getByGoal(f.goalId))[0]!.phase,"VERIFYING");
+});
+
 test("actual executor and existing bridge/host resume shared history and automatically execute the successor",async t=>{
   const f=fixture(t),a=await f.bind();
   const first=await executeGoal({goalId:f.goalId,context:[],...a});
@@ -49,14 +86,42 @@ test("actual executor and existing bridge/host resume shared history and automat
   assert.equal((await a.authority.persistence.jobs.getByGoal(f.goalId))[0].phase,"VERIFYING");
   // Reconstruct every store/authority/runtime; metadata is solely in encrypted shared storage.
   f.setReady();const b=await f.bind();
+  const build=f.stages.build, actions:Array<string|null>=[];
+  f.stages.build=async input=>{
+    actions.push((await b.authority.read(f.goalId)).run.nextAction);
+    return build(input);
+  };
   const second=await executeGoal({goalId:f.goalId,context:[],...b});
   assert.equal(second.reason,"goal_complete");assert.equal(f.builds.length,4);
+  assert.deepEqual(actions,["Execute accepted Goal","Execute accepted Goal"]);
   const snapshot=await b.authority.read(f.goalId),jobs=await b.authority.persistence.jobs.getByGoal(f.goalId);
   assert.equal(jobs.length,2);assert.ok(jobs.every(job=>job.phase==="COMPLETED"));
   assert.equal(snapshot.run.phase,"COMPLETED");assert.equal(snapshot.work?.status,"COMPLETED");
   assert.equal(snapshot.work?.verificationResults.length,2);assert.equal(snapshot.events.at(-1)?.type,"GOAL_COMPLETED");
   assert.equal(existsSync(f.path),false);assert.equal(existsSync(join(f.root,"self-development/jobs.json")),false);
   assert.equal(existsSync(join(f.root,"self-development/change-sets.json")),false);
+});
+
+test("restart after the first Job commits does not reuse that Job's receipt wait",async t=>{
+  const f=fixture(t);
+  await executeGoal({goalId:f.goalId,context:[],...await f.bind()});
+  f.setReady();
+  const a=await f.bind(),commit=a.authority.commit.bind(a.authority);
+  a.authority.commit=async (previous,next)=>{
+    if(next.run.nextAction==="Execute accepted Goal")throw Error("INTERRUPTED_BEFORE_SUCCESSOR");
+    await commit(previous,next);
+  };
+  await assert.rejects(executeGoal({goalId:f.goalId,context:[],...a}),/INTERRUPTED_BEFORE_SUCCESSOR/);
+  const b=await f.bind();
+  assert.equal((await b.authority.persistence.jobs.getByGoal(f.goalId))[0].phase,"COMPLETED");
+  assert.equal((await b.authority.read(f.goalId)).run.nextAction,"verification_wait");
+  const build=f.stages.build;
+  f.stages.build=async input=>{
+    assert.equal((await b.authority.read(f.goalId)).run.nextAction,"Execute accepted Goal");
+    return build(input);
+  };
+  assert.equal((await executeGoal({goalId:f.goalId,context:[],...b})).reason,"goal_complete");
+  assert.equal(f.builds.length,4);
 });
 
 function setRun(f:ReturnType<typeof fixture>,patch:Partial<WorkRunState>){
@@ -153,6 +218,23 @@ async function pauseThroughOwnerCas(f:ReturnType<typeof fixture>,authority:Await
   assert.equal(await owner.compareAndSwapCheckpoint(current,next,f.lease),true);
   return next;
 }
+
+test("pausing a restarted verifier retains the last durable wait until a new outcome is committed",async t=>{
+  const f=fixture(t);
+  assert.equal((await executeGoal({goalId:f.goalId,context:[],...await f.bind()})).reason,"verification_wait");
+  const resumed=await f.bind();
+  f.stages.verify=async()=>{
+    await pauseThroughOwnerCas(f,resumed.authority);
+    return [];
+  };
+  const result=await executeGoal({goalId:f.goalId,context:[],...resumed});
+  assert.equal(result.reason,"paused");
+  const snapshot=await resumed.authority.read(f.goalId);
+  assert.equal(snapshot.control.status,"PAUSED");
+  assert.equal(snapshot.run.nextAction,"verification_wait");
+  assert.equal((await resumed.authority.persistence.jobs.getByGoal(f.goalId))[0].phase,"VERIFYING");
+  assert.equal(f.builds.length,2);
+});
 
 for(const point of ["change-set","job-transition","new-job","change-set-cas"] as const)
 test(`selected persistence rejects ${point} mutation after an independent owner pause CAS`,async t=>{

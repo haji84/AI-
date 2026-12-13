@@ -3,7 +3,7 @@ import { jarvisBrokerFetch, requireJarvisOwner } from "../broker.ts";
 
 export async function POST(request: Request) {
   if (!(await requireJarvisOwner())) return NextResponse.json({ message: "オーナー認証が必要です" }, { status: 401 });
-  const payload = await request.json().catch(() => null) as { text?: unknown; idempotencyKey?: unknown; goalHint?: unknown; goalContract?: unknown; requirementReferenceId?: unknown; requirement?: unknown; afterGoalId?: unknown; taskScopeId?: unknown; expiresAt?: unknown; workKind?: unknown; refreshResearch?: unknown } | null;
+  const payload = await request.json().catch(() => null) as { text?: unknown; idempotencyKey?: unknown; goalHint?: unknown; goalTarget?: unknown; goalContract?: unknown; requirementReferenceId?: unknown; requirement?: unknown; afterGoalId?: unknown; taskScopeId?: unknown; expiresAt?: unknown; workKind?: unknown; refreshResearch?: unknown } | null;
   const text = typeof payload?.text === "string" ? payload.text.trim() : "";
   if (!text) return NextResponse.json({ message: "仕事の内容を入力してください" }, { status: 400 });
   const idempotencyKey = typeof payload?.idempotencyKey === "string" ? payload.idempotencyKey.trim() : undefined;
@@ -13,6 +13,9 @@ export async function POST(request: Request) {
   if ((payload && Object.hasOwn(payload, "workKind") && !successor)
     || (refreshProvided && (!successor || payload.workKind !== "owner-public-research" || payload.refreshResearch !== true))) {
     return NextResponse.json({ message: "NEXT_WORK_INVALID" }, { status: 400 });
+  }
+  if (payload && Object.hasOwn(payload, "goalTarget")) {
+    return NextResponse.json({ accepted: false, message: "設計ボードの専用受付を使用してください。" }, { status: 400 });
   }
   const bodyForBroker = successor
     ? {

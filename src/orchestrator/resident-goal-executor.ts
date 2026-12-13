@@ -57,9 +57,28 @@ export async function executeGoal(input: {
       }
       if(Date.now()<Date.parse(current.resourceWait.retryAt))return idle("resource_retry_not_due");
     }
-    if(!await writeRun({phase:"RUNNING",nextAction:"Execute accepted Goal",blockers:[]}))return idle("canonical_authority_stopped");
+    if(!await writeRun({phase:"RUNNING",nextAction:current.nextAction === 'verification_wait' ? current.nextAction : 'Execute accepted Goal',blockers:[]}))return idle("canonical_authority_stopped");
     const adapter=new CompassGoalExecutionAdapter(authority.authorityPath,{}, {},{runtime:input.runtime,writer,authority});
-    const result=await new GoalControllerExecutionBridge(adapter).executeUntilGoalTerminal(decision,{maxRuns:input.maxRuns??12,context:input.context});
+    // A restart may pause on the same receipt or start after a completed
+    // Job's commit. Consult durable Jobs before carrying a wait into a build.
+    let waiting=current.nextAction==="verification_wait";
+    const bridge=new GoalControllerExecutionBridge({
+      async run(id,options){
+        if(waiting){
+          const jobs=await authority.persistence.jobs.getByGoal(id);
+          if(jobs.length&&!jobs.some(job=>job.phase==="VERIFYING")){
+            if(!await writeRun({nextAction:"Execute accepted Goal"})){
+              const stopped=await authority.read(id);
+              return {cycles:[],stopReason:stopped.control.status==="PAUSED"?"paused":
+                stopped.run.phase==="HUMAN_GATE"?"approval_required":"blocked"};
+            }
+            waiting=false;
+          }
+        }
+        return adapter.run(id,options);
+      },
+    });
+    const result=await bridge.executeUntilGoalTerminal(decision,{maxRuns:input.maxRuns??12,context:input.context});
     if(result.reason==="paused")return result;
     if(result.reason==="goal_continuation_budget_exhausted"){
       const latest=await authority.read(goalId);

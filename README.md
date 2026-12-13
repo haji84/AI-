@@ -5,6 +5,18 @@ organization.
 
 [スマホのChatGPTからGORIQに分類を頼む](docs/evidence/1984-classification-job/GITHUB_REQUESTS.md#スマホのchatgptから頼む)
 
+### GORIQにコードの開発を頼む
+
+GORIQの「新規開発」画面（`/jarvis/new-development`）で作りたいものを相談し、設計ボードにGoal・仕様・設計・技術・完了条件を記入する。例えば「一覧の絞り込みを追加して」と頼み、完了条件に「該当する項目だけが表示される」「条件を消すと全件に戻る」と1行ずつ書く。内容を確定して「開発開始」を押すと、同じ画面で受付、実行の予約、停止理由を確認できる。
+
+実行には、その端末で利用を認めたBuilderが必要になる。変更候補が保存されたら「変更ファイルと検証記録を確認」で対象ファイルと候補に対応する検証結果を読める。
+
+ローカルの新規関数を試す場合、端末管理者が既存のOllama専用設定で、本体と別の作業ツリー（detached HEAD）、インストール済みのモデル、作成を許可するソース1件を指定する。文字列を受け取り文字列を返す関数には、ホストの `GORIQ_LOCAL_NODE_CASES_JSON` に `goalDigest`、`baseRevision`、`sourcePath`、`testPath`、`exportName`、`cases` を固定する。`cases` は入力と期待値の組の配列。ソースは `src/` 以下の新規 `.ts` または `.mjs`、テストは `tests/` 直下の新規 `.test.mjs` を使う。
+
+実装前に別プロセスでテストの失敗を確認し、生成後にソースとテストの両方をハッシュで照合する。「独立検証の証拠待ち」では同じ候補を保持する。正式受入には対象ファイルに応じた独立検証と署名が必要になる。
+
+既存ファイルをまとめて直す場合は、[複数ファイルの独立検証とローカル組み込み](docs/evidence/1944-practical-delivery/README.md#tracked-integration)を使う。対象とテストを固定しておけば、署名が届いたあとに同じJobで組み込みまで進められる。
+
 ## Operating model
 JARVIS/AI Company follows the goal-directed autonomous development protocol in `AGENTS.md`: Goal Controller/decomposition drives discovery, planning, capability routing, implementation, testing, verification, autonomous recovery, Goal-progress evaluation, and write-back. ChatGPT/Work, Codex, local models, code engines, and future providers are replaceable capabilities rather than fixed owners of planning or implementation. GitHub remains repository governance state and GitHub Actions provides deterministic quality evidence. Human approval remains mandatory for approval-scoped and non-bypassable actions.
 

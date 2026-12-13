@@ -122,6 +122,7 @@ export function assertIntakeReplayMatches(decision: GoalControllerDecision, inta
     || (decision.resolution.kind === "NO_GOAL" && intake.goalHint === accepted.goalHint)
     || intake.goalHint === decision.goalId || intake.goalHint === decision.resolution.goal?.goal.title;
   if (intake.text !== accepted.text || !sameTarget
+    || isConfirmedDesign(intake) !== isConfirmedDesign(accepted)
     || publicResearchIntakeDigest(intake) !== publicResearchIntakeDigest(accepted)
     || JSON.stringify(intake.goalContract ?? null) !== JSON.stringify(accepted.goalContract ?? null)) {
     throw new Error("INTAKE_IDEMPOTENCY_CONFLICT");
@@ -146,6 +147,10 @@ export function publicResearchIntakeDigest(intake: NormalizedIntake): string | n
 function isOwnerMaterialIntake(intake: NormalizedIntake): boolean {
   return intake.source === "jarvis" && intake.sourceContext.ownerMaterialIntake === true
     && isArtifactWorkRequest(intake.text);
+}
+
+export function isConfirmedDesign(intake: NormalizedIntake): boolean {
+  return intake.source === "jarvis" && !!intake.goalContract && intake.sourceContext.confirmedDevelopmentDesign === true;
 }
 
 export class OwnerMaterialGoalConflict extends Error {
@@ -201,6 +206,16 @@ export class GoalResolver {
       return { kind: "NO_GOAL", intent, intake, reason: "informational_intent" };
     }
     const active = await this.registry.listActive();
+    if (isConfirmedDesign(intake)) {
+      const current = active[0];
+      if (!current) return { kind: "NEW_GOAL", intent, intake, reason: "confirmed_development_design" };
+      if (current.goal.description !== intake.text
+        || JSON.stringify(current.goal.successCriteria) !== JSON.stringify(intake.goalContract!.successCriteria)
+        || JSON.stringify(current.goal.constraints) !== JSON.stringify(intake.goalContract!.constraints)) {
+        throw new OwnerMaterialGoalConflict(current.goalId);
+      }
+      return { kind: "EXISTING_GOAL", intent, intake, goal: current, reason: "exact_confirmed_development_design" };
+    }
     const hinted = intake.goalHint
       ? active.find((entry) => entry.goalId === intake.goalHint || entry.goal.title === intake.goalHint)
       : undefined;

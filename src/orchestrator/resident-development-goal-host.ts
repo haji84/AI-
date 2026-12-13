@@ -62,8 +62,8 @@ export interface ResidentDevelopmentStages {
   build(input: { job: DevelopmentJob; goal: Goal; context: ContextItem[]; workItemId: string; beforeWrite?: () => Promise<void> }): Promise<DevelopmentChangeSet>;
   /** Optional independent RED attestation. The Builder cannot declare its own test failure. */
   verifyRed?(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; goal: Goal; context: ContextItem[] }): Promise<{ digest: string; issuer: string }>;
-  verify(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; plan: DevelopmentVerificationPlan; goal: Goal; context: ContextItem[] }): Promise<DevelopmentVerificationEvidence[]>;
-  acceptanceEvidence?(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; plan: DevelopmentVerificationPlan; goal: Goal; context: ContextItem[] }): Promise<DevelopmentEvidence[]>;
+  verify(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; plan: DevelopmentVerificationPlan; goal: Goal; context: ContextItem[]; beforeWrite?: () => Promise<void> }): Promise<DevelopmentVerificationEvidence[]>;
+  acceptanceEvidence?(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; plan: DevelopmentVerificationPlan; goal: Goal; context: ContextItem[]; beforeWrite?: () => Promise<void> }): Promise<DevelopmentEvidence[]>;
   releaseState(input: { job: DevelopmentJob; changeSet: DevelopmentChangeSet; goal: Goal; context: ContextItem[] }): Promise<ResidentDevelopmentReleaseState>;
   executeRelease?(action: string, input: { operationId: string; job: DevelopmentJob; changeSet: DevelopmentChangeSet; goal: Goal; context: ContextItem[] }): Promise<void>;
 }
@@ -451,7 +451,8 @@ export class ResidentDevelopmentGoalHost {
     let localEvidence: DevelopmentEvidence[] = [];
     if (changeSet.status === "LOCAL") {
       await admit("verify");
-      const evidence = await this.stages.verify({ job, changeSet, plan: verificationPlan, goal: input.goal, context: input.context });
+      const evidence = await this.stages.verify({ job, changeSet, plan: verificationPlan, goal: input.goal, context: input.context,
+        beforeWrite: () => admit("verify") });
       await admit("commit");
       if (sequence && evidence.some(item => Date.parse(item.recordedAt) < Date.parse(changeSet!.createdAt) - 60_000
         || Date.parse(item.recordedAt) > Date.now() + 60_000)) {
@@ -504,7 +505,8 @@ export class ResidentDevelopmentGoalHost {
         if (recovery) return report(false, `verification_recovery:${recovery.action}:${signature}`);
       }
       await admit("acceptance");
-      const acceptanceEvidence = await this.stages.acceptanceEvidence?.({ job, changeSet, plan: verificationPlan, goal: input.goal, context: input.context }) ?? [];
+      const acceptanceEvidence = await this.stages.acceptanceEvidence?.({ job, changeSet, plan: verificationPlan, goal: input.goal, context: input.context,
+        beforeWrite: () => admit("commit") }) ?? [];
       await admit("commit");
       const invalidAcceptance = acceptanceEvidence.filter((item) =>
         !job!.definitionOfDone.some((criterion) => criterion.id === item.criterionId)
