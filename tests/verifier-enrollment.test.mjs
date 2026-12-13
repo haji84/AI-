@@ -120,7 +120,9 @@ test("pinned Mac transfers exactly the public key once, never an envelope or pri
   };
   const send=bytes=>deliverOnce({role:"pin",bytes,requestSha256:hash(bytes),from:grant.operatorDevice,to:grant.builderDevice,
     journal:join(root,"send"),workspaces:[join(root,"repo")],assertCurrent:async()=>{},transport,expiresAt:grant.expiresAt});
-  for(const bytes of [Buffer.from("-----BEGIN PRIVATE KEY-----"),Buffer.concat([publicBytes,publicBytes]),Buffer.from("envelope")])
+  const invalidBody=Buffer.from(publicBytes);
+  invalidBody.fill(0,30,52);
+  for(const bytes of [Buffer.alloc(publicBytes.length),invalidBody,Buffer.concat([publicBytes,publicBytes]),Buffer.from("envelope")])
     await assert.rejects(send(bytes));
   assert.equal(calls.length,0);
   assert.equal((await send(publicBytes)).reused,false);
