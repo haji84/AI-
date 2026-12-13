@@ -801,6 +801,14 @@ test("device exchange refuses stale work, missing current approval, consumed att
   assert.equal(count,3);assert.equal(calls.length,0);assert.equal(existsSync(outputDirectory),false);
 });
 
+test("inbox is not a trusted request, evidence or pin directory",async t=>{
+  const {exchangeOnBuilder,input,calls}=await deviceExchangeFixture(t);
+  for (const name of ["requestFile","outputDirectory","publicKeyFile"]) {
+    await assert.rejects(exchangeOnBuilder({...input,[name]:join(input.inbox,"untrusted")}),/INSIDE_CANDIDATE/);
+  }
+  assert.equal(calls.length,0);
+});
+
 test("device exchange cannot publish if approval is withdrawn while waiting",async t=>{
   const {exchangeOnBuilder,input,snapshot,bytes,calls,outputDirectory,incoming}=await deviceExchangeFixture(t);
   await exchangeOnBuilder(input);

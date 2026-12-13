@@ -101,8 +101,9 @@ function prepare(input, operator) {
   assert.ok(workspaces.length && workspaces.every(p => typeof p === "string" && p && resolve(p) === (process.platform==="win32"?p.replaceAll("/","\\"):p)), denied);
   const verify = guard({ ...input, scope, operator });
   const incoming = assertExternalRuntimePath(join(input.inbox, transferName(operator ? "request" : "reply",scope.requestSha256)),workspaces);
-  const request = assertExternalRuntimePath(input.requestFile,workspaces);
-  const output = assertExternalRuntimePath(input.outputDirectory,workspaces);
+  const privateLocations = [...workspaces, dirname(incoming)];
+  const request = assertExternalRuntimePath(input.requestFile,privateLocations);
+  const output = assertExternalRuntimePath(input.outputDirectory,privateLocations);
   // Neither the OS inbox nor the journal is an operator-owned publication directory.
   for(const p of [incoming,request])assertExternalRuntimePath(p,[output]);
   assert.notEqual(incoming,request,denied);
@@ -151,7 +152,7 @@ export async function exchangeOnBuilder(input) {
   await verify();
   const requestBytes = readBoundedRuntimeFile(request,1048576,workspaces);
   const packet = checkPacket(requestBytes,scope);
-  const keyFile = assertExternalRuntimePath(input.publicKeyFile,[...workspaces,output]);
+  const keyFile = assertExternalRuntimePath(input.publicKeyFile,[...workspaces,output,dirname(incoming)]);
   const publicKeyPem = readBoundedRuntimeFile(keyFile,8192).toString("utf8");
   const assertCurrent = async () => {
     await verify(packet);

@@ -51,17 +51,19 @@ const data = (bytes, maximum = 1024 * 1024) => {
 };
 const providers = new WeakMap();
 
-function ghTransport(path, { maxBytes }) {
+function ghTransport(path, { maxBytes, operatorTool }) {
   const pinnedTool = "/opt/homebrew/bin/gh";
   if (!existsSync(pinnedTool) || !statSync(pinnedTool).isFile()) throw Error("GITHUB_VERIFIER_EXISTING_AUTH_TOOL_UNAVAILABLE");
   const executable = realpathSync(pinnedTool);
+  if (operatorTool) assert.equal(executable,operatorTool,"GITHUB_VERIFIER_AUTH_TOOL_CHANGED");
   assert.ok(executable.startsWith("/opt/homebrew/") && basename(executable) === "gh", "GITHUB_VERIFIER_AUTH_TOOL_UNTRUSTED");
   try {
     // Existing host authentication only. No login, token output, shell, pager,
     // candidate cwd, caller URL, write API, or credential-bearing arguments.
     return execFileSync(executable, ["api", "--hostname", "github.com", "--method", "GET", path], {
       cwd: homedir(), windowsHide: true, timeout: 30000, maxBuffer: maxBytes,
-      env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_DEBUG: "", GH_PAGER: "cat", PAGER: "cat" },
+      env: { ...(operatorTool ? {HOME:homedir(),PATH:"/usr/bin:/bin"} : process.env),
+        GH_PROMPT_DISABLED: "1", GH_DEBUG: "", GH_PAGER: "cat", PAGER: "cat" },
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
@@ -193,7 +195,8 @@ export function validateRequest(requestBytes) {
   const packet = data(requestBytes), edits = validateTrackedTransferPacket(packet);
   assert.ok(JSON.stringify(packet.request.requiredChecks) === JSON.stringify(CHECKS), "GITHUB_VERIFIER_SCOPE_MISMATCH");
   // Preserve historical proof schemas. New transport tooling is also off limits.
-  const tools = [...PROTECTED, ...GENERATED, "scripts/jarvis-verifier-taildrop.mjs", "scripts/jarvis-verifier-device-exchange.mjs"];
+  const tools = [...PROTECTED, ...GENERATED, "scripts/jarvis-verifier-taildrop.mjs", "scripts/jarvis-verifier-device-exchange.mjs",
+    "scripts/jarvis-verifier-enrollment.mjs", "scripts/goriq-mac-private-dashboard-native.mjs"];
   assert.ok(packet.files.every(file => !tools.includes(file.path)), "GITHUB_VERIFIER_TOOL_EDIT_REJECTED");
   const plan = createDevelopmentVerificationPlan({ builderId: packet.request.builderId, sourceRevision: packet.request.sourceRevision,
     artifactDigest: packet.request.artifactDigest, changedPaths: packet.files.map(file => file.path) });
@@ -620,6 +623,16 @@ async function operatorCLI(configPath, assertCurrent, expectedConfigSha256) {
   assert.ok(Object.keys(config).sort().join(",") === "outputDirectory,pins,privateKeyFile,requestFile,workspaces"
     && Array.isArray(config.workspaces) && config.workspaces.length <= 8 && config.workspaces.every(isAbsolute), "GITHUB_VERIFIER_OPERATOR_CONFIG_INVALID");
   const workspaces = [process.cwd(), ...config.workspaces];
+  const { pathGuard } = await import("./goriq-mac-private-dashboard-native.mjs");
+  const { checkMacTools } = await import("./jarvis-verifier-enrollment.mjs");
+  const operatorTool = checkMacTools();
+  const checkCustody = async () => {
+    assert.equal(checkMacTools(),operatorTool,"GITHUB_VERIFIER_AUTH_TOOL_CHANGED");
+    // Check effective ownership and ACLs up the complete path, including
+    // before release. A mode-0600 key under a writable parent is not isolated.
+    await pathGuard(config.privateKeyFile,{secret:true});
+    for (const file of [configFile,config.requestFile,dirname(config.outputDirectory)]) await pathGuard(file);
+  };
   const checkPaths = () => {
     for (const file of [configFile, config.requestFile, config.privateKeyFile, config.outputDirectory]) assertExternalRuntimePath(file, workspaces);
     for (const directory of [dirname(configFile), dirname(config.outputDirectory)]) {
@@ -628,15 +641,18 @@ async function operatorCLI(configPath, assertCurrent, expectedConfigSha256) {
     const info = lstatSync(configFile); assert.ok(info.uid === process.getuid() && !(info.mode & 0o022), "GITHUB_VERIFIER_OPERATOR_CONFIG_UNSAFE");
   };
   checkPaths();
+  await checkCustody();
   const requestBytes = readBoundedRuntimeFile(config.requestFile, 1024 * 1024, workspaces);
   const recheck = async () => {
+    await checkCustody();
     await requireCurrent(assertCurrent);
     checkPaths();
     assert.ok(readBoundedRuntimeFile(configFile, 65536, workspaces).equals(configBytes)
       && readBoundedRuntimeFile(config.requestFile, 1024 * 1024, workspaces).equals(requestBytes), "GITHUB_VERIFIER_OPERATOR_CONFIG_MISMATCH");
     validatePins(requestBytes, config.pins, new Date());
   };
-  const result = await auditGitHubEvidence({ requestBytes, pins: config.pins, provider: createGitHubVerifierProvider() }, { beforeSign: recheck,
+  const provider = createGitHubVerifierProvider({transport:(path,options)=>ghTransport(path,{...options,operatorTool})});
+  const result = await auditGitHubEvidence({ requestBytes, pins: config.pins, provider }, { beforeSign: recheck,
     existing: readExistingGitHubVerifierReceipt(config.outputDirectory, workspaces), signerTransport: {
       publicKeyPem: config.pins.publicKeyPem,
       sign: bytes => {

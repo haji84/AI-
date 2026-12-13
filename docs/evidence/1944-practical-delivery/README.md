@@ -68,7 +68,24 @@ bindBrokerResidentAuthority({
 
 この構成例は有効化の証拠にならない。設定を外すと従来のファイル監視経路を使用する。停止するときは既存の権限を停止し、依頼、署名、試行、転送記録を保存する。
 
-## Current activation boundary
+## Dedicated Mac enrollment
+
+今回の限定承認は [#1984 の着手記録](https://github.com/haji84/AI-/issues/1984#issuecomment-7674457345) で追跡する。実証は1 Job、最大2候補、開始から2時間以内、専用鍵1組、追加API料金0円、配備なし。過去の承認の再利用、作業の再開や端末変更による期限の延長は行わない。公開記録や環境変数には権限を与える効力がない。
+
+1. 独立管理者が [Macの標準ユーザー](https://support.apple.com/guide/mac-help/add-a-user-or-group-mchl3e281fc9/mac) と、開発用Builder・ランナーの実効UIDを確認する。署名者用のログイン環境には開発者から書き換えられない審査済みのコード、Node、GitHub CLI、既存の読み取り認証、既存の端末間転送が必要。共有ランナーや開発者のアカウントに鍵を置かない。Macの署名者として以下の読み取り検査を行える。3つの数値はホスト側で独立に確認したUIDとする。
+
+```sh
+node scripts/jarvis-verifier-enrollment.mjs --check-only "$operatorUid" "$builderUid" "$runnerUid"
+```
+
+2. 既存の信頼済みホストから同モジュールを呼ぶ。共通引数は `{ stores, authorityPath, workspaces, grant, assertApproved, signal }`。認証済みCoordinatorの `GitHubFencedCheckpointStores` に既存のGoalと変更履歴が取り込まれ、両端で同じ停止指示・試行履歴・予算を読めること。認証済みの初期取り込みが無い場合はここで止める。この処理は共有ブランチ、認証鍵、権限を新設しない。
+3. `grant` は既存の承認記録のURLを示す `approval`、`taskScopeId`（`issue:1984`）、`goalId`、`goalDigest`、`runId`、`notBefore`、`expiresAt`、`verifierId`、`operatorUid`、`builderUid`、`runnerUid`、両端の `operatorDevice` と `builderDevice`、制限値 `maxJobs=1, maxCandidates=2, keyPairs=1, additionalApiYen=0, deploy=false` を含む。時刻はミリ秒付きUTC。ホストは `assertApproved({ scope, operation, publicKeySha256 })` で現行の承認原本、UID・端末・実行環境、残予算、対象操作、登録時の指紋の一致を再確認する。不明な場合は例外で拒否し、確認成功時のみ非同期で `undefined` を返す。
+4. 実Job開始前にMacで `enrollMacVerifier` を1回実行。専用ホーム内の `.goriq-signer-<承認URLのSHA-256>/operator.pem` にのみ秘密鍵を作成する。既存スロットや中断跡があれば再作成しない。公開鍵だけを送る。送信が不明なら受信側と照合し、記録を削除せず保留する。
+5. Macから独立した認証経路で受け取った公開鍵指紋をZBookで確認し、共通引数に `inbox`、`publicKeyFile`、`approvedPublicKeySha256` を加えて `registerVerifierPin` を呼ぶ。受信ファイル名や同梱情報から指紋を決めない。返された2項目を既存マニフェストの `verifier` に設定し、上記の端末間転送と署名処理に同じ承認範囲を適用する。受信フォルダーに鍵の登録先、依頼の原本、出力先を置かない。
+
+CLIの事前検査は鍵の作成・署名を行わない。鍵を登録しただけではJobを開始・承認できない。権限停止時は既存の実行制御で停止し、登録と転送の証跡を保持する。
+
+## Historical activation boundary (expired)
 
 The new Mac signer/public pin and optional isolated test authentication remain **HUMAN_APPROVAL_PENDING**. No genuine signer was provisioned or read, no new credential or service was activated, and no GORIQ model candidate has been produced in this phase. The requested limited scope expires2026-11-28T14:59:59Z, at most2 Jobs and2 candidates per Job, preserving existing spent budgets and all older stops.
 

@@ -2,7 +2,7 @@
 // credential management or broad inbox reads. A send acknowledgement is not acceptance.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
@@ -37,7 +37,7 @@ function destination(cli, host, peer, role) {
   const me = state.Self;
   const match = (device, pin, os) => device && typeof device.ID === "string" && device.ID.length > 0
     && sha(device.ID) === pin && device.OS === os && device.Online === true && !device.Tags?.length;
-  const returning = role === "reply";
+  const returning = role === "reply" || role === "pin";
   assert.ok(state.BackendState === "Running" && match(me, host, returning ? "macOS" : "windows")
     && Number.isSafeInteger(me.UserID) && me.UserID > 0, REFUSED);
   const devices = Object.values(state.Peer);
@@ -50,8 +50,21 @@ function destination(cli, host, peer, role) {
   return ips[0] + ":";
 }
 
+export function checkVerifierPeer(from, to, role) {
+  assert.ok(["request","reply","pin"].includes(role), REFUSED);
+  destination(installedClient(), from, to, role);
+}
+
+export function assertVerifierPublicKey(bytes) {
+  // No arbitrary envelope, private key, extra PEM block, or trailing data.
+  assert.ok(Buffer.isBuffer(bytes) && bytes.length === 113 && bytes.toString("ascii").startsWith("-----BEGIN PUBLIC KEY-----\n"), REFUSED);
+  const key = createPublicKey(bytes);
+  assert.ok(key.asymmetricKeyType === "ed25519" && bytes.equals(Buffer.from(key.export({format:"pem",type:"spki"}))), REFUSED);
+}
+
 export function transferName(role, digest) {
-  assert.ok(valid(digest) && ["probe","request","reply"].includes(role), REFUSED);
+  assert.ok(valid(digest) && ["probe","request","reply","pin"].includes(role), REFUSED);
+  if (role === "pin") return "goriq-pin-" + digest + ".pem";
   return "goriq-" + role + "-" + digest + (role === "reply" ? ".bin" : ".json");
 }
 
@@ -62,6 +75,7 @@ export async function deliverOnce({ role, bytes, requestSha256, from, to, journa
   assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= (role === "reply" ? 100 : 1) * 1024 * 1024
     && typeof assertCurrent === "function" && Array.isArray(workspaces), REFUSED);
   const body = Buffer.from(bytes), digest = sha(body);
+  if (role === "pin") assertVerifierPublicKey(body);
   if (role !== "reply") assert.equal(digest, requestSha256, REFUSED);
   const intent = assertExternalRuntimePath(journal, workspaces);
   const saved = assertExternalRuntimePath(journal + ".sent", workspaces);
