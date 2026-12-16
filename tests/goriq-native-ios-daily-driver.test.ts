@@ -48,5 +48,6 @@ test("iOS history uses the owner session and isolates choices and corrections fr
   assert.match(read, /request == historyRequest, owner.isEnrolled/);
   assert.doesNotMatch(read, /UserDefaults|startPolling|submit\(/);
   assert.match(app, /history.choices[\s\S]*work.requirements/);
+  assert.match(app, /work.blocked && work.phase != "COMPLETED"[\s\S]*承認期限切れ[\s\S]*一時停止中[\s\S]*"実行保留中"[\s\S]*!work.blockers.isEmpty/);
   assert.match(app, /phase == .background \{ daily.closeHistory/);
 });

@@ -69,7 +69,16 @@ struct DailyDriverView: View {
                                     Text(item.statement)
                                     Text("\(item.recordedAt) · \(item.id)").font(.caption)
                                 }
-                                if work.blocked { Text(work.blockers.joined(separator: " / ")).foregroundStyle(.orange) }
+                                if !work.current {
+                                    Text("過去の案件は閲覧のみです。")
+                                } else if work.blocked && work.phase != "COMPLETED" {
+                                    Text(work.hold ? "承認期限切れのため実行保留中" :
+                                         work.paused ? "一時停止中" : "実行保留中")
+                                        .foregroundStyle(.orange)
+                                }
+                                if !work.blockers.isEmpty {
+                                    Text(work.blockers.joined(separator: " / ")).foregroundStyle(.orange)
+                                }
                                 Text("\(work.runId) · \(work.matchedAt)").font(.caption)
                                 Button("同じ案件を再取得") { daily.openHistory(owner: owner, goalHint: work.goalId) }
                             }

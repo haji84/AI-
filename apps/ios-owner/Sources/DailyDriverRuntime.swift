@@ -11,7 +11,7 @@ struct YesterdayHistory: Decodable {
     struct Work: Decodable {
         let goalId, title, phase, revision, runId, matchedAt: String
         let nextAction: String?
-        let current, blocked: Bool
+        let current, blocked, paused, hold: Bool
         let requirements: [Requirement]
         let blockers: [String]
     }
