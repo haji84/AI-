@@ -1,5 +1,10 @@
 import { decodeChatComment, type PersistedChatMessage } from "./chat-memory.ts";
 
+export function isOwnerChatIssue(repository: string, issue: { user?: { login?: string }; pull_request?: unknown }) {
+  const login = issue.user?.login;
+  return !issue.pull_request && typeof login === "string" && !!login && login.toLowerCase() === repository.split("/")[0].toLowerCase();
+}
+
 // The role inside a comment is user-supplied. Only the configured repository
 // owner's posts can represent the owner in search or supersede a decision.
 export async function readChatHistory(repository: string, id: number, fetchPage: (url: string) => Promise<Response>) {

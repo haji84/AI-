@@ -1,6 +1,7 @@
 import { rankMemory } from "../gai/memory-search.ts";
 
 export type ChatMemory = {
+  correctionSources?: Pick<PersistedChatMessage, "id" | "createdAt" | "text">[];
   decisions: string[];
   constraints: string[];
   unfinished: string[];
@@ -149,6 +150,16 @@ export function evolveMemory(meta: ConversationMeta, message: PersistedChatMessa
 
 export function withPendingOwnerFallback(meta: ConversationMeta, message: PersistedChatMessage): ConversationMeta {
   const next = evolveMemory(meta, message);
+  // Acknowledgement clears the dispatch payload. Keep a minimal source for
+  // body-only corrections, without retaining attachments or scheduling a retry.
+  const item = fact(message.text);
+  if (message.role === "owner" && item?.correction) {
+    const prior = next.memory.correctionSources ?? [];
+    next.memory.correctionSources = [
+      { id: message.id, text: message.text.trim(), createdAt: message.createdAt },
+      ...prior.filter(x => fact(x.text)?.topic !== item.topic),
+    ].slice(0, 16);
+  }
   return {
     ...next,
     githubBridge: {
@@ -161,9 +172,18 @@ export function withPendingOwnerFallback(meta: ConversationMeta, message: Persis
 export function mergePendingOwnerFallback(meta: ConversationMeta, messages: PersistedChatMessage[]): PersistedChatMessage[] {
   const bridge = normalizedGithubBridge(meta);
   const fallback = bridge.pendingOwnerPayload;
-  if (!fallback || fallback.role !== "owner" || !fallback.id || !fallback.text || !fallback.createdAt) return messages;
-  if (messages.some((message) => message.id === fallback.id)) return messages;
-  return [...messages, fallback].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const known = new Set(messages.filter(m => m.role === "owner").map(m => m.id));
+  const extra: PersistedChatMessage[] = [];
+  if (fallback?.role === "owner" && fallback.id && fallback.text && fallback.createdAt && !known.has(fallback.id)) {
+    extra.push(fallback);
+    known.add(fallback.id);
+  }
+  for (const source of (meta.memory.correctionSources ?? []).slice().reverse()) {
+    if (known.has(source.id)) continue;
+    extra.push({ ...source, role: "owner" });
+    known.add(source.id);
+  }
+  return extra.length ? [...messages, ...extra].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : messages;
 }
 
 export function encodeConversationBody(meta: ConversationMeta): string {
@@ -196,6 +216,14 @@ export function decodeConversationBody(body: string | null | undefined): Convers
       pinned: value.pinned === true,
       project: typeof value.project === "string" && value.project.trim() ? value.project.trim().slice(0, 80) : null,
       memory: {
+        ...(Array.isArray(value.memory?.correctionSources) ? {
+          correctionSources: value.memory.correctionSources.slice(0, 16).flatMap(source => {
+            if (typeof source?.text !== "string" || !fact(source.text)?.correction ||
+                typeof source.id !== "string" || !source.id || source.id.length > 128 ||
+                typeof source.createdAt !== "string" || !Number.isFinite(Date.parse(source.createdAt))) return [];
+            return [{ id: source.id, createdAt: source.createdAt, text: source.text.trim() }];
+          }),
+        } : {}),
         decisions: Array.isArray(value.memory?.decisions) ? value.memory!.decisions.filter((x): x is string => typeof x === "string").slice(0, 16) : base.memory.decisions,
         constraints: Array.isArray(value.memory?.constraints) ? value.memory!.constraints.filter((x): x is string => typeof x === "string").slice(0, 16) : base.memory.constraints,
         unfinished: Array.isArray(value.memory?.unfinished) ? value.memory!.unfinished.filter((x): x is string => typeof x === "string").slice(0, 16) : base.memory.unfinished,

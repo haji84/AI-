@@ -14609,11 +14609,14 @@ Owner instruction 2026-09-23, Issue #1216. Full normative integration contract: 
     "src/gai/memory-integration.ts",
     "src/app/chat-memory.ts",
     "src/app/CommandChat.tsx",
-    "src/gai/memory-search.ts"
+    "src/gai/memory-search.ts",
+    "src/gai/cognitive-core.ts",
+    "src/gai/cognitive-learning.ts"
   ],
   "test_refs": [
     "tests/gai-memory-v11.test.ts",
-    "tests/chat-memory-correction.test.ts"
+    "tests/chat-memory-correction.test.ts",
+    "tests/cognitive-learning.test.ts"
   ],
   "evidence_refs": [],
   "status": "PARTIAL",
@@ -14714,10 +14717,15 @@ Owner instruction 2026-09-23, Issue #1216. Full normative integration contract: 
     "PHYSICAL",
     "RECOVERY"
   ],
-  "implementation_refs": [],
-  "test_refs": [],
+  "implementation_refs": [
+    "src/gai/cognitive-core.ts",
+    "src/gai/cognitive-learning.ts"
+  ],
+  "test_refs": [
+    "tests/cognitive-learning.test.ts"
+  ],
   "evidence_refs": [],
-  "status": "MISSING",
+  "status": "PARTIAL",
   "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
   "platform_limit": null,
   "fallback": null,

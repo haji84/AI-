@@ -108,6 +108,7 @@ test("recover only the outstanding investment from realized receipts after costs
 
 test("absent balances, receipts or expense evidence leave surplus unknown, explicit evidenced zero is valid", () => {
   for (const partial of [
+    { ...realized, costs: [...realized.costs, { ...realized.costs[0], id: "same-line-new-id" }] },
     undefined, { ...realized, evidence: "" }, { ...realized, costs: [] },
     { ...realized, costs: realized.costs.slice(1) }, { ...realized, costs: realized.costs.slice(0, 1) },
     { ...realized, costs: realized.costs.map(cost => ({ ...cost, evidence: undefined })) },

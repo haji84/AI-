@@ -9,6 +9,18 @@ const owner = (id: string, text: string): PersistedChatMessage =>
 const rows = [owner("1", "決定 動画の素材は四秒"), owner("2", "決定 研究費の上限は千円"),
   owner("3", "訂正 研究費の上限はゼロ円")];
 
+test("a body-only correction stays searchable with its source after acknowledgement and restart", () => {
+  const backup = chat.withPendingOwnerFallback(meta(rows.slice(0, 2)), rows[2]);
+  const ack = { ...owner("4", "記録しました"), role: "ai" as const, createdAt: "2026-12-15T02:01:00.000Z" };
+  const saved = chat.decodeConversationBody(chat.encodeConversationBody(chat.evolveMemory(backup, ack)));
+  assert.equal(saved.githubBridge!.pendingOwnerPayload, null);
+  assert.equal(saved.githubBridge!.pendingOwnerMessageId, null);
+  const restored = chat.mergePendingOwnerFallback(saved, [rows[1], ack]);
+  assert.deepEqual(chat.searchChatMemory(restored, "研究費"), [rows[2]]);
+  assert.deepEqual(chat.mergePendingOwnerFallback(saved, restored), restored);
+  assert.doesNotMatch(chat.buildMemoryContext(saved, restored), /千円/);
+});
+
 test("later pages retain genuine corrections and reject a forged owner marker", async () => {
   const urls: string[] = [];
   const comment = (index: number, login = "Owner") => ({ user: { login }, body: chat.encodeChatComment(rows[index]) });

@@ -13,7 +13,7 @@ import {
   type ConversationMeta,
   type PersistedChatMessage,
 } from "../../chat-memory.ts";
-import { readChatHistory } from "../../chat-history.ts";
+import { isOwnerChatIssue, readChatHistory } from "../../chat-history.ts";
 import { OWNER_SESSION_COOKIE } from "../../owner-auth.ts";
 import { verifyOwnerSessionAccess } from "../jarvis/broker.ts";
 
@@ -67,8 +67,8 @@ async function readConversation(repository: string, token: string, id: number) {
     readChatHistory(repository, id, url => fetch(url, { headers: headers(token), cache: "no-store" })),
   ]);
   if (!issueResponse.ok) throw new Error(await githubError(issueResponse, "会話Issueの取得に失敗しました"));
-  const issue = await issueResponse.json() as { number: number; title: string; body?: string | null; created_at: string; updated_at: string };
-  if (!issue.title.startsWith(CHAT_PREFIX)) throw new Error("指定された会話はAI Chat会話ではありません");
+  const issue = await issueResponse.json() as { user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string };
+  if (!isOwnerChatIssue(repository, issue) || !issue.title.startsWith(CHAT_PREFIX)) throw new Error("指定された会話はAI Chat会話ではありません");
   const meta = decodeConversationBody(issue.body);
   const messages = mergePendingOwnerFallback(meta, commentMessages);
   return {
@@ -94,8 +94,8 @@ export async function GET(request: Request) {
     if (Number.isInteger(id) && id > 0) return NextResponse.json(await readConversation(context.repository, context.githubToken, id), { headers: { "Cache-Control": "no-store" } });
     const response = await fetch(`https://api.github.com/repos/${context.repository}/issues?state=all&sort=updated&direction=desc&per_page=100`, { headers: headers(context.githubToken), cache: "no-store" });
     if (!response.ok) throw new Error(await githubError(response, "会話一覧の取得に失敗しました"));
-    const issues = await response.json() as Array<{ number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>;
-    const items = issues.filter((issue) => !issue.pull_request && issue.title.startsWith(CHAT_PREFIX)).map((issue) => {
+    const issues = await response.json() as Array<{ user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>;
+    const items = issues.filter((issue) => isOwnerChatIssue(context.repository, issue) && issue.title.startsWith(CHAT_PREFIX)).map((issue) => {
       const meta = decodeConversationBody(issue.body);
       return { id: issue.number, title: issue.title.slice(CHAT_PREFIX.length), createdAt: issue.created_at, updatedAt: issue.updated_at, pinned: meta.pinned, project: meta.project, memory: meta.memory };
     }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));

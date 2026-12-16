@@ -70,6 +70,9 @@ function realizedSurplus(period?: Realized) {
   fields(period, ["receipts", "evidence", "costs"]);
   check(Array.isArray(period.costs));
   const ids: string[] = [];
+  // Require one distinct receipt-line reference per outlay, including when
+  // local IDs differ. Rows on one document should use distinct line suffixes.
+  const receiptLines = new Set<string>();
   const kinds = new Set<string>();
   let confirmed = documented(period.evidence) && period.receipts != null;
   if (period.receipts != null) check(integer(period.receipts) >= 0);
@@ -81,6 +84,11 @@ function realizedSurplus(period?: Realized) {
     ids.push(cost.id);
     kinds.add(cost.kind);
     if (!documented(cost.evidence) || cost.amount == null) confirmed = false;
+    const reference = cost.evidence?.trim();
+    if (reference) {
+      if (receiptLines.has(reference)) confirmed = false;
+      receiptLines.add(reference);
+    }
     if (cost.amount == null) continue;
     check(integer(cost.amount) >= 0);
     if (cost.kind === "investment") investment = integer(investment + cost.amount);

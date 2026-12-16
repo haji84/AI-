@@ -3032,10 +3032,12 @@
     },
     {
       "path": "src/gai/cognitive-core.ts",
-      "sha256": "3d011984ba0e67b7ef28bd9a78e2f5cd30ace42cb63178f4364c527e9cf7cfaf",
+      "sha256": "cd57cf70d8299cc653564337d3ab15532d65f32993e60194dc76a32a61b56609",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
-        "OWN-001"
+        "OWN-001",
+        "OWN-004",
+        "OWN-007"
       ],
       "reason": "#1216 OWN-001 bounded local cognition and evidence-bound prediction calibration; research metadata never grants authority or implies whole-product acceptance."
     },
@@ -3077,10 +3079,12 @@
     },
     {
       "path": "src/gai/cognitive-learning.ts",
-      "sha256": "6b377fb754af3a8262bf91af39f341674a21360d102013d3786b36ad6ede38d3",
+      "sha256": "a25a3d521bda849b4e58134080d86ad6d40af7547a4617ee6a54b7f75b56128c",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
-        "OWN-001"
+        "OWN-001",
+        "OWN-004",
+        "OWN-007"
       ],
       "reason": "#1216 OWN-001 bounded local cognition and evidence-bound prediction calibration; research metadata never grants authority or implies whole-product acceptance."
     },
@@ -6887,7 +6891,7 @@
     },
     {
       "path": "src/gai/business-comparison.ts",
-      "sha256": "57d8b8f2dd872fe29aad2a205049e2c5f378c8cb613813f29f39aa47e0c97a5a",
+      "sha256": "551fb1bbe896aefce95bd44b6f16dab3617736edf4b511ced83b4461e1939915",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "OWN-027",
