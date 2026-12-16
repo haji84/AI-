@@ -31,10 +31,14 @@ test('binds the accepted additional-ID inventory as a hashed audit input',()=>{
 
 test('retains all canonical IDs and cognitive gaps without mutating or claiming completion',()=>{
   const b=input(), before=JSON.stringify(b), a=buildCompletionAudit(b);
-  assert.equal(a.requirements.length,341);assert.equal(a.cognitive.length,17);
+  const inherited = a.requirements.filter(r=>!/^OWN-/.test(r.id) || r.id==='OWN-001');
+  assert.equal(inherited.length,341);
+  assert.deepEqual(a.requirements.slice(341).map(r=>r.id),
+    Array.from({length:42},(_,i)=>'OWN-'+String(i+2).padStart(3,'0')));
+  assert.equal(a.requirements.length,383);assert.equal(a.cognitive.length,17);
   assert.deepEqual(a.requirements.map(r=>r.id),b.matrix.requirements.map(r=>r.id));
   assert.deepEqual(a.cognitive.map(r=>r.remaining),b.cognitive.components.map(r=>r.remaining));
-  assert.equal(a.product_complete,false);assert.equal(a.summary.incomplete,338);
+  assert.equal(a.product_complete,false);assert.equal(a.summary.incomplete,338+42);
   assert.equal(JSON.stringify(b),before);assert.deepEqual(a,buildCompletionAudit(b));
 });
 

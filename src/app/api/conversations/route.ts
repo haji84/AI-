@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   buildMemoryContext,
-  decodeChatComment,
   decodeConversationBody,
   defaultConversationMeta,
   encodeChatComment,
@@ -14,6 +13,7 @@ import {
   type ConversationMeta,
   type PersistedChatMessage,
 } from "../../chat-memory.ts";
+import { readChatHistory } from "../../chat-history.ts";
 import { OWNER_SESSION_COOKIE } from "../../owner-auth.ts";
 import { verifyOwnerSessionAccess } from "../jarvis/broker.ts";
 
@@ -62,16 +62,13 @@ async function createPendingContinuation(
 }
 
 async function readConversation(repository: string, token: string, id: number) {
-  const [issueResponse, commentsResponse] = await Promise.all([
+  const [issueResponse, commentMessages] = await Promise.all([
     fetch(`https://api.github.com/repos/${repository}/issues/${id}`, { headers: headers(token), cache: "no-store" }),
-    fetch(`https://api.github.com/repos/${repository}/issues/${id}/comments?per_page=100`, { headers: headers(token), cache: "no-store" }),
+    readChatHistory(repository, id, url => fetch(url, { headers: headers(token), cache: "no-store" })),
   ]);
   if (!issueResponse.ok) throw new Error(await githubError(issueResponse, "会話Issueの取得に失敗しました"));
-  if (!commentsResponse.ok) throw new Error(await githubError(commentsResponse, "会話コメントの取得に失敗しました"));
   const issue = await issueResponse.json() as { number: number; title: string; body?: string | null; created_at: string; updated_at: string };
   if (!issue.title.startsWith(CHAT_PREFIX)) throw new Error("指定された会話はAI Chat会話ではありません");
-  const comments = await commentsResponse.json() as Array<{ body?: string | null }>;
-  const commentMessages = comments.map((comment) => decodeChatComment(comment.body)).filter((value): value is PersistedChatMessage => value !== null);
   const meta = decodeConversationBody(issue.body);
   const messages = mergePendingOwnerFallback(meta, commentMessages);
   return {

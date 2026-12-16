@@ -30,7 +30,7 @@ test("get_memory_context returns durable conversation memory and recent messages
   const fakeFetch: typeof fetch = async (input) => {
     const url = String(input);
     if (url.endsWith("/issues/42")) return json({ number: 42, title: "[AI Chat] MCP統合", body: encodeConversationBody(meta), created_at: "2026-09-10T00:00:00Z", updated_at: "2026-09-10T00:01:00Z" });
-    if (url.includes("/issues/42/comments")) return json([{ body: comment }]);
+    if (url.includes("/issues/42/comments")) return json([{ body: comment, user: { login: "owner" } }]);
     return json({ message: `unexpected ${url}` }, 500);
   };
 

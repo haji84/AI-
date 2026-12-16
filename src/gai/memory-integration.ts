@@ -8,7 +8,7 @@ import type {
   StateStore,
   WriteBackRecord,
 } from "../orchestrator/goal-loop.ts";
-import { PersistentMemoryStore } from "./memory-store.ts";
+import { PersistentMemoryStore, syncIdentity, type MemoryInput } from "./memory-store.ts";
 import type { MemoryKind, MemoryRecord } from "./types.ts";
 
 export interface MemoryIntegrationOptions {
@@ -21,6 +21,7 @@ export interface MemorySyncEnvelope {
   version: 1;
   generatedAt: string;
   records: MemoryRecord[];
+  deletedIds?: string[];
 }
 
 interface LearningEvidence {
@@ -100,7 +101,9 @@ export class GaiMemoryContextSource implements ContextSource {
     });
 
     const records = await this.store.query({
-      text: query,
+      // Constraints bind goal identity above, but "no external API" is not a
+      // negation of the topic being retrieved.
+      text: [input.goal.title, input.goal.description, ...input.goal.successCriteria].filter(Boolean).join(" "),
       kinds: ["working", "episodic", "semantic", "procedural"],
       minConfidence: this.options.minConfidence,
       limit: this.options.contextLimit,
@@ -155,20 +158,18 @@ export class MemoryLearningStateStore implements StateStore {
     const explicitTags = stringArray(learned.memoryTags);
     const confidence = confidenceValue(learned.memoryConfidence, success ? 0.85 : 0.7);
 
-    await this.memory.upsert({
+    const entries: MemoryInput[] = [{
       id: `${base}:episodic`,
       kind: "episodic",
       content: boundedText(`${record.action.description} -> ${record.result.summary}`, this.maxContentChars),
       source: `goal-loop:${record.action.id}`,
       confidence,
       tags: ["verified", success ? "success" : "failure", ...explicitTags],
-    });
-
-    if (!success) return;
+    }];
 
     const transferableRule = stringValue(learned.transferableRule);
-    if (transferableRule) {
-      await this.memory.upsert({
+    if (success && transferableRule) {
+      entries.push({
         id: `${base}:semantic`,
         kind: "semantic",
         content: boundedText(transferableRule, this.maxContentChars),
@@ -179,8 +180,8 @@ export class MemoryLearningStateStore implements StateStore {
     }
 
     const procedure = stringValue(learned.procedure);
-    if (procedure) {
-      await this.memory.upsert({
+    if (success && procedure) {
+      entries.push({
         id: `${base}:procedural`,
         kind: "procedural",
         content: boundedText(procedure, this.maxContentChars),
@@ -189,6 +190,7 @@ export class MemoryLearningStateStore implements StateStore {
         tags: ["verified", "procedure", ...explicitTags],
       });
     }
+    await this.memory.upsertMany(entries);
   }
 }
 
@@ -196,14 +198,18 @@ export async function exportMemorySyncEnvelope(
   store: PersistentMemoryStore,
   input: { text?: string; kinds?: MemoryKind[]; minConfidence?: number; limit?: number } = {},
 ): Promise<MemorySyncEnvelope> {
-  const records = await store.query({
+  const { records, deletedIds } = await store.snapshot({
     text: input.text,
     kinds: input.kinds ?? ["working", "episodic", "semantic", "procedural"],
     minConfidence: input.minConfidence ?? 0,
     limit: input.limit ?? 500,
   });
+  // Filtered exports must not disclose identifiers outside the selection.
+  const includeDeleted = !input.text && !input.kinds && !input.minConfidence;
+  if (includeDeleted && deletedIds.length > MAX_MEMORY_SYNC_RECORDS) throw Error("memory sync tombstone limit exceeded");
   return {
     version: 1,
+    ...(includeDeleted && deletedIds.length ? { deletedIds } : {}),
     generatedAt: new Date().toISOString(),
     records: records.map((record) => ({ ...record, tags: [...record.tags] })),
   };
@@ -262,18 +268,6 @@ function normalizeSyncRecord(value: unknown): MemoryRecord {
   };
 }
 
-function syncIdentity(record: MemoryRecord): string {
-  return JSON.stringify({
-    id: record.id,
-    kind: record.kind,
-    content: record.content,
-    source: record.source ?? null,
-    confidence: record.confidence,
-    tags: [...record.tags].sort(),
-    createdAt: record.createdAt,
-  });
-}
-
 export async function importMemorySyncEnvelope(
   store: PersistentMemoryStore,
   envelope: unknown,
@@ -300,31 +294,10 @@ export async function importMemorySyncEnvelope(
     unique.set(record.id, record);
   }
 
-  const pending: MemoryRecord[] = [];
-  let unchanged = 0;
-  for (const record of unique.values()) {
-    const existing = await store.get(record.id);
-    if (!existing) {
-      pending.push(record);
-      continue;
-    }
-    if (syncIdentity(existing) !== syncIdentity(record)) {
-      throw new Error(`memory sync conflict for ${record.id}`);
-    }
-    unchanged += 1;
+  const deleted = candidate.deletedIds;
+  if (deleted !== undefined && (!Array.isArray(deleted) || deleted.length > MAX_MEMORY_SYNC_RECORDS ||
+    deleted.some(id => typeof id !== "string" || !id.trim() || id !== id.trim() || id.length > MAX_MEMORY_SYNC_ID_CHARS))) {
+    throw new Error("invalid memory sync tombstones");
   }
-
-  for (const record of pending) {
-    await store.upsert({
-      id: record.id,
-      kind: record.kind,
-      content: record.content,
-      source: record.source,
-      confidence: record.confidence,
-      tags: record.tags,
-      createdAt: record.createdAt,
-    });
-  }
-
-  return { imported: pending.length, unchanged };
+  return store.mergeSync([...unique.values()], deleted ?? []);
 }

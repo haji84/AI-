@@ -3404,7 +3404,7 @@
     },
     {
       "path": "src/gai/memory-integration.ts",
-      "sha256": "ad262faab1f59ffc72dbca4e27bb80f18188c03750e491c7e00a525c8e4fd93d",
+      "sha256": "9ffde771276746055947ffe6444c6ea7a23919cf0b736d5127006cdeed35d090",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "MEM-001",
@@ -3413,13 +3413,15 @@
         "MEM-004",
         "MEM-005",
         "MEM-006",
-        "MEM-007"
+        "MEM-007",
+        "OWN-004",
+        "OWN-005"
       ],
       "reason": "Existing canonical implementation_refs; linked parent only, not complete behavior verification"
     },
     {
       "path": "src/gai/memory-store.ts",
-      "sha256": "9140ce74c8407f8dcb836a9ee809d07bbf00ce5ee6800a9a9cd948a922fe0ac9",
+      "sha256": "681e277fc565adbd0f25d7a5199568327f09d2f07b68bb0fdc9d6ab97976625f",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "MEM-001",
@@ -3430,7 +3432,9 @@
         "MEM-006",
         "MEM-007",
         "CORE-029",
-        "GOV-015"
+        "GOV-015",
+        "OWN-004",
+        "OWN-005"
       ],
       "reason": "Existing canonical implementation_refs; linked parent only, not complete behavior verification"
     },
@@ -6864,8 +6868,34 @@
       "path": "src/gai/cognitive-public-research-outcomes.ts",
       "sha256": "a249b4df303ccf1f8dedb6254106c14dbb4d21eb518f055e68a7795c9ce85593",
       "classification": "COVERED_BY_REQUIREMENT",
-      "requirement_ids": ["OWN-001", "CORE-012", "GOV-008"],
+      "requirement_ids": [
+        "OWN-001",
+        "CORE-012",
+        "GOV-008"
+      ],
       "reason": "#1944 bounded host-admitted public JSON acquisition produces source-derived CSV and memo through the existing Cognitive Core, with private operation receipts and independent artifact/readback verification. Source mapping and finite data evidence do not establish actual model selection, signed self-development, general natural-language automation or whole-product completion."
+    },
+    {
+      "path": "src/gai/memory-search.ts",
+      "sha256": "c4f270c46dae1c2fb7d90379e5027abf4a87b87c49d7f8b0daaced48f086bd64",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "MEM-001",
+        "OWN-004"
+      ],
+      "reason": "Shared memory retrieval in the persistent store and loaded chat, without an acceptance claim"
+    },
+    {
+      "path": "src/gai/business-comparison.ts",
+      "sha256": "57d8b8f2dd872fe29aad2a205049e2c5f378c8cb613813f29f39aa47e0c97a5a",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-027",
+        "OWN-028",
+        "OWN-029",
+        "OWN-030"
+      ],
+      "reason": "Offline comparison, arithmetic and approval boundary only. No real income, investment or commercial acceptance."
     }
   ],
   "hash_policy": "utf8-crlf-to-lf-v1;binary-raw"

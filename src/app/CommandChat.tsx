@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { findAiReplyAfterPending } from "./chat-memory";
+import { findAiReplyAfterPending, searchChatMemory } from "./chat-memory";
 import { playGoriqLocalVoice } from "./jarvis/voice-output";
 
 const suggestions = ["進めて", "状態確認", "問題だけ確認", "今日のまとめ"];
@@ -84,6 +84,30 @@ function formatBytes(size: number): string {
   if (size < 1024 ** 2) return `${(size / 1024).toFixed(1)} KB`;
   if (size < 1024 ** 3) return `${(size / 1024 ** 2).toFixed(1)} MB`;
   return `${(size / 1024 ** 3).toFixed(1)} GB`;
+}
+
+function ConversationLookup({ history }: { history: ChatEntry[] }) {
+  const [query, setQuery] = useState("");
+  const results = useMemo(() => searchChatMemory(history, query), [history, query]);
+  return (
+    <details>
+      <summary>この会話の記憶を検索</summary>
+      <label>
+        読み込み済みの自分の発言から探す
+        <input type="search" maxLength={240} autoComplete="off" placeholder="研究費の上限はいくら？"
+          value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <small>検索語は送信しません。「訂正 項目は新しい値」で記録した事実は最新の訂正を表示します。</small>
+      <div role="status">{query.trim() ? (results.length ? `${results.length}件` : "該当なし") : ""}</div>
+      {results.map(entry => (
+        <details key={entry.id}>
+          <summary>{entry.text.slice(0, 72)} ・ {new Date(entry.createdAt).toLocaleString("ja-JP")}</summary>
+          <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{entry.text}</p>
+          <small>発言ID {entry.id}</small>
+        </details>
+      ))}
+    </details>
+  );
 }
 
 export default function CommandChat({ enabled, contextPath, compact = false }: { enabled: boolean; contextPath?: string; compact?: boolean }) {
@@ -375,7 +399,6 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       ].filter(Boolean).join(" / ");
       const ownerEntry = makeEntry("owner", text, ownerMeta || undefined, attachments.map((item) => ({ name: item.name, type: item.type, size: item.size, pathname: item.pathname })));
       lastVoiceInput.current = source === "voice";
-      append(ownerEntry);
       const saved = await persistEntry(id, ownerEntry, attachments);
       if (!saved.message || typeof saved.message === "string" || saved.message.role !== "owner") throw new Error("保存した指示の確認に失敗しました");
       const pending = saved.message;
@@ -383,7 +406,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       if (activeConversationId.current === id) {
         activeConversationId.current = savedId;
         setConversationId(savedId);
-        setHistory((current) => current.map((entry) => entry.id === ownerEntry.id ? pending : entry));
+        append(pending);
       }
       id = savedId;
 
@@ -393,7 +416,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
         body: JSON.stringify({
           command: text,
           conversationId: id,
-          memoryContext,
+          memoryContext: saved.memoryContext ?? memoryContext,
           inputMode: source,
           screenContext: contextPath ?? null,
           ...(attachments.length ? { attachments } : {}),
@@ -463,7 +486,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
         <div className="chat-conversation-list">
           {filteredConversations.map((item) => (
             <div className={`chat-conversation-item ${conversationId === item.id ? "active" : ""}`} key={item.id}>
-              <button className="chat-conversation-main" onClick={() => void openConversation(item.id)} type="button">
+              <button className="chat-conversation-main" disabled={busy} onClick={() => void openConversation(item.id)} type="button">
                 <span>{item.pinned ? "📌 " : ""}{item.title}</span>
                 <small>{item.project ? `📁 ${item.project}` : new Date(item.updatedAt).toLocaleString("ja-JP")}</small>
               </button>
@@ -483,6 +506,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
           <button className="button secondary" onClick={() => setSidebarOpen((value) => !value)} type="button">{sidebarOpen ? "履歴を隠す" : "履歴を見る"}</button>
           {conversationId && <small>会話 #{conversationId} ・ 長期記憶ON</small>}
         </div>
+        {history.length > 0 && <ConversationLookup key={conversationId} history={history} />}
         <div className="command-suggestions" aria-label="定型指示">
           {suggestions.map((item) => <button disabled={!enabled || busy} key={item} onClick={() => void send(item)} type="button">{item}</button>)}
         </div>

@@ -1,3 +1,5 @@
+import { rankMemory } from "../gai/memory-search.ts";
+
 export type ChatMemory = {
   decisions: string[];
   constraints: string[];
@@ -83,10 +85,45 @@ export function findAiReplyAfterPending(pending: PersistedChatMessage, messages:
   return null;
 }
 
+// Only an explicit, single-topic owner correction supersedes a factual value.
+// Do not infer permission changes or rewrite history, constraints or references.
+function fact(text: string) {
+  const value = text.trim();
+  if (value.length > 240 || /[?!？！\n]|[。；;].+|今回|一時|仮に|条件|制約|禁止|しない|必須|承認|許可|権限|停止|無断|must|never/i.test(value)) return;
+  const match = /^(?:(決定|訂正)[\s:：]+)?([^は。]{1,80})は(.+?)。?$/u.exec(value);
+  if (!match || !match[3].trim() || /は|ですか$/.test(match[3])) return;
+  return { topic: match[2].trim(), correction: match[1] === "訂正" };
+}
+
+function activeMessages(messages: PersistedChatMessage[]) {
+  const corrected = new Map<string, string>();
+  const active = messages.slice().reverse().filter(message => {
+    const item = fact(message.text);
+    if (!item) return true;
+    if (corrected.has(item.topic)) return false;
+    if (message.role === "owner" && item.correction) corrected.set(item.topic, message.text.trim());
+    return true;
+  }).reverse();
+  return { active, corrected };
+}
+
+export function searchChatMemory(messages: PersistedChatMessage[], text: string) {
+  if (!text.trim()) return [];
+  const score = rankMemory({ text });
+  return activeMessages(messages).active.reverse().flatMap(message => {
+    if (message.role !== "owner") return [];
+    const rank = score({ content: message.text, tags: [], confidence: 1 });
+    return rank === null ? [] : [{ message, rank, question: /[?？]\s*$/.test(message.text) }];
+  }).sort((a, b) => Number(a.question) - Number(b.question) || b.rank - a.rank).map(x => x.message);
+}
+
 export function evolveMemory(meta: ConversationMeta, message: PersistedChatMessage): ConversationMeta {
   const memory = { ...meta.memory };
   const text = message.text.replace(/\s+/g, " ").trim();
-  if (/(決定|採用|これでいく|方針|確定|decided|decision)/i.test(text)) memory.decisions = bounded(memory.decisions, text);
+  const item = message.role === "owner" ? fact(message.text) : undefined;
+  if (item?.correction) {
+    memory.decisions = bounded(memory.decisions.filter(old => fact(old)?.topic !== item.topic), text);
+  } else if (/(決定|採用|これでいく|方針|確定|decided|decision)/i.test(text)) memory.decisions = bounded(memory.decisions, text);
   if (/(条件|制約|禁止|しない|必須|追加料金なし|must|constraint|never)/i.test(text)) memory.constraints = bounded(memory.constraints, text);
   if (/(未完了|次に|次は|残り|待ち|進める|todo|next|pending)/i.test(text)) memory.unfinished = bounded(memory.unfinished, text);
   const refs = text.match(/(?:Issue|PR)\s*#\d+|https?:\/\/[^\s)]+/gi) ?? [];
@@ -194,7 +231,8 @@ export function decodeChatComment(body: string | null | undefined): PersistedCha
   if (start < 0 || end < 0) return null;
   try {
     const value = JSON.parse(body.slice(start + ENTRY_START.length, end)) as Partial<PersistedChatMessage>;
-    if (!value.id || !value.createdAt || !value.text || !["owner", "ai", "system"].includes(value.role ?? "")) return null;
+    if (typeof value.id !== "string" || !value.id || typeof value.createdAt !== "string" || !value.createdAt ||
+        typeof value.text !== "string" || !value.text || !["owner", "ai", "system"].includes(value.role ?? "")) return null;
     return value as PersistedChatMessage;
   } catch {
     return null;
@@ -202,10 +240,22 @@ export function decodeChatComment(body: string | null | undefined): PersistedCha
 }
 
 export function buildMemoryContext(meta: ConversationMeta, messages: PersistedChatMessage[]): string {
-  const recent = messages.slice(-12).map((m) => `${m.role}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`);
+  const { active, corrected } = activeMessages(messages);
+  // A pending body fallback can be newer than the last synchronized comment.
+  const decisions = meta.memory.decisions.map(text => {
+    const item = fact(text);
+    if (item?.correction && !messages.some(m => m.role === "owner" && m.text.trim() === text)) {
+      corrected.set(item.topic, text);
+    }
+    return item ? corrected.get(item.topic) ?? text : text;
+  });
+  const recent = active.filter(m => {
+    const item = fact(m.text);
+    return !item || !corrected.has(item.topic) || corrected.get(item.topic) === m.text.trim();
+  }).slice(-12).map((m) => `${m.role}: ${m.text.replace(/\s+/g, " ").slice(0, 600)}`);
   const sections = [
     meta.project ? `Project: ${meta.project}` : "",
-    meta.memory.decisions.length ? `Decisions: ${meta.memory.decisions.join(" | ")}` : "",
+    decisions.length ? `Decisions: ${[...new Set(decisions)].join(" | ")}` : "",
     meta.memory.constraints.length ? `Constraints: ${meta.memory.constraints.join(" | ")}` : "",
     meta.memory.unfinished.length ? `Unfinished: ${meta.memory.unfinished.join(" | ")}` : "",
     meta.memory.references.length ? `References: ${meta.memory.references.join(" | ")}` : "",

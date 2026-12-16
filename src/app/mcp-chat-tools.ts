@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   buildMemoryContext,
-  decodeChatComment,
+  mergePendingOwnerFallback,
   decodeConversationBody,
   defaultConversationMeta,
   encodeChatComment,
@@ -9,6 +9,7 @@ import {
   evolveMemory,
   type PersistedChatMessage,
 } from "./chat-memory.ts";
+import { readChatHistory } from "./chat-history.ts";
 import { validateUploadedAttachmentRef, type UploadedAttachmentRef } from "./attachment-storage.ts";
 import {
   createDashboardBoundedPlan,
@@ -209,13 +210,13 @@ async function githubJson<T>(fetchImpl: typeof fetch, url: string, token: string
 async function readConversation(context: RemoteMcpContext, id: number): Promise<Conversation> {
   const fetchImpl = context.fetchImpl ?? fetch;
   const base = `https://api.github.com/repos/${context.repository}`;
-  const [issue, comments] = await Promise.all([
+  const [issue, history] = await Promise.all([
     githubJson<{ number: number; title: string; body?: string | null; created_at: string; updated_at: string }>(fetchImpl, `${base}/issues/${id}`, context.githubToken),
-    githubJson<Array<{ body?: string | null }>>(fetchImpl, `${base}/issues/${id}/comments?per_page=100`, context.githubToken),
+    readChatHistory(context.repository, id, url => fetchImpl(url, { headers: githubHeaders(context.githubToken), cache: "no-store" })),
   ]);
   if (!issue.title.startsWith(CHAT_PREFIX)) throw new Error("specified issue is not an AI Company Chat conversation");
-  const messages = comments.map((comment) => decodeChatComment(comment.body)).filter((item): item is PersistedChatMessage => item !== null);
   const meta = decodeConversationBody(issue.body);
+  const messages = mergePendingOwnerFallback(meta, history);
   return {
     id: issue.number,
     title: issue.title.slice(CHAT_PREFIX.length),
