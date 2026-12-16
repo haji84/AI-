@@ -14,6 +14,14 @@ struct YesterdayHistory: Decodable {
         let current, blocked, paused, hold: Bool
         let requirements: [Requirement]
         let blockers: [String]
+
+        var canContinue: Bool {
+            current && !blocked && !paused && !hold && blockers.isEmpty &&
+                ["QUEUED", "PLANNING", "RUNNING", "VERIFYING", "RECOVERING"].contains(phase) &&
+                runId == "run-" + goalId &&
+                goalId.range(of: #"^goal-[a-f0-9]{16}$"#, options: .regularExpression) != nil &&
+                revision.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil
+        }
     }
     let action, day: String
     let executionScheduled: Bool
@@ -79,6 +87,56 @@ final class DailyDriverRuntime: ObservableObject {
     private let lastGoalKey = "goriq-native-last-goal-id"
 
     deinit { pollTask?.cancel() }
+
+    private struct FollowReceipt: Decodable {
+        let accepted, executionScheduled: Bool
+        let goalId: String
+        let nextAction: String?
+    }
+
+    // A tap authorizes one instruction against the displayed snapshot. Never
+    // downgrade to the ordinary command endpoint or replay a lost response.
+    func continueYesterday(_ displayed: YesterdayHistory.Work, owner: OwnerCredentialRuntime) {
+        guard !isSubmitting, owner.isEnrolled, let history = yesterday,
+              history.action == "RESUME_WORK", !history.executionScheduled,
+              let work = history.resume, work.canContinue,
+              work.goalId == displayed.goalId, work.revision == displayed.revision else { return }
+        let request = historyRequest
+        isSubmitting = true
+        message = nil
+        Task {
+            defer { isSubmitting = false }
+            do {
+                try await owner.ensureOwnerSession(extendIdle: true)
+                guard request == historyRequest, owner.isEnrolled else { return }
+                let result = try await owner.ownerAPIRequest(
+                    path: "/api/jarvis/work/follow", method: "POST",
+                    jsonBody: ["text": "作業を続けて", "idempotencyKey": UUID().uuidString,
+                               "goalHint": work.goalId, "resumeRevision": work.revision]
+                )
+                guard request == historyRequest, owner.isEnrolled else { return }
+                if result.statusCode == 401 { owner.invalidateOwnerSession() }
+                if result.statusCode == 409 {
+                    closeHistory()
+                    message = "案件の状態が変わりました。「昨日の続き」で最新の状況を確認してください。"
+                    return
+                }
+                guard result.statusCode == 202 else { throw DailyDriverError.server(result.statusCode) }
+                let receipt = try JSONDecoder().decode(FollowReceipt.self, from: result.data)
+                guard receipt.accepted, receipt.goalId == work.goalId else { throw DailyDriverError.invalidResponse }
+                closeHistory()
+                nextAction = receipt.nextAction
+                trackAcceptedGoal(work.goalId, owner: owner)
+                if !receipt.executionScheduled {
+                    message = "指示を受け付けました。新しい実行は予約されていません。"
+                }
+            } catch {
+                guard request == historyRequest else { return }
+                closeHistory()
+                message = "受付を確認できません。「昨日の続き」で状況を確認してください。自動再送はしていません。"
+            }
+        }
+    }
 
     func restore(owner: OwnerCredentialRuntime) {
         guard owner.isEnrolled,
@@ -160,19 +218,23 @@ final class DailyDriverRuntime: ObservableObject {
                     return
                 }
 
-                goalId = id
-                UserDefaults.standard.set(id, forKey: lastGoalKey)
-                phase = "受付済み"
-                currentWork = nextAction ?? "GORIQが処理を引き継ぎました"
-                progressText = "自動"
-                humanGate = false
-                startPolling(owner: owner, goalId: id)
+                trackAcceptedGoal(id, owner: owner)
             } catch {
                 phase = "受付失敗"
                 currentWork = "再試行できます"
                 message = error.localizedDescription
             }
         }
+    }
+
+    private func trackAcceptedGoal(_ id: String, owner: OwnerCredentialRuntime) {
+        goalId = id
+        UserDefaults.standard.set(id, forKey: lastGoalKey)
+        phase = "受付済み"
+        currentWork = nextAction ?? "GORIQが処理を引き継ぎました"
+        progressText = "自動"
+        humanGate = false
+        startPolling(owner: owner, goalId: id)
     }
 
     func markProtectedIdentityConfirmed() {
@@ -206,11 +268,13 @@ final class DailyDriverRuntime: ObservableObject {
     private func pollOnce(owner: OwnerCredentialRuntime, goalId: String, retryAuth: Bool) async -> Bool {
         do {
             var result = try await owner.ownerAPIRequest(path: "/api/jarvis/work/\(goalId)")
+            guard !Task.isCancelled, self.goalId == goalId else { return true }
             if result.statusCode == 401 && retryAuth {
                 owner.invalidateOwnerSession()
                 try await owner.ensureOwnerSession(extendIdle: false)
                 result = try await owner.ownerAPIRequest(path: "/api/jarvis/work/\(goalId)")
             }
+            guard !Task.isCancelled, self.goalId == goalId else { return true }
             if result.statusCode == 404 {
                 UserDefaults.standard.removeObject(forKey: lastGoalKey)
                 self.goalId = nil
@@ -244,6 +308,7 @@ final class DailyDriverRuntime: ObservableObject {
             }
             return false
         } catch {
+            guard !Task.isCancelled, self.goalId == goalId else { return true }
             message = error.localizedDescription
             return false
         }
