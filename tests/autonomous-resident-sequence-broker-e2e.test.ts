@@ -182,7 +182,7 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       const status = async () => {
         const response = await fetch(`${url}/work/${encodeURIComponent(goalId)}`, { headers, signal: AbortSignal.timeout(2000) });
         assert.equal(response.status, 200);
-        const body = await response.json() as { run: { phase: string; nextAction: string; blockers: string[] } };
+        const body = await response.json() as { run: { runId: string; updatedAt: string; phase: string; nextAction: string; blockers: string[] } };
         assert.ok(!["BLOCKED", "HUMAN_GATE", "FAILED"].includes(body.run.phase), JSON.stringify(body.run) + diagnostics);
         return body.run;
       };
@@ -195,9 +195,11 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       await delay(250); await stopBroker();
       // Advance the fixture across a work day without changing the system clock or any approval.
       const stopped = new CompassStore(compassPath);
+      let beforeRestart: { runId: string; updatedAt: string };
       try {
         const runs = new CompassWorkRunStore(stopped), existing = await runs.getByGoal(goalId);
         assert.ok(existing);
+        beforeRestart = existing;
         await runs.put({ ...existing, createdAt: new Date(Date.now() - 86400000).toISOString() });
       } finally { stopped.close(); }
       startBroker(); await ready();
@@ -212,8 +214,15 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
         return result.resume.runId;
       };
       assert.notEqual(child!.pid, firstBrokerPid);
-      await waitFor("restart preserves first candidate", async () => (await status()).nextAction === "verification_wait");
+      // The previous process already persisted verification_wait. Do not pause the
+      // new executor halfway through replay after reading that stale snapshot.
+      await waitFor("restart preserves first candidate", async () => {
+        const run = await status();
+        assert.equal(run.runId, beforeRestart.runId);
+        return Date.parse(run.updatedAt) > Date.parse(beforeRestart.updatedAt) && run.nextAction === "verification_wait";
+      });
       const restoredRunId = await reopen((await status()).phase);
+      assert.equal(restoredRunId, beforeRestart.runId);
       assert.equal(generations, 1);
       const putReceipt = async (index: number) => {
         const job = (await jobs())[index]!; assert.equal(job.phase, "VERIFYING");
