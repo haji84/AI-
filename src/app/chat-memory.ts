@@ -1,4 +1,7 @@
 import { rankMemory } from "../gai/memory-search.ts";
+import { isYesterdayContinuation, japanDay, previousJapanDay } from "../jarvis/yesterday.ts";
+
+export { isYesterdayContinuation };
 
 export type ChatMemory = {
   correctionSources?: Pick<PersistedChatMessage, "id" | "createdAt" | "text">[];
@@ -106,6 +109,25 @@ function activeMessages(messages: PersistedChatMessage[]) {
     return true;
   }).reverse();
   return { active, corrected };
+}
+
+// The authenticated history reader verifies authorship before this projection.
+// A later correction may supersede yesterday's only fact, but not its activity.
+export function hasOwnerActivity(messages: PersistedChatMessage[], day: string) {
+  return messages.some(m => m.role === "owner" && m.text.trim() && !isYesterdayContinuation(m.text)
+    && japanDay(m.createdAt) === day);
+}
+
+export function yesterdayChat(messages: PersistedChatMessage[], day: string, now: Date) {
+  if (!Number.isFinite(now.getTime()) || day !== previousJapanDay(now) || !hasOwnerActivity(messages, day)) return null;
+  if (messages.some(m => !japanDay(m.createdAt) || (m.role === "owner" && Date.parse(m.createdAt) > now.getTime()))) {
+    throw new Error("発言の日時を確認できません。履歴から会話を確認してください。");
+  }
+  const { active } = activeMessages([...messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)));
+  const recent = active.filter(m => m.role === "owner").reverse();
+  const correction = recent.find(m => fact(m.text)?.correction);
+  const status = recent.find(m => /^(?:未完了|残り|次に|次は|保留|中断|停止|承認待ち|完了|中止|取消|解決|todo\b|done\b)/i.test(m.text.trim()));
+  return { active, correction, status };
 }
 
 export function searchChatMemory(messages: PersistedChatMessage[], text: string) {

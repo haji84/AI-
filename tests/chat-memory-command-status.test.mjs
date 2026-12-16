@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness() {
+function harness(yesterdayIds = []) {
   const hooks = [];
   let cursor = 0;
   let effects = [];
@@ -53,10 +53,13 @@ function harness() {
     calls.push({ url, method: options.method ?? "GET", body });
     let result;
     if (url === "/api/conversations" && !body) result = { conversations };
-    else if (url.startsWith("/api/conversations?id=")) {
+    else if (url === "/api/conversations?yesterday=1") {
+      result = { day: "2026-12-16", conversations: conversations.filter(item => yesterdayIds.includes(item.id)) };
+    } else if (url.startsWith("/api/conversations?id=")) {
       if (heldRead) { const read = heldRead; heldRead = null; return await read; }
-      const id = Number(url.split("=")[1]);
-      result = { ...conversations.find((item) => item.id === id), messages: [...messages.get(id)], memoryContext: `memory-${id}` };
+      const id = Number(url.split("=")[1].split("&")[0]);
+      result = { ...conversations.find((item) => item.id === id), messages: [...messages.get(id)], memoryContext: `memory-${id}`,
+        ...(url.endsWith("&yesterday=1") && { day: "2026-12-16", now: "2026-12-16T16:30:00Z" }) };
     } else if (body?.action === "message") {
       const message = { ...body, id: `${body.role}-canonical-${calls.length}`, createdAt: new Date().toISOString() };
       messages.get(body.conversationId).push(message);
@@ -93,8 +96,8 @@ function harness() {
     nodes(tree).find((node) => node.type === "button" && node.props.className === "chat-conversation-main" && JSON.stringify(node).includes(`会話${id}`)).props.onClick();
     await settle();
   }
-  async function send() {
-    nodes(tree).find((node) => node.type === "textarea").props.onChange({ target: { value: "調査して完成させて" } }); render();
+  async function send(value = "調査して完成させて") {
+    nodes(tree).find((node) => node.type === "textarea").props.onChange({ target: { value } }); render();
     nodes(tree).find((node) => node.type === "form").props.onSubmit({ preventDefault() {} });
     await settle();
   }
@@ -103,8 +106,60 @@ function harness() {
     await settle();
   }
   render();
-  return { calls, messages, timers, text, settle, open, send, tick, hold(read) { heldRead = read; } };
+  async function pick(id) {
+    nodes(tree).find(node => node.type === "button" && node.props.children?.includes?.(id)).props.onClick();
+    await settle();
+  }
+  return { calls, messages, timers, text, settle, open, send, tick, pick, hold(read) { heldRead = read; } };
 }
+
+const activity = { id: "old", role: "owner", text: "決定 研究費は千円", createdAt: "2026-12-15T15:00:00Z" };
+const correction = { ...activity, id: "new", text: "訂正 研究費はゼロ円", createdAt: "2026-12-16T15:00:00Z" };
+
+test("yesterday restores one chat with today's owner correction, without dispatch or persistence", async () => {
+  const ui = harness([41]); await ui.settle();
+  ui.messages.get(41).push(activity, { ...activity, id: "todo", text: "未完了　資料作成" }, correction);
+  await ui.send("昨日の続き");
+  assert.match(ui.text(), /ゼロ円/);
+  assert.match(ui.text(), /発言ID/);
+  assert.match(ui.text(), /資料作成/);
+  assert.doesNotMatch(ui.text(), /千円|別の会話/);
+  assert.ok(ui.calls.every(c => c.method === "GET" && c.url.startsWith("/api/conversations")));
+  assert.equal(ui.messages.get(41).length, 3);
+  await ui.send();
+  assert.equal(ui.calls.find(c => c.url === "/api/command").body.conversationId, 41);
+});
+
+test("ambiguity asks once, reads only the selected ID, then stays scoped to it", async () => {
+  const ui = harness([41, 42]); await ui.settle();
+  ui.messages.get(41).push(activity);
+  ui.messages.get(42).push({ ...activity, text: "保留　別案件" });
+  await ui.send("きのうのつづき");
+  assert.match(ui.text(), /昨日のどの会話を開きますか？/);
+  assert.ok(!ui.calls.some(c => c.url.includes("?id=")));
+  await ui.pick(42);
+  assert.match(ui.text(), /別案件/);
+  assert.doesNotMatch(ui.text(), /千円/);
+  await ui.send("昨日の続き");
+  assert.equal(ui.calls.filter(c => c.url.includes("?yesterday=1")).length, 1);
+  assert.ok(ui.calls.every(c => c.method === "GET" && !c.url.includes("id=41")));
+});
+
+test("absent, stale, wrong-ID and unauthenticated reads never enter the command error writer", async () => {
+  const ui = harness(); await ui.settle();
+  await ui.send("昨日の続き");
+  assert.match(ui.text(), /見つかりません/);
+  await ui.open(41);
+  ui.messages.get(41).push(correction, { ...activity, role: "ai" });
+  await ui.send("昨日の続き");
+  assert.match(ui.text(), /発言がありません/);
+  for (const ok of [false, true]) {
+    ui.hold(Promise.resolve({ ok, json: async () => ({ id: 42, messages: [activity] }) }));
+    await ui.send("昨日の続き");
+    assert.doesNotMatch(ui.text(), /千円/);
+  }
+  assert.ok(ui.calls.every(c => c.method === "GET" && c.url.startsWith("/api/conversations")));
+});
 
 test("normal command status is saved as system history while reply polling waits for the saved owner", async () => {
   const ui = harness(); await ui.settle(); await ui.open(41); await ui.send(); await ui.tick(1800);

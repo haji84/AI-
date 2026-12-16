@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { isYesterdayContinuation } from "../../../jarvis/yesterday.ts";
 import {
   createDashboardBoundedPlan,
   dashboardCommandNeedsReasoning,
@@ -168,6 +169,7 @@ export async function POST(request: Request) {
 
   const payload = await request.json().catch(() => null) as { command?: unknown; attachments?: unknown; conversationId?: unknown; memoryContext?: unknown; inputMode?: unknown; screenContext?: unknown } | null;
   const command = typeof payload?.command === "string" ? payload.command.trim() : "";
+  if (isYesterdayContinuation(command)) return NextResponse.json({ message: "画面を更新して昨日の履歴を開いてください。" }, { status: 409 });
   if (!command) return NextResponse.json({ message: "指示を入力してください" }, { status: 400 });
   if (command.length > MAX_COMMAND_LENGTH) return NextResponse.json({ message: `指示は${MAX_COMMAND_LENGTH}文字以内で入力してください` }, { status: 400 });
 

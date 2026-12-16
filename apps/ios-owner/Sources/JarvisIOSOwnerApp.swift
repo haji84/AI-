@@ -24,6 +24,10 @@ struct JarvisIOSOwnerApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { owner.hideRecoveryCode() }
+                if phase == .background { daily.closeHistory() }
+            }
+            .onChange(of: owner.isEnrolled) { _, enrolled in
+                if !enrolled { daily.closeHistory() }
             }
             .privacySensitive()
         }
@@ -48,13 +52,42 @@ struct DailyDriverView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    if owner.isEnrolled {
+                    if owner.isEnrolled, let history = daily.yesterday {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("昨日の続き · \(history.day)（日本時間）").font(.headline)
+                            if let message = history.message { Text(message) }
+                            ForEach(history.choices ?? [], id: \.goalId) { choice in
+                                Button("\(choice.title) · \(choice.phase) · \(choice.goalId)") {
+                                    daily.openHistory(owner: owner, goalHint: choice.goalId)
+                                }
+                            }
+                            if let work = history.resume {
+                                Text(work.title).font(.title2.bold())
+                                Text("\(work.phase) · \(work.current ? "現在の案件" : "過去の案件")")
+                                if let next = work.nextAction { Text("次の作業　\(next)") }
+                                ForEach(work.requirements, id: \.id) { item in
+                                    Text(item.statement)
+                                    Text("\(item.recordedAt) · \(item.id)").font(.caption)
+                                }
+                                if work.blocked { Text(work.blockers.joined(separator: " / ")).foregroundStyle(.orange) }
+                                Text("\(work.runId) · \(work.matchedAt)").font(.caption)
+                                Button("同じ案件を再取得") { daily.openHistory(owner: owner, goalHint: work.goalId) }
+                            }
+                            Text("閲覧だけでは再実行や承認を行いません。").font(.footnote)
+                            Button("通常の入力に戻る") { daily.closeHistory() }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(daily.isSubmitting)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    } else if owner.isEnrolled {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("GORIQに何をしてほしい？")
                                 .font(.headline)
 
                             TextField(
-                                "例：GitHubの続きを確認して、必要なら修正して",
+                                "例：昨日の続き",
                                 text: $daily.command,
                                 axis: .vertical
                             )

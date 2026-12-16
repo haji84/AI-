@@ -98,6 +98,18 @@ function isDecisionEnvelope(value: unknown): value is DecisionEnvelope {
     && Array.isArray(record.records);
 }
 
+/** Keep intake text private. Only a resolved owner decision can identify a work day. */
+export function ownerWorkDates(active: unknown[]) {
+  const envelopes = active.filter(isDecisionEnvelope);
+  if (envelopes.length > 1) throw Error("ambiguous decision history");
+  return (envelopes[0]?.records ?? []).flatMap(({ decision, updatedAt }) => {
+    const { goalId, action, resolution } = decision;
+    if (!goalId || action !== "CONTINUE_GOAL" || !["device", "jarvis"].includes(resolution.intake.source)) return [];
+    const goal = resolution.goal;
+    return [{ goalId, updatedAt, title: goal?.goalId === goalId ? goal.goal.title : null }];
+  });
+}
+
 function findMaterialOrigin(records: DecisionRecord[], goalId: string) {
   return records.find(({ decision }) => decision.goalId === goalId
     && decision.resolution.reason === OWNER_MATERIAL_GOAL_REASON
@@ -227,9 +239,11 @@ export class CompassGoalRegistryAdapter implements GoalRegistry {
  */
 export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
   private readonly compass: CompassStore;
+  private readonly beforeDecision?: (decision: GoalControllerDecision) => void;
 
-  constructor(compass: CompassStore) {
+  constructor(compass: CompassStore, beforeDecision?: (decision: GoalControllerDecision) => void) {
     this.compass = compass;
+    this.beforeDecision = beforeDecision;
   }
 
   async get(idempotencyKey: string): Promise<GoalControllerDecision | null> {
@@ -240,6 +254,7 @@ export class CompassGoalDecisionStoreAdapter implements GoalDecisionStore {
 
   async put(idempotencyKey: string, decision: GoalControllerDecision): Promise<void> {
     this.compass.updateActive(active => {
+      this.beforeDecision?.(decision);
       const record = this.compass.getGoal();
       return recordDecision(active, {
         ...decision, resolution: { ...decision.resolution,

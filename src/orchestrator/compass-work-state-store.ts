@@ -32,6 +32,17 @@ function isEnvelope(value: unknown): value is WorkStateEnvelope {
     && Array.isArray(record.events);
 }
 
+export function storedWorkHistory(active: unknown[], goalId: string) {
+  const records = active.filter(v => {
+    const row = v as Partial<WorkStateEnvelope> | null;
+    return row?.kind === KIND && row.goalId === goalId;
+  });
+  if (!records.length) return null;
+  const [record] = records;
+  if (records.length !== 1 || !isEnvelope(record) || record.state.goalId !== goalId) throw Error("invalid work state");
+  return { state: record.state, dates: record.events.map(event => event.at) };
+}
+
 function currentState(envelope: WorkStateEnvelope, active: unknown[]): WorkState {
   const state = structuredClone(envelope.state);
   const pending = canonicalRequirementBlockers(active, state.goalId);

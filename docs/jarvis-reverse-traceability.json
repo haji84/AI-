@@ -959,7 +959,7 @@
     },
     {
       "path": "scripts/jarvis-broker.ts",
-      "sha256": "ca1b47c85d34fdb7b500661c7bf8bb0b503ca1ba48b4a6d2d997744ae16728eb",
+      "sha256": "8f340a49c18a924584ce762d345998a10d5b48dcfbaa049b2167d791448ef11a",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "NET-003",
@@ -980,7 +980,10 @@
         "UI-009",
         "INT-001",
         "OPS-015",
-        "OPS-016"
+        "OPS-016",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1845 fresh resource admission/bounded durable wait integration; preserves existing ownership and gates, no functional or physical acceptance claim. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference. Protected Broker now exposes bounded local-first voice discovery and synthesis while preserving existing owner authority and all prior Broker responsibilities. #1219 only accepted nonterminal Goal resumed on changed verifier receipt; signature and authorizations still checked in child Executor. #1219 current vs historical authenticated WorkRun readback; existing parent requirements remain PARTIAL pending live evidence. Issue #1219: transient local writer contention returns an explicit non-owner process status, with bounded Broker rechecks of the same accepted Goal; no cross-host authority or live acceptance claim. Issue #1219: owner-auth current Goal now binds actual same-host persisted DevelopmentJobs by digest, phase and scope without granting cross-host authority or execution approval. Issue #1219: a read-only known-issued enrollment-token lookup selects the unchanged expiry/mode/usage/replay consume path before invitation-prefix routing. Existing credential issuer, roles, scopes, TTL, fleet limits and unknown/malformed invitation refusal/rate/revocation checks remain; no functional or physical completion claim."
     },
@@ -1413,12 +1416,15 @@
     },
     {
       "path": "src/app/api/command/route.ts",
-      "sha256": "1ba659e6f7b5f05d61ddd88a5efc5acd954e0543fe817a42b167f4e017a9874a",
+      "sha256": "8f2f693c0de5ecf4313191ab142eafaab15c5fb266b446ef5f95595dbc1df1cd",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-005",
         "UI-020",
-        "INT-001"
+        "INT-001",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Unified command ingress now carries current-screen priority context and text/voice input mode without widening authorization or replacing existing Goal/task authority."
     },
@@ -1624,13 +1630,16 @@
     },
     {
       "path": "src/app/api/jarvis/work/route.ts",
-      "sha256": "c23a181d0d13b32e27cf76f468fc0624e7b2948a28a2a54daf8f48e57f5260aa",
+      "sha256": "8d4d72576a7e6d1d80972854790c5355b1f4ef7b6eb29a18c6ca5f00a6bd1d41",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",
         "AUTO-004",
         "GOV-025",
-        "OWN-001"
+        "OWN-001",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Persisted work intake/state API; #1219 Direct Goal Bridge wakes bounded Goal execution and exposes shared status/events; parent requirements remain PARTIAL pending E2E."
     },
@@ -1949,14 +1958,17 @@
     },
     {
       "path": "src/app/jarvis/JarvisWorkShell.tsx",
-      "sha256": "17332d033ed9d62d6c57e6331ebae724ddb7bd99dac88eec8e34a12b2aad678b",
+      "sha256": "9c6d37d647f94baa229c5e685ad602f570a58e8965abe52bc53ca72a28fadc23",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "UI-001",
         "AUTO-001",
         "OPS-018",
         "UI-020",
-        "UI-007"
+        "UI-007",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "GORIQ Daily Driver command composer is the primary owner entry, resumes the last durable Goal, and preserves existing theme selection"
     },
@@ -2912,12 +2924,15 @@
     },
     {
       "path": "src/app/jarvis/work-shell.css",
-      "sha256": "149a85eecbafe7519b83b30267e0da16f6c6dfd5a77e57200d40c1d41a4313c5",
+      "sha256": "a98e27c1badad4acc5accfdc29068fda565b12ed1d70d6e50f3a6afbd92b95bc",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "UI-006",
         "UI-007",
-        "UI-027"
+        "UI-027",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Work-surface styling provides distinct visual treatment for the added reference-A Screen Design presets and responsive layouts."
     },
@@ -4986,24 +5001,30 @@
     },
     {
       "path": "src/orchestrator/compass-goal-bridge-event-store.ts",
-      "sha256": "2c067013863e7e46f58d061310b65c0afdd728df14fef2b84828e9471826f697",
+      "sha256": "2efc4652a3dd828d2e62ee562007d6516f0018353b82a2102b881f27fa99b115",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "AUTO-001",
         "AUTO-004",
         "GOV-025",
-        "OWN-001"
+        "OWN-001",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Issue #1219 Direct Goal Bridge internal surface for authenticated provider-neutral status/event delivery; parent requirements remain PARTIAL pending real E2E."
     },
     {
       "path": "src/orchestrator/compass-goal-controller.ts",
-      "sha256": "a59c96e6b4e4dacbcc2f63c2c04f9ec6333c48ae70ffbc20c7a92027a78b576f",
+      "sha256": "829ca380eb91571fc3b3332654563c42d0e640ef26c6a7fd810d4235802dd04d",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
         "AUTO-004",
-        "AUTO-026"
+        "AUTO-026",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Declared compass-goal-controller.ts responsibility implements/supports Goal persistence; Current State persistence; Verified completion only. Parent ownership is not functional or physical acceptance evidence."
     },
@@ -5054,23 +5075,29 @@
     },
     {
       "path": "src/orchestrator/compass-work-run-store.ts",
-      "sha256": "4398054eb21e93acedca8116476aa0c6df49b66a5fc6a7544ce752739db5848f",
+      "sha256": "a3d4ab3378a18e01389e107e557eae4b2029c62b5ba58886e01ad221c00e4177",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
         "AUTO-004",
-        "AUTO-026"
+        "AUTO-026",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Declared compass-work-run-store.ts responsibility implements/supports Goal persistence; Current State persistence; Verified completion only. Parent ownership is not functional or physical acceptance evidence."
     },
     {
       "path": "src/orchestrator/compass-work-state-store.ts",
-      "sha256": "77eebae0d20e4a497c73577b8cb1e4f0664caffc67b0f186db510d7b4756efc0",
+      "sha256": "1325f847fbe1a6f97916765e2d4bd1abcb1a901f38c9306178b28c4e2cac42ad",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-002",
         "AUTO-004",
-        "AUTO-026"
+        "AUTO-026",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Declared compass-work-state-store.ts responsibility implements/supports Goal persistence; Current State persistence; Verified completion only. Parent ownership is not functional or physical acceptance evidence. #1858 adds explicit read-only completion advice or its durable journal; existing execution and approval authority is unchanged. This is not production or physical acceptance evidence. #1858 approved host-selected completion integration and isolated verification; no live activation or physical acceptance inference."
     },
@@ -5420,13 +5447,16 @@
     },
     {
       "path": "src/orchestrator/goal-controller-runtime.ts",
-      "sha256": "835e7e55ddfd2c53e2acb841efa50c7aaf3c81e2067c4094d19d58054f3c617b",
+      "sha256": "3a38918d86b13ed6e74a9e21f7b2c52dceff8629e624d8d8213ecfc08573605c",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "CORE-002",
         "AUTO-001",
         "AUTO-004",
-        "OWN-001"
+        "OWN-001",
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
       ],
       "reason": "Declared goal-controller-runtime.ts responsibility implements/supports Goal Completion Engine. Parent ownership is not functional or physical acceptance evidence. #1219 binds bounded owner-supplied Goal success criteria through Unified Intake; parent requirements remain PARTIAL pending real E2E. #1858 adds explicit read-only completion advice or its durable journal; existing execution and approval authority is unchanged. This is not production or physical acceptance evidence. #1944/#921 bounded explicit-target and candidate-bound failure/recovery repair; source verification only, real model/physical completion remains unproved."
     },
@@ -6900,6 +6930,61 @@
         "OWN-030"
       ],
       "reason": "Offline comparison, arithmetic and approval boundary only. No real income, investment or commercial acceptance."
+    },
+    {
+      "path": "src/app/api/jarvis/work/follow/route.ts",
+      "sha256": "1618730d1233a9857498a68af49ad74ed92f84d5aa51da91b7306fe9f97a13ee",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
+      ],
+      "reason": "Reopen yesterday’s owner work from the authenticated controller. Physical multi-device acceptance remains pending."
+    },
+    {
+      "path": "src/app/api/jarvis/work/yesterday/route.ts",
+      "sha256": "1b79e525acfd4db6fddd5cb884d8d0ecc36c41478948d2cde22cdc2ac5113eb5",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
+      ],
+      "reason": "Reopen yesterday’s owner work from the authenticated controller. Physical multi-device acceptance remains pending."
+    },
+    {
+      "path": "src/app/jarvis/YesterdayWorkPanel.tsx",
+      "sha256": "990cf2d8ee4b0fa64fdaf0011430d979165e83ceed66d98a5f34b0f7ce054046",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
+      ],
+      "reason": "Reopen yesterday’s owner work from the authenticated controller. Physical multi-device acceptance remains pending."
+    },
+    {
+      "path": "src/jarvis/yesterday.ts",
+      "sha256": "611305e038f7dd359faf2be13338ffdb1840b784e760648f471c3b205cd243f7",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
+      ],
+      "reason": "Reopen yesterday’s owner work from the authenticated controller. Physical multi-device acceptance remains pending."
+    },
+    {
+      "path": "src/orchestrator/yesterday-work.ts",
+      "sha256": "31b9f5b903563baed9f31fab449cbb935599d7fd4ffb68ade2c7a2d20359d94e",
+      "classification": "COVERED_BY_REQUIREMENT",
+      "requirement_ids": [
+        "OWN-037",
+        "OWN-007",
+        "OWN-008"
+      ],
+      "reason": "Reopen yesterday’s owner work from the authenticated controller. Physical multi-device acceptance remains pending."
     }
   ],
   "hash_policy": "utf8-crlf-to-lf-v1;binary-raw"

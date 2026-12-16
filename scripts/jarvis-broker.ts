@@ -51,6 +51,8 @@ import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-s
 import { GoalControllerRuntime, OwnerMaterialGoalConflict, publicResearchIntakeDigest, type GoalControllerDecision } from "../src/orchestrator/goal-controller-runtime.ts";
 import { CompassGoalRegistryAdapter, CompassGoalDecisionStoreAdapter } from "../src/orchestrator/compass-goal-controller.ts";
 import { CompassWorkRunStore, readStoredWorkRun } from "../src/orchestrator/compass-work-run-store.ts";
+import { isYesterdayContinuation } from "../src/jarvis/yesterday.ts";
+import { resolveYesterdayWork } from "../src/orchestrator/yesterday-work.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
 import type { DevelopmentJob } from "../src/orchestrator/development-job.ts";
 import { residentDevelopmentGoalDigest } from "../src/orchestrator/resident-development-sequence.ts";
@@ -128,7 +130,23 @@ async function admittedPublicResearch(text: string, refreshFromGoalId?: string) 
 const ownerRequirements = new OwnerRequirementIntake(compass);
 const specificationPublisher = createSpecificationPublisher({root:fileURLToPath(new URL("../",import.meta.url)),intake:ownerRequirements,token:process.env.GITHUB_TOKEN});
 const goalWorkStates = new CompassWorkStateStoreAdapter(compass);
-const goalDecisions = new CompassGoalDecisionStoreAdapter(compass);
+function yesterdaySnapshot(hint?: string, revision?: string) {
+  const record = compass.getGoal();
+  const { active, status, blockers } = compass.getState();
+  if (JSON.stringify(record) !== JSON.stringify(compass.getGoal())) throw Error("goal changed");
+  const hold = record && expiredTrackedRepairHold(residentDevelopmentGoalDigest(compassGoalToLoopGoal(record)));
+  return resolveYesterdayWork({ record, active, status, now: new Date(), hold: !!hold, hint, revision, controlBlockers: blockers });
+}
+const goalDecisions = new CompassGoalDecisionStoreAdapter(compass, decision => {
+  const { sourceContext, goalHint } = decision.resolution.intake;
+  if (typeof sourceContext.resumeRevision !== "string") return;
+  // Under Compass BEGIN IMMEDIATE: a competing correction, gate or receipt invalidates this view.
+  const fresh = yesterdaySnapshot(goalHint, sourceContext.resumeRevision);
+  if (!goalHint || fresh.action !== "RESUME_WORK" || fresh.resume.blocked || !canScheduleGoalExecution(goalHint)
+    || decision.action !== "CONTINUE_GOAL" || decision.resolution.kind !== "EXISTING_GOAL" || decision.goalId !== goalHint) {
+    throw Error("案件または進捗が変わりました。昨日の履歴を再取得してください。");
+  }
+});
 const goalController = new GoalControllerRuntime({
   registry: new CompassGoalRegistryAdapter(compass, goalWorkStates),
   workStateStore: goalWorkStates,
@@ -950,6 +968,22 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         },
       });
     }
+    if (method === "POST" && (path === "/api/jarvis/admin/work/yesterday" ||
+        (path === "/api/jarvis/admin/work" && typeof payload.text === "string" && isYesterdayContinuation(payload.text)))) {
+      if (body.length > 64000 || typeof payload.text !== "string" || !isYesterdayContinuation(payload.text) ||
+          Object.keys(payload).some(k => !["text", "goalHint", "idempotencyKey", "revision"].includes(k)) ||
+          (payload.goalHint !== undefined && (typeof payload.goalHint !== "string" || !/^goal-[a-f0-9]{16}$/.test(payload.goalHint))) ||
+          (payload.revision !== undefined && (!payload.goalHint || typeof payload.revision !== "string"))) {
+        return json(response, 400, { message: "再開と別の操作は分けてください。", executionScheduled: false });
+      }
+      try {
+        const result = yesterdaySnapshot(payload.goalHint as string | undefined, payload.revision as string | undefined);
+        response.setHeader("Cache-Control", "private, no-store");
+        return json(response, 200, result);
+      } catch {
+        return json(response, 409, { message: "作業履歴を照合できません。実行していません。", executionScheduled: false });
+      }
+    }
     if (method === "POST" && path.startsWith("/api/jarvis/admin/work/")) {
       if (body.length > 8_192) return json(response, 413, { message: 'notification receipt too large' });
       const goalId = decodeURIComponent(path.slice('/api/jarvis/admin/work/'.length));
@@ -980,9 +1014,23 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         return json(response, 200, { completion });
       } catch { return json(response, 409, { message: '通知の表示内容を再取得してください。承認状態は変更していません。' }); }
     }
-    if (method === "POST" && path === "/api/jarvis/admin/work") {
+    const follow = path === "/api/jarvis/admin/work-follow";
+    if (method === "POST" && (path === "/api/jarvis/admin/work" || follow)) {
       try {
         if (body.length > 64_000) return json(response, 413, { message: "work input too large" });
+        if (follow) {
+          if (Object.keys(payload).sort().join() !== "goalHint,idempotencyKey,resumeRevision,text" ||
+              typeof payload.text !== "string" || isYesterdayContinuation(payload.text) ||
+              typeof payload.goalHint !== "string" || !/^goal-[a-f0-9]{16}$/.test(payload.goalHint) ||
+              typeof payload.resumeRevision !== "string" || !/^[a-f0-9]{64}$/.test(payload.resumeRevision) ||
+              typeof payload.idempotencyKey !== "string" || !payload.idempotencyKey.trim() ||
+              parseDailyDriverDeviceCommand(payload.text).kind !== "not-device") {
+            return json(response, 400, { message: "再開中の案件への指示だけを入力してください。" });
+          }
+          if (await goalDecisions.get(payload.idempotencyKey.trim())) {
+            return json(response, 409, { message: "受付済みです。履歴から結果を確認してください。", executionScheduled: false });
+          }
+        } else if (Object.hasOwn(payload, "resumeRevision")) return json(response, 400, { message: "invalid resume route" });
         if (Object.hasOwn(payload, "refreshResearch") && (payload.refreshResearch !== true || payload.workKind !== "owner-public-research" ||
           typeof payload.afterGoalId !== "string" || !/^goal-[a-f0-9]{16}$/.test(payload.afterGoalId))) {
           return json(response, 400, { accepted: false, message: "NEXT_WORK_INVALID" });
@@ -1088,6 +1136,9 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
         if(prepared.resolution?.needsClarification)return json(response,202,{accepted:false,requirement:null,conversation:prepared.resolution,goalId:activeGoal?.goalId??null,action:"CLARIFY_REQUIREMENT",nextAction:prepared.resolution.message});
         const artifactRequest = !prepared.input && isArtifactWorkRequest(text);
         const researchRequest = !prepared.input && (artifactRequest || isPublicResearchWorkRequest(text));
+        if (follow && (prepared.input || artifactRequest || researchRequest || requestedGoalHint !== activeGoal?.goalId)) {
+          return json(response, 409, { message: "別の依頼や仕様変更は通常の入力から行ってください。", executionScheduled: false });
+        }
         let research = researchRequest ? await admittedPublicResearch(text) : null;
         if (research && (payload.goalContract !== undefined || residentGoalScheduling.kind !== "compass"
           || shuttingDown || compass.getState().status === "PAUSED")) {
@@ -1122,9 +1173,13 @@ async function handler(request: IncomingMessage, response: ServerResponse): Prom
           idempotencyKey: prepared.input ? prepared.keyDigest : idempotencyKey,
           goalHint: requestedGoalHint || (artifactRequest || research ? undefined : activeGoal?.goalId),
           goalContract: research?.goal ?? goalContract,
+          ...(follow ? { sourceContext: { resumeRevision: payload.resumeRevision } } : {}),
           ...(research ? { sourceContext: { ownerPublicResearchContractDigest: research.contractDigest } }
             : artifactRequest ? { sourceContext: { ownerMaterialIntake: true } } : {}),
         });
+        if (follow && (decision.goalId !== requestedGoalHint || decision.resolution.intake.sourceContext.resumeRevision !== payload.resumeRevision)) {
+          return json(response, 409, { message: "履歴を再取得してください。", executionScheduled: false });
+        }
         const materialGoal = !!decision.goalId && goalDecisions.isOwnerMaterialGoal(decision.goalId);
         if (decision.goalId && ((artifactRequest && !research && !materialGoal) || (materialGoal && prepared.input))) {
           throw new OwnerMaterialGoalConflict(decision.goalId);

@@ -10,6 +10,7 @@ import test, { after, describe } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CompassStore, type StateRecord } from "../src/compass/store.ts";
 import { CompassWorkStateStoreAdapter } from "../src/orchestrator/compass-work-state-store.ts";
+import { CompassWorkRunStore } from "../src/orchestrator/compass-work-run-store.ts";
 import { JsonFileDevelopmentChangeSetStore } from "../src/orchestrator/development-change-set-store.ts";
 import { JsonFileDevelopmentJobStore } from "../src/orchestrator/development-job-store.ts";
 import { createDevelopmentVerificationPlan } from "../src/orchestrator/development-verification-plan.ts";
@@ -191,9 +192,28 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       assert.ok(probeRecords.every(record => record.evidenceKind === "TEST_DOUBLE_NOT_NATIVE_RESOURCES"));
       assert.equal(generations, 1); assert.equal((await jobs())[0]!.phase, "VERIFYING");
       const firstBrokerPid = child!.pid;
-      await delay(250); await stopBroker(); startBroker(); await ready();
+      await delay(250); await stopBroker();
+      // Advance the fixture across a work day without changing the system clock or any approval.
+      const stopped = new CompassStore(compassPath);
+      try {
+        const runs = new CompassWorkRunStore(stopped), existing = await runs.getByGoal(goalId);
+        assert.ok(existing);
+        await runs.put({ ...existing, createdAt: new Date(Date.now() - 86400000).toISOString() });
+      } finally { stopped.close(); }
+      startBroker(); await ready();
+      const reopen = async (phase: string) => {
+        const response = await fetch(url + "/work/yesterday", { method: "POST", headers,
+          body: JSON.stringify({ text: "昨日の続き", idempotencyKey: "same-device-reconnect" }) });
+        assert.equal(response.status, 200);
+        const result = await response.json();
+        assert.equal(result.goalId, goalId);
+        assert.equal(result.resume.phase, phase);
+        assert.equal(result.executionScheduled, false);
+        return result.resume.runId;
+      };
       assert.notEqual(child!.pid, firstBrokerPid);
       await waitFor("restart preserves first candidate", async () => (await status()).nextAction === "verification_wait");
+      const restoredRunId = await reopen((await status()).phase);
       assert.equal(generations, 1);
       const putReceipt = async (index: number) => {
         const job = (await jobs())[index]!; assert.equal(job.phase, "VERIFYING");
@@ -253,6 +273,7 @@ for (const hosted of [false, true]) test(`authenticated Broker sequence resumes 
       assert.notEqual(statusBeforeLatePause, "PAUSED");
       setCompassStatus(statusBeforeLatePause);
       await waitFor("unchanged second receipt after the late pause", async () => (await status()).phase === "COMPLETED");
+      assert.equal(await reopen("COMPLETED"), restoredRunId);
       assert.equal((await jobs())[1]!.jobId, secondJobId);
       assert.equal(child!.pid, restartedBrokerPid);
       assert.deepEqual(readFileSync(executions[1]!.receiptFile), secondReceipt);

@@ -6,7 +6,12 @@
 The existing Compass Goal `goal-12a4b6561adc308b` now has 12 criteria. Its 341 inherited requirements remain intact.
 The 42 additional contracts include the 12 supplements. [Practical evidence and remaining work](docs/evidence/681-mem-v11/README.md)
 distinguish fixture results, Windows observations and pending physical acceptance. Owner-only values stay outside the repository.
-Next, prove a single authorized cross-device request after a correction on the same project, including restart, revocation and unrelated pending work.
+[#1999 continuation](https://github.com/haji84/AI-/issues/681#issuecomment-7776283699) adds owner history recovery for 「昨日の続き」.
+The authenticated dashboard attaches to a shared Work Run. Only a fresh explicit instruction can request more work.
+The iOS owner source reads the same history. Chat history uses its existing separate store.
+Isolated Broker restart, corrected receipts, duplicate rejection and device revocation were exercised on Windows.
+Next, verify the approved exact release on three physical devices including a real disconnect and the resulting artifact.
+The active deployment predates this change. No release activation or iOS signing is implied by the tests.
 Verify restore and isolation before unattended trials. No release, billing, sales or new signing authority.
 Retain #1998's independent signature gate, #1219 G1 HOLD and #1845 STOPPED_NEW_WARNING. Earlier entries are historical.
 
