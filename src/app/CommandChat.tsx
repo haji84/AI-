@@ -1,10 +1,10 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { findAiReplyAfterPending } from "./chat-memory";
+import { findAiReplyAfterPending, isYesterdayContinuation, searchChatMemory, yesterdayChat } from "./chat-memory";
 import { playGoriqLocalVoice } from "./jarvis/voice-output";
 
-const suggestions = ["進めて", "状態確認", "問題だけ確認", "今日のまとめ"];
+const suggestions = ["昨日の続き", "進めて", "状態確認", "問題だけ確認", "今日のまとめ"];
 const MAX_ATTACHMENTS = 20;
 
 type RecognitionAlternative = { transcript: string };
@@ -55,6 +55,9 @@ type ConversationDetail = ConversationSummary & {
   memoryContext: string;
 };
 
+type YesterdayChoice = Pick<ConversationSummary, "id" | "title" | "project"> & { day: string };
+type ChatResume = YesterdayChoice & { correction?: ChatEntry; status?: ChatEntry };
+
 type CommandStatus = {
   status: string;
   generatedAt: string | null;
@@ -86,6 +89,30 @@ function formatBytes(size: number): string {
   return `${(size / 1024 ** 3).toFixed(1)} GB`;
 }
 
+function ConversationLookup({ history }: { history: ChatEntry[] }) {
+  const [query, setQuery] = useState("");
+  const results = useMemo(() => searchChatMemory(history, query), [history, query]);
+  return (
+    <details>
+      <summary>この会話の記憶を検索</summary>
+      <label>
+        読み込み済みの自分の発言から探す
+        <input type="search" maxLength={240} autoComplete="off" placeholder="研究費の上限はいくら？"
+          value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <small>検索語は送信しません。「訂正 項目は新しい値」で記録した事実は最新の訂正を表示します。</small>
+      <div role="status">{query.trim() ? (results.length ? `${results.length}件` : "該当なし") : ""}</div>
+      {results.map(entry => (
+        <details key={entry.id}>
+          <summary>{entry.text.slice(0, 72)} ・ {new Date(entry.createdAt).toLocaleString("ja-JP")}</summary>
+          <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{entry.text}</p>
+          <small>発言ID {entry.id}</small>
+        </details>
+      ))}
+    </details>
+  );
+}
+
 export default function CommandChat({ enabled, contextPath, compact = false }: { enabled: boolean; contextPath?: string; compact?: boolean }) {
   const [command, setCommand] = useState("");
   const [busy, setBusy] = useState(false);
@@ -95,6 +122,8 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
   const [files, setFiles] = useState<File[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
+  const [choices, setChoices] = useState<YesterdayChoice[]>([]);
+  const [resume, setResume] = useState<ChatResume | null>(null);
   const [memoryContext, setMemoryContext] = useState("");
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -124,19 +153,46 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
     setConversations(body.conversations ?? []);
   }
 
-  async function openConversation(id: number) {
+  async function openConversation(id: number | null, yesterday = false, choice?: YesterdayChoice) {
     const loadSequence = ++conversationLoadSequence.current;
     stopPolling();
     setBusy(true);
     setMessage(null);
+    setChoices([]);
+    setResume(null);
     try {
-      const response = await fetch(`/api/conversations?id=${id}`, { cache: "no-store" });
-      const body = await response.json().catch(() => ({})) as Partial<ConversationDetail> & { message?: string };
+      const unavailable = "昨日の会話を確認できません。履歴から会話を選んでください。";
+      if (yesterday && !id) {
+        const list = await fetch("/api/conversations?yesterday=1", { cache: "no-store" });
+        const data = await list.json().catch(() => ({}));
+        if (conversationLoadSequence.current !== loadSequence) return;
+        if (!list.ok || !data.day || !Array.isArray(data.conversations)) throw new Error(data.message || unavailable);
+        const matches: YesterdayChoice[] = data.conversations.map((item: YesterdayChoice) => ({ ...item, day: data.day }));
+        if (!matches.length) throw new Error("昨日（日本時間）のあなたの発言は見つかりませんでした。");
+        if (matches.length > 1) {
+          setChoices(matches);
+          return;
+        }
+        choice = matches[0];
+        id = choice.id;
+      }
+      if (!id || !Number.isSafeInteger(id) || id < 1) throw new Error(unavailable);
+      const response = await fetch(`/api/conversations?id=${id}${yesterday ? "&yesterday=1" : ""}`, { cache: "no-store" });
+      const body = await response.json().catch(() => ({})) as Partial<ConversationDetail> & { message?: string; day?: string; now?: string };
       if (conversationLoadSequence.current !== loadSequence) return;
       if (!response.ok || body.id !== id) throw new Error(body.message || "会話の取得に失敗しました");
+      let messages = body.messages ?? [];
+      if (yesterday) {
+        const expected = choice ?? conversations.find(item => item.id === id);
+        if (!body.day || !body.now || !body.title || body.project === undefined || !Array.isArray(body.messages)
+          || (choice && choice.day !== body.day) || (expected && expected.project !== body.project)) throw new Error(unavailable);
+        const result = yesterdayChat(messages, body.day, new Date(body.now));
+        if (!result) throw new Error("この会話には昨日（日本時間）のあなたの発言がありません。");
+        messages = result.active;
+        setResume({ id, title: body.title, project: body.project, day: body.day, correction: result.correction, status: result.status });
+      }
       activeConversationId.current = id;
       setConversationId(body.id);
-      const messages = body.messages ?? [];
       setHistory(messages);
       setMemoryContext(body.memoryContext ?? "");
       lastSeenAiId.current = [...messages].reverse().find((entry) => entry.role === "ai")?.id ?? null;
@@ -152,6 +208,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
     if (!enabled) return;
     void refreshConversations().catch((error) => setMessage(error instanceof Error ? error.message : "会話一覧の取得に失敗しました"));
     return () => {
+      conversationLoadSequence.current += 1;
       if (pollTimer.current !== null) window.clearInterval(pollTimer.current);
       if (conversationPollTimer.current !== null) window.clearInterval(conversationPollTimer.current);
       recognitionRef.current?.abort();
@@ -212,11 +269,12 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
 
   async function fetchStatus(force = false, id = activeConversationId.current) {
     if (!enabled || checking) return;
+    const sequence = conversationLoadSequence.current;
     setChecking(true);
     try {
       const response = await fetch("/api/command", { method: "GET", cache: "no-store" });
       const body = await response.json().catch(() => ({})) as Partial<CommandStatus> & { message?: string };
-      if (activeConversationId.current !== id) return;
+      if (activeConversationId.current !== id || conversationLoadSequence.current !== sequence) return;
       if (!response.ok) throw new Error(body.message || "最新結果の取得に失敗しました");
       const status = body as CommandStatus;
       const fingerprint = JSON.stringify([status.generatedAt, status.status, status.riskLevel, status.nextAction, status.verificationSummary, status.humanGateRequired]);
@@ -362,7 +420,18 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
 
   async function send(value?: string, source: "text" | "voice" = "text") {
     const text = (value ?? command).trim();
-    if (!text || busy || !enabled) return;
+    if (!text || busy || !enabled || choices.length) return;
+    // Keep every outcome, including failed reads, outside the write/dispatch path.
+    if (isYesterdayContinuation(text)) {
+      if (files.length || (value && command.trim() && command.trim() !== text)) {
+        setMessage("下書きと添付を残しました。内容を確認してから履歴を開いてください。");
+        return;
+      }
+      setCommand("");
+      lastVoiceInput.current = false;
+      return openConversation(activeConversationId.current, true);
+    }
+    setResume(null);
     setBusy(true);
     setMessage(null);
     try {
@@ -375,7 +444,6 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       ].filter(Boolean).join(" / ");
       const ownerEntry = makeEntry("owner", text, ownerMeta || undefined, attachments.map((item) => ({ name: item.name, type: item.type, size: item.size, pathname: item.pathname })));
       lastVoiceInput.current = source === "voice";
-      append(ownerEntry);
       const saved = await persistEntry(id, ownerEntry, attachments);
       if (!saved.message || typeof saved.message === "string" || saved.message.role !== "owner") throw new Error("保存した指示の確認に失敗しました");
       const pending = saved.message;
@@ -383,7 +451,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       if (activeConversationId.current === id) {
         activeConversationId.current = savedId;
         setConversationId(savedId);
-        setHistory((current) => current.map((entry) => entry.id === ownerEntry.id ? pending : entry));
+        append(pending);
       }
       id = savedId;
 
@@ -393,7 +461,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
         body: JSON.stringify({
           command: text,
           conversationId: id,
-          memoryContext,
+          memoryContext: saved.memoryContext ?? memoryContext,
           inputMode: source,
           screenContext: contextPath ?? null,
           ...(attachments.length ? { attachments } : {}),
@@ -411,7 +479,10 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       if (fileInput.current) fileInput.current.value = "";
       await refreshConversations();
       if (activeConversationId.current === id) {
-        window.setTimeout(() => void fetchStatus(false, id), 1800);
+        const sequence = conversationLoadSequence.current;
+        window.setTimeout(() => {
+          if (conversationLoadSequence.current === sequence) void fetchStatus(false, id);
+        }, 1800);
         startPolling(id);
         startConversationPolling(id, pending);
       }
@@ -457,13 +528,13 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
       <aside className={`chat-history-sidebar ${sidebarOpen ? "open" : "closed"}`}>
         <div className="chat-history-header">
           <strong>会話</strong>
-          <button className="button secondary" disabled={busy} onClick={() => { conversationLoadSequence.current += 1; activeConversationId.current = null; stopPolling(); setConversationId(null); setHistory([]); setMemoryContext(""); }} type="button">＋ 新規</button>
+          <button className="button secondary" disabled={busy} onClick={() => { conversationLoadSequence.current += 1; activeConversationId.current = null; stopPolling(); setConversationId(null); setHistory([]); setMemoryContext(""); setResume(null); setChoices([]); setMessage(null); }} type="button">＋ 新規</button>
         </div>
         <input aria-label="会話検索" className="chat-search" onChange={(event) => setSearch(event.target.value)} placeholder="会話・プロジェクトを検索" value={search} />
         <div className="chat-conversation-list">
           {filteredConversations.map((item) => (
             <div className={`chat-conversation-item ${conversationId === item.id ? "active" : ""}`} key={item.id}>
-              <button className="chat-conversation-main" onClick={() => void openConversation(item.id)} type="button">
+              <button className="chat-conversation-main" disabled={busy} onClick={() => void openConversation(item.id)} type="button">
                 <span>{item.pinned ? "📌 " : ""}{item.title}</span>
                 <small>{item.project ? `📁 ${item.project}` : new Date(item.updatedAt).toLocaleString("ja-JP")}</small>
               </button>
@@ -483,8 +554,30 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
           <button className="button secondary" onClick={() => setSidebarOpen((value) => !value)} type="button">{sidebarOpen ? "履歴を隠す" : "履歴を見る"}</button>
           {conversationId && <small>会話 #{conversationId} ・ 長期記憶ON</small>}
         </div>
+        {enabled && choices.length > 0 && (
+          <div role="group" aria-label="昨日の会話を選択" className="empty-state">
+            <strong>昨日のどの会話を開きますか？</strong>
+            {choices.map(item => (
+              <button key={item.id} type="button" className="button secondary" disabled={busy}
+                onClick={() => void openConversation(item.id, true, item)}>
+                #{item.id} {item.project && `【${item.project}】`}{item.title}
+              </button>
+            ))}
+            <button type="button" className="button secondary" onClick={() => setChoices([])}>キャンセル</button>
+          </div>
+        )}
+        {enabled && resume && (
+          <div role="status" className="empty-state" style={{ overflowWrap: "anywhere" }}>
+            <strong>会話 #{resume.id} {resume.project && `【${resume.project}】`}{resume.title}</strong>
+            <small>{resume.day}（日本時間）に発言した会話を開きました。作業の実行・承認はしていません。</small>
+            {resume.correction && <span>最新の訂正 {resume.correction.text}（発言ID {resume.correction.id}）</span>}
+            {resume.status ? <span>進捗に関する発言 {resume.status.text}（発言ID {resume.status.id}）</span>
+              : <span>未完了の項目は発言から特定できません。</span>}
+          </div>
+        )}
+        {history.length > 0 && <ConversationLookup key={conversationId} history={history} />}
         <div className="command-suggestions" aria-label="定型指示">
-          {suggestions.map((item) => <button disabled={!enabled || busy} key={item} onClick={() => void send(item)} type="button">{item}</button>)}
+          {suggestions.map((item) => <button disabled={!enabled || busy || !!choices.length} key={item} onClick={() => void send(item)} type="button">{item}</button>)}
         </div>
 
         {history.length > 0 ? (
@@ -513,7 +606,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
               ))}
             </div>
           )}
-          <textarea aria-label="AI社員への指示" disabled={!enabled || busy} maxLength={500} onChange={(event) => { setCommand(event.target.value); lastVoiceInput.current = false; }} placeholder="例：前の設計を引き継いで、この資料も見て完成させて" rows={3} value={command} />
+          <textarea aria-label="AI社員への指示" disabled={!enabled || busy || !!choices.length} maxLength={500} onChange={(event) => { setCommand(event.target.value); lastVoiceInput.current = false; }} placeholder="例：前の設計を引き継いで、この資料も見て完成させて" rows={3} value={command} />
           <input accept="image/*,video/*,text/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.rtf" className="attachment-input" disabled={!enabled || busy} multiple onChange={(event) => addFiles(Array.from(event.target.files ?? []))} ref={fileInput} type="file" />
           <div className="command-footer">
             <div className="command-tools">
@@ -523,7 +616,7 @@ export default function CommandChat({ enabled, contextPath, compact = false }: {
             </div>
             <div className="decision-actions">
               <button className="button secondary" disabled={!enabled || checking} onClick={() => void fetchStatus(true)} type="button">{checking ? "確認中…" : "最新の実行結果を見る"}</button>
-              <button className="button command-send" disabled={!enabled || busy || !command.trim()} type="submit">{busy ? (files.length ? "アップロード中…" : "送信中…") : "指示する"}</button>
+              <button className="button command-send" disabled={!enabled || busy || !!choices.length || !command.trim()} type="submit">{busy ? (files.length ? "アップロード中…" : "処理中…") : isYesterdayContinuation(command.trim()) ? "履歴を開く" : "指示する"}</button>
             </div>
           </div>
         </form>

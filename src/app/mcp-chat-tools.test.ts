@@ -29,8 +29,8 @@ test("get_memory_context returns durable conversation memory and recent messages
 
   const fakeFetch: typeof fetch = async (input) => {
     const url = String(input);
-    if (url.endsWith("/issues/42")) return json({ number: 42, title: "[AI Chat] MCP統合", body: encodeConversationBody(meta), created_at: "2026-09-10T00:00:00Z", updated_at: "2026-09-10T00:01:00Z" });
-    if (url.includes("/issues/42/comments")) return json([{ body: comment }]);
+    if (url.endsWith("/issues/42")) return json({ user: { login: "owner" }, number: 42, title: "[AI Chat] MCP統合", body: encodeConversationBody(meta), created_at: "2026-09-10T00:00:00Z", updated_at: "2026-09-10T00:01:00Z" });
+    if (url.includes("/issues/42/comments")) return json([{ body: comment, user: { login: "owner" } }]);
     return json({ message: `unexpected ${url}` }, 500);
   };
 
@@ -48,8 +48,8 @@ test("list_conversations filters projects and keeps pinned conversations first",
   const other = defaultConversationMeta();
   other.project = "別件";
   const fakeFetch: typeof fetch = async () => json([
-    { number: 3, title: "[AI Chat] MCP", body: encodeConversationBody(pinned), created_at: "2026-09-10T00:00:00Z", updated_at: "2026-09-10T01:00:00Z" },
-    { number: 2, title: "[AI Chat] Other", body: encodeConversationBody(other), created_at: "2026-09-09T00:00:00Z", updated_at: "2026-09-09T01:00:00Z" },
+    { user: { login: "owner" }, number: 3, title: "[AI Chat] MCP", body: encodeConversationBody(pinned), created_at: "2026-09-10T00:00:00Z", updated_at: "2026-09-10T01:00:00Z" },
+    { user: { login: "owner" }, number: 2, title: "[AI Chat] Other", body: encodeConversationBody(other), created_at: "2026-09-09T00:00:00Z", updated_at: "2026-09-09T01:00:00Z" },
     { number: 1, title: "ordinary issue", body: "", created_at: "2026-09-08T00:00:00Z", updated_at: "2026-09-08T01:00:00Z" },
   ]);
 
@@ -143,4 +143,14 @@ test("create_private_repository rejects invalid names before calling GitHub", as
 
 test("unknown Remote MCP tools fail closed", async () => {
   await assert.rejects(() => invokeRemoteMcpTool({ repository: "owner/repo", githubToken: "token", fetchImpl: fetch }, "delete_everything", {}), /unknown Remote MCP tool/);
+});
+
+test("an unowned Issue body cannot supply owner fallback memory", async () => {
+  for (const user of [undefined, { login: "visitor" }]) {
+    const fakeFetch: typeof fetch = async input => String(input).endsWith("/issues/42")
+      ? json({ user, number: 42, title: "[AI Chat] impostor", body: encodeConversationBody(defaultConversationMeta()) })
+      : json([]);
+    await assert.rejects(invokeRemoteMcpTool({ repository: "owner/repo", githubToken: "token", fetchImpl: fakeFetch },
+      "get_memory_context", { conversation_id: 42 }), /not an AI Company Chat/);
+  }
 });

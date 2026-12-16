@@ -394,12 +394,25 @@ export class CognitiveLearningEngine {
       successCount: independent.length, failureCount: failures.length, version: learned.skill.version ?? 1 });
   }
 
-  async recall(input: { partition: CognitiveLearningPartition; goalId: string; task: string; environment: string }) {
+  async recall(input: { partition: CognitiveLearningPartition; goalId: string; task: string; environment: string; memoryScope?: "goal" }) {
     cognitiveLearningText(input.task, "task"); cognitiveLearningText(input.environment, "environment");
     return this.serial(input.partition, async () => {
       const data = await this.load(input.partition);
-      const eligible = data.experiences.filter((e) => e.verified && e.split !== "heldout" && e.environment === input.environment && relevant(e.task, input.task));
-      const ids = new Set(eligible.map((e) => `experience:${e.id}`));
+      const verified = data.experiences.filter((e) => e.verified && e.split !== "heldout" && e.environment === input.environment);
+      const eligible = verified.filter((e) => relevant(e.task, input.task));
+      // Raw observations entering the live brain are Goal-scoped, even for
+      // identical task titles. Library callers retain partition-wide recall.
+      const ids = new Set(eligible.filter(e => input.memoryScope !== "goal" || e.goalId === input.goalId)
+        .map(e => `experience:${e.id}`));
+      // Japanese may have no token boundaries. For the same Goal only, let
+      // the memory ranker check the named subject. Keep routing, avoidance,
+      // corrections and skill eligibility on the original relevance contract.
+      const subject = /^([\p{Script=Han}\p{Script=Katakana}ー]{2,})(?:の|$)/u.exec(input.task.normalize("NFKC").trim())?.[1];
+      if (subject) {
+        for (const e of verified) {
+          if (e.goalId === input.goalId && e.task.normalize("NFKC").includes(subject)) ids.add(`experience:${e.id}`);
+        }
+      }
       const memory = new PersistentMemoryStore(this.partitionPath(input.partition, "memory.json"));
       const memories = (await memory.query({ tags: ["cognitive"], text: input.task, limit: MAX_ITEMS })).filter((m) => ids.has(m.id)).slice(0, 12).map(({ id, content, confidence }) => ({ id, content, confidence }));
       const grouped = new Map<string, CognitiveLearningExperience[]>();

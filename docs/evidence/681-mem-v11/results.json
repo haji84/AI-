@@ -1,0 +1,1024 @@
+{
+  "base": "2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41",
+  "code": "7edba6b1779dbd64c1769ef2d18e3ffbafe26a5a",
+  "handoffSha256": "7c5dae6d73b4762cd8ad20fe9778bcf3a5c914622277c4f22d4c976bced18236",
+  "issueBodies": [
+    [
+      681,
+      "2ae801fa6288b6a34331478ef881a5035eba4cf9a0835d2fc106d65a033516d1",
+      "a6dc5d87347e23b20eae413332bbbf357f4b803b16e8c5ccbe1a9aa7c4371d2b"
+    ],
+    [
+      921,
+      "552247c31c09fe02264558ab132d5ea7123135dfd78300c71bd04440809d053b",
+      "ed63c55838c65a255c2e0ddf369ee2cec1287adbbd84c4d802e6c5826d8efa22"
+    ]
+  ],
+  "goal": [
+    {
+      "goalId": "goal-12a4b6561adc308b",
+      "kind": "GOAL_CHANGE_REQUEST",
+      "action": "CONTINUE_GOAL",
+      "criteria": 3,
+      "constraints": 3,
+      "contentSha256": "cd4f44a7bcf6c6bf614d5d7ae7e380df071e8b3d5c245768ca2e8aee12099366"
+    },
+    {
+      "goalId": "goal-12a4b6561adc308b",
+      "kind": "GOAL_CHANGE_REQUEST",
+      "action": "CONTINUE_GOAL",
+      "criteria": 12,
+      "constraints": 5,
+      "contentSha256": "c9a2591f99bdf9ae477e6221b58823d2a8f4eccd92dc49bdb498c58aff5d0a78"
+    }
+  ],
+  "entry": {
+    "0": [
+      "ANSWER",
+      "NO_GOAL",
+      null,
+      null
+    ],
+    "1": [
+      "CONTINUE_GOAL",
+      "EXISTING_GOAL",
+      "goal-12a4b6561adc308b",
+      12
+    ],
+    "chat": {
+      "showsOld": true,
+      "showsNew": true,
+      "currentDecision": [
+        "決定 研究費の上限は千円"
+      ]
+    }
+  },
+  "artifacts": {
+    "reports/release.csv": "eac3901e0b14a77969d862b910f13624ecfcf9845f837403a99b9e646d7fa0b2",
+    "reports/release.md": "8b5db06dae0ebe1a0289dc8a15e03d1bc10897e8fb6924c6c4688ea23347c282",
+    "report.xlsx": "697fc6d29c0ed47a32f6adb1127f118cddca724380a10fd9ab508dd98441e177"
+  },
+  "compare": {
+    "before": {
+      "basic": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget",
+              "noise"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "天気",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "経費精算しない",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "別案件の工事",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "ALPHA",
+            [
+              "noise",
+              "budget"
+            ]
+          ],
+          [
+            "水温",
+            [
+              "noise",
+              "budget"
+            ]
+          ]
+        ],
+        "ms": 19.38990000000001,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "extra": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget",
+              "noise",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "天気",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "経費精算しない",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "別案件の工事",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ],
+          [
+            "ALPHA",
+            [
+              "code",
+              "noise",
+              "budget",
+              "travel"
+            ]
+          ],
+          [
+            "水温",
+            [
+              "noise",
+              "budget",
+              "travel",
+              "code"
+            ]
+          ]
+        ],
+        "ms": 18.062799999999996,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "races": [
+        [
+          "AB",
+          false,
+          true
+        ],
+        [
+          "AB",
+          false,
+          true
+        ],
+        [
+          "AB",
+          false,
+          true
+        ],
+        [
+          "BA",
+          true,
+          false
+        ]
+      ],
+      "rss": 77692928
+    },
+    "first": {
+      "basic": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "天気",
+            []
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            []
+          ],
+          [
+            "経費精算しない",
+            []
+          ],
+          [
+            "別案件の工事",
+            []
+          ],
+          [
+            "ALPHA",
+            []
+          ],
+          [
+            "水温",
+            []
+          ]
+        ],
+        "ms": 78.2168,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "extra": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "天気",
+            []
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            [
+              "travel"
+            ]
+          ],
+          [
+            "経費精算しない",
+            []
+          ],
+          [
+            "別案件の工事",
+            []
+          ],
+          [
+            "ALPHA",
+            [
+              "code"
+            ]
+          ],
+          [
+            "水温",
+            []
+          ]
+        ],
+        "ms": 75.25909999999999,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "races": [
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "BA",
+          true,
+          true
+        ]
+      ],
+      "rss": 81362944
+    },
+    "after": {
+      "basic": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "天気",
+            []
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            []
+          ],
+          [
+            "経費精算しない",
+            []
+          ],
+          [
+            "別案件の工事",
+            []
+          ],
+          [
+            "ALPHA",
+            []
+          ],
+          [
+            "水温",
+            []
+          ]
+        ],
+        "ms": 69.0532,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "extra": {
+        "out": [
+          [
+            "研究費の上限はゼロ円",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "研究費の上限はいくら？",
+            [
+              "budget"
+            ]
+          ],
+          [
+            "天気",
+            []
+          ],
+          [
+            "交通費の精算期限はいつ？",
+            [
+              "travel"
+            ]
+          ],
+          [
+            "経費精算しない",
+            []
+          ],
+          [
+            "別案件の工事",
+            []
+          ],
+          [
+            "ALPHA",
+            [
+              "code"
+            ]
+          ],
+          [
+            "水温",
+            []
+          ]
+        ],
+        "ms": 77.6147,
+        "corrected": "研究費の上限はゼロ円"
+      },
+      "races": [
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "AB",
+          true,
+          true
+        ],
+        [
+          "BA",
+          true,
+          true
+        ]
+      ],
+      "rss": 81453056
+    }
+  },
+  "browser": [
+    {
+      "width": 1280,
+      "version": "158.0.8127.108",
+      "out": [
+        1,
+        1,
+        1,
+        0
+      ],
+      "other": 0,
+      "saveFailureSkipped": true,
+      "switchBlocked": true,
+      "events": [
+        "/api/conversations",
+        "/api/conversations?id=1",
+        "/api/conversations?id=2"
+      ]
+    },
+    {
+      "width": 390,
+      "version": "158.0.8127.108",
+      "out": [
+        1,
+        1,
+        1,
+        0
+      ],
+      "other": 0,
+      "saveFailureSkipped": true,
+      "switchBlocked": true,
+      "events": [
+        "/api/conversations",
+        "/api/conversations?id=1",
+        "/api/conversations?id=2"
+      ]
+    }
+  ],
+  "usageAtCheckpoint": {
+    "start": "2026-12-16T13:21:38.764Z",
+    "out": [
+      {
+        "role": "parent",
+        "asOf": "2026-12-16T13:52:51.510Z",
+        "countEvents": 152,
+        "input": 20247748,
+        "cached": 19946059,
+        "uncached": 301689,
+        "output": 43472,
+        "total": 20291220
+      },
+      {
+        "role": "resolver_path",
+        "asOf": "2026-12-16T13:26:40.169Z",
+        "countEvents": 23,
+        "input": 1112255,
+        "cached": 1042207,
+        "uncached": 70048,
+        "output": 4580,
+        "total": 1116835
+      },
+      {
+        "role": "memory_store",
+        "asOf": "2026-12-16T13:40:22.680Z",
+        "countEvents": 64,
+        "input": 5060623,
+        "cached": 4966411,
+        "uncached": 94212,
+        "output": 18498,
+        "total": 5079121
+      },
+      {
+        "role": "v11_review",
+        "asOf": "2026-12-16T13:44:37.860Z",
+        "countEvents": 23,
+        "input": 1652456,
+        "cached": 1570848,
+        "uncached": 81608,
+        "output": 6278,
+        "total": 1658734
+      },
+      {
+        "role": "private_comparison",
+        "asOf": "2026-12-16T13:49:04.893Z",
+        "countEvents": 19,
+        "input": 589710,
+        "cached": 567823,
+        "uncached": 21887,
+        "output": 6645,
+        "total": 596355
+      }
+    ]
+  },
+  "data": [
+    {
+      "name": "baseline",
+      "command": "node --test --test-concurrency=1 src/gai/governed-skill-runtime.test.ts tests/dynamic-multi-agent-runtime.test.ts tests/gai-continual-learning-runtime.test.ts tests/gai-durable-task-runtime.test.ts tests/gai-memory-integration.test.ts tests/gai-offline-first-runtime.test.ts tests/gai-phase12-skill-system.test.ts tests/gai-phase19-self-improvement.test.ts tests/gai-phase20-production-autonomy.test.ts tests/gai-self-healing-runtime.test.ts tests/gai-sync-engine.test.ts tests/local-device-mesh.test.ts tests/local-run-summary-job.test.mjs tests/planner-enhancement.test.ts",
+      "observed": "2026-12-16T13:27:51.885Z",
+      "elapsedMs": 4335,
+      "status": 1,
+      "passed": 113,
+      "failed": 4,
+      "skipped": 0,
+      "logSha256": "6d72832771842640e915fefff90baa6913daf264de89b37275d9beb59968041e"
+    },
+    {
+      "name": "baseline-admitted",
+      "command": "node --test --test-concurrency=1 src/gai/governed-skill-runtime.test.ts tests/dynamic-multi-agent-runtime.test.ts tests/gai-continual-learning-runtime.test.ts tests/gai-durable-task-runtime.test.ts tests/gai-memory-integration.test.ts tests/gai-offline-first-runtime.test.ts tests/gai-phase12-skill-system.test.ts tests/gai-phase19-self-improvement.test.ts tests/gai-phase20-production-autonomy.test.ts tests/gai-self-healing-runtime.test.ts tests/gai-sync-engine.test.ts tests/local-device-mesh.test.ts tests/local-run-summary-job.test.mjs tests/planner-enhancement.test.ts",
+      "observed": "2026-12-16T13:28:56.623Z",
+      "elapsedMs": 25072,
+      "status": 0,
+      "passed": 117,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "af3271d73f48fbce7bd2cc785a1f4eac8b1810a9b9d2417ee64995d719c6a324"
+    },
+    {
+      "name": "post-14",
+      "command": "node --test --test-concurrency=1 src/gai/governed-skill-runtime.test.ts tests/dynamic-multi-agent-runtime.test.ts tests/gai-continual-learning-runtime.test.ts tests/gai-durable-task-runtime.test.ts tests/gai-memory-integration.test.ts tests/gai-offline-first-runtime.test.ts tests/gai-phase12-skill-system.test.ts tests/gai-phase19-self-improvement.test.ts tests/gai-phase20-production-autonomy.test.ts tests/gai-self-healing-runtime.test.ts tests/gai-sync-engine.test.ts tests/local-device-mesh.test.ts tests/local-run-summary-job.test.mjs tests/planner-enhancement.test.ts",
+      "observed": "2026-12-16T13:52:36.154Z",
+      "elapsedMs": 24039,
+      "status": 0,
+      "passed": 117,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "ac3d222f66878dc9b86e30293cce8992cd45d8842956a3a0f4fe727374bc7baa"
+    },
+    {
+      "name": "hands-on-before",
+      "command": "node --test --test-concurrency=1 tests/unified-entry-e2e.test.ts tests/goal-controller-runtime.test.ts tests/local-spreadsheet-capability.test.ts tests/xlsx-verifier-final-acceptance.test.ts tests/goriq-cognitive-public-research-outcomes.test.ts tests/goriq-cognitive-core.test.ts tests/production-browser-capability.test.ts tests/local-ollama-tdd.test.ts tests/signed-local-verifier-receipt.test.ts tests/local-artifact-verifier.test.ts tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T13:30:05.967Z",
+      "elapsedMs": 20638,
+      "status": 0,
+      "passed": 69,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "7c6f31463948372638cd6158170e4fbc438ba1819bee1273e63808cec6514999"
+    },
+    {
+      "name": "hands-after",
+      "command": "node --test --test-concurrency=1 tests/unified-entry-e2e.test.ts tests/goal-controller-runtime.test.ts tests/local-spreadsheet-capability.test.ts tests/xlsx-verifier-final-acceptance.test.ts tests/goriq-cognitive-public-research-outcomes.test.ts tests/goriq-cognitive-core.test.ts tests/production-browser-capability.test.ts tests/local-ollama-tdd.test.ts tests/signed-local-verifier-receipt.test.ts tests/local-artifact-verifier.test.ts tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T13:41:44.679Z",
+      "elapsedMs": 21103,
+      "status": 0,
+      "passed": 69,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "14bb811c0089c95d433431f32f1cba734b0a83173e49c62063fe430d387c540f"
+    },
+    {
+      "name": "store-red-extended",
+      "command": "node --test --test-concurrency=1 tests/gai-memory-v11.test.ts",
+      "observed": "2026-12-16T13:32:31.362Z",
+      "elapsedMs": 1148,
+      "status": 1,
+      "passed": 1,
+      "failed": 14,
+      "skipped": 0,
+      "logSha256": "2fb1b664267b82165aef3491991f62bf7f4bf5aea82a9253c4e7994779ae73ba"
+    },
+    {
+      "name": "store-final",
+      "command": "node --test --test-concurrency=1 tests/gai-memory.test.ts tests/gai-memory-integration.test.ts tests/gai-closed-learning-loop.test.ts tests/gai-world-model.test.ts tests/gai-planner-skills.test.ts tests/jarvis-mem008-verified-work-learning.test.ts tests/jarvis-acc008-offline-reconnect.test.ts tests/jarvis-teach-correction-learning.test.ts tests/cognitive-learning.test.ts tests/gai-memory-v11.test.ts",
+      "observed": "2026-12-16T13:39:41.808Z",
+      "elapsedMs": 6834,
+      "status": 0,
+      "passed": 73,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "65921fe8bc1c2882a883645e2bde416fc4359ff958d983494b71d0e123398070"
+    },
+    {
+      "name": "store-subject-red",
+      "command": "node --test --test-name-pattern=shared.attribute tests/gai-memory-v11.test.ts",
+      "observed": "2026-12-16T13:39:17.038Z",
+      "elapsedMs": 241,
+      "status": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "01180b1e2c570e2cd5d6f52ed319b895aaaad195f065b5bf6e32a6a60e6ea17c"
+    },
+    {
+      "name": "chat-red",
+      "command": "node --test tests/chat-memory-correction.test.ts",
+      "observed": "2026-12-16T13:38:08.272Z",
+      "elapsedMs": 1627,
+      "status": 1,
+      "passed": 1,
+      "failed": 3,
+      "skipped": 0,
+      "logSha256": "54395fdf9912db1ef8a5ba3330c2e50d59edc23f2dbb6a680710e77609084f5b"
+    },
+    {
+      "name": "chat-green",
+      "command": "node --test --test-concurrency=1 tests/chat-memory-correction.test.ts tests/chat-memory.test.ts src/app/chat-memory.github-bridge.test.ts src/app/mcp-chat-tools.test.ts tests/command-chat-attachments.test.ts tests/command-chat-label.test.ts tests/goriq-daily-driver-conversation.test.mjs tests/chat-memory-command-status.test.mjs",
+      "observed": "2026-12-16T13:39:06.379Z",
+      "elapsedMs": 4100,
+      "status": 0,
+      "passed": 35,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "c622e7c1fca42a1a37fa819196ceb6e0150d06e6eb5f15a68573b77509355ff6"
+    },
+    {
+      "name": "review-red",
+      "command": "node --test tests/chat-memory-correction.test.ts",
+      "observed": "2026-12-16T13:42:38.126Z",
+      "elapsedMs": 1593,
+      "status": 1,
+      "passed": 4,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "c771c7e6c7337cd5bf6dd0002a4431ea487cb7ed1c51dbc8b1a2ab247ba14bd2"
+    },
+    {
+      "name": "polarity-red",
+      "command": "node --test --test-name-pattern=polite affirmative|negated safety tests/gai-memory-v11.test.ts",
+      "observed": "2026-12-16T13:43:13.277Z",
+      "elapsedMs": 1646,
+      "status": 1,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 0,
+      "logSha256": "fd856a431658568f07018448982ceb5748ebe049baf9c03861112195364ee4e5"
+    },
+    {
+      "name": "v11-review",
+      "command": "node --test --test-concurrency=1 tests/gai-memory.test.ts tests/gai-memory-integration.test.ts tests/gai-closed-learning-loop.test.ts tests/gai-world-model.test.ts tests/gai-planner-skills.test.ts tests/jarvis-mem008-verified-work-learning.test.ts tests/jarvis-acc008-offline-reconnect.test.ts tests/jarvis-teach-correction-learning.test.ts tests/cognitive-learning.test.ts tests/gai-memory-v11.test.ts tests/chat-memory-correction.test.ts tests/chat-memory.test.ts src/app/chat-memory.github-bridge.test.ts src/app/mcp-chat-tools.test.ts tests/command-chat-attachments.test.ts tests/command-chat-label.test.ts tests/goriq-daily-driver-conversation.test.mjs tests/chat-memory-command-status.test.mjs tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs",
+      "observed": "2026-12-16T13:45:17.984Z",
+      "elapsedMs": 31081,
+      "status": 0,
+      "passed": 154,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "3ec50db351b56e514815e1e7f8c1b575b09aebbaca16dfe1c1f0b91e78ddde76"
+    },
+    {
+      "name": "browser-extra",
+      "command": "node <probe>/chat-browser2.mjs",
+      "observed": "2026-12-16T13:46:12.249Z",
+      "elapsedMs": 5757,
+      "status": 0,
+      "logSha256": "dba9033920e669d1953c9ea9971a32b195ff05504e08410a6ed3e0498649c0f4"
+    },
+    {
+      "name": "assets-before",
+      "command": "node <probe>/practical.mjs real-before",
+      "observed": "2026-12-16T13:30:52.167Z",
+      "elapsedMs": 2164,
+      "status": 0,
+      "logSha256": "be292d189276592615d09464a1973e9271b7a948391adeda41dd5cbfd4d95d8f"
+    },
+    {
+      "name": "final-v11",
+      "command": "node --test --test-concurrency=1 tests/gai-memory.test.ts tests/gai-memory-integration.test.ts tests/gai-closed-learning-loop.test.ts tests/gai-world-model.test.ts tests/gai-planner-skills.test.ts tests/jarvis-mem008-verified-work-learning.test.ts tests/jarvis-acc008-offline-reconnect.test.ts tests/jarvis-teach-correction-learning.test.ts tests/cognitive-learning.test.ts tests/gai-memory-v11.test.ts tests/chat-memory-correction.test.ts tests/chat-memory.test.ts src/app/chat-memory.github-bridge.test.ts src/app/mcp-chat-tools.test.ts tests/command-chat-attachments.test.ts tests/command-chat-label.test.ts tests/goriq-daily-driver-conversation.test.mjs tests/chat-memory-command-status.test.mjs tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs tests/goriq-business-local.test.mjs tests/business-comparison.test.ts",
+      "observed": "2026-12-16T13:52:11.365Z",
+      "elapsedMs": 30782,
+      "status": 0,
+      "passed": 164,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "d3488d9323e4bcc7704e57aff546a23b172f8b721d4af6432f9869fbb2602213"
+    },
+    {
+      "name": "business-check",
+      "command": "node --test tests/goriq-business-local.test.mjs tests/business-comparison.test.ts",
+      "observed": "2026-12-16T13:49:02.203Z",
+      "elapsedMs": 2002,
+      "status": 0,
+      "passed": 10,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "18504f002f4d2155757b903a157764c3be5ba22cb0682f4b74202af223314a32"
+    },
+    {
+      "name": "lint-v11",
+      "command": "node node_modules/eslint/bin/eslint.js src/gai/memory-integration.ts src/gai/memory-store.ts src/gai/memory-search.ts src/app/chat-history.ts src/app/CommandChat.tsx src/app/api/conversations/route.ts src/app/mcp-chat-tools.ts src/app/chat-memory.ts tests/chat-memory-correction.test.ts tests/gai-memory-v11.test.ts tests/fixtures/gai-memory-v11-worker.mjs tests/goriq-completion-audit.test.mjs src/app/mcp-chat-tools.test.ts scripts/goriq-business-local.mjs src/gai/business-comparison.ts tests/goriq-business-local.test.mjs tests/business-comparison.test.ts",
+      "observed": "2026-12-16T13:51:24.137Z",
+      "elapsedMs": 4055,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "types-v11",
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false --pretty false",
+      "observed": "2026-12-16T13:51:39.765Z",
+      "elapsedMs": 14880,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "probe-check",
+      "command": "node <probe>/probe.mjs probe-final",
+      "observed": "2026-12-16T13:52:39.032Z",
+      "elapsedMs": 2183,
+      "status": 0,
+      "logSha256": "a35625e0a26ebf13d3672a6a93dea5d5a8bef8138e934b7c2b0d6e6a9c4e78d0"
+    },
+    {
+      "name": "fallback-red",
+      "command": "node --test --test-name-pattern=body-only|absent balances tests/chat-memory-correction.test.ts tests/business-comparison.test.ts",
+      "observed": "2026-12-16T13:59:49.457Z",
+      "elapsedMs": 1647,
+      "status": 1,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 0,
+      "logSha256": "a9e25ebe874b333d765b3bff7557fef129d641c1158e775ac5705da8629653cd"
+    },
+    {
+      "name": "fallback-green",
+      "command": "node --test --test-name-pattern=body-only|absent balances|unowned Issue tests/chat-memory-correction.test.ts tests/business-comparison.test.ts src/app/mcp-chat-tools.test.ts",
+      "observed": "2026-12-16T14:01:25.241Z",
+      "elapsedMs": 1665,
+      "status": 0,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "05dff7698cc5699e9c3d79d37bdf7770398328ddbe3fe4809e314e8e4edf8300"
+    },
+    {
+      "name": "browser-fallback",
+      "command": "node <probe>/chat-browser2.mjs",
+      "observed": "2026-12-16T14:02:27.822Z",
+      "elapsedMs": 5786,
+      "status": 0,
+      "logSha256": "dba9033920e669d1953c9ea9971a32b195ff05504e08410a6ed3e0498649c0f4"
+    },
+    {
+      "name": "recall-red",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:03:14.039Z",
+      "elapsedMs": 1730,
+      "status": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "3793cbdab7eac1f0ca632183a9a9d9d320f4f7a3f40e8d1c97936d2385d79925"
+    },
+    {
+      "name": "recall-green",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:03:29.554Z",
+      "elapsedMs": 1832,
+      "status": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "8982a74a350c0457ec549825be0b385c2101cc9d7a0055f930c61ef25f55b572"
+    },
+    {
+      "name": "same-title-red",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:05:30.285Z",
+      "elapsedMs": 1785,
+      "status": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "d0b41e3709cbc45d0cae79932e3f4a5023d37698d7849c3b300b72a0a3bee0db"
+    },
+    {
+      "name": "same-title-green",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:05:47.200Z",
+      "elapsedMs": 1860,
+      "status": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "a9b70c34e9ccb4acd5e5f3928bc4c8900e67c577ab5fb9be9b2be89f87f06db0"
+    },
+    {
+      "name": "accept1",
+      "command": "node scripts/goriq-local-autonomy-acceptance.mjs --no-model-case",
+      "observed": "2026-12-16T13:58:58.892Z",
+      "elapsedMs": 2670,
+      "status": 0,
+      "logSha256": "46baf817166ef6ee29f8a631ca62b2d85bf3dc1c71d7f9178fe14886096ff98b"
+    },
+    {
+      "name": "accept-reviewed",
+      "command": "node scripts/goriq-local-autonomy-acceptance.mjs --no-model-case",
+      "observed": "2026-12-16T14:05:55.855Z",
+      "elapsedMs": 2719,
+      "status": 0,
+      "logSha256": "63dc73b6bf3fa283aff781025bffb45d0b47cd3b841b2660c5c7eeafd6f015d9"
+    },
+    {
+      "name": "lint-closed",
+      "command": "node node_modules/eslint/bin/eslint.js src/gai/memory-integration.ts src/gai/memory-store.ts src/gai/memory-search.ts src/app/chat-history.ts src/app/CommandChat.tsx src/app/api/conversations/route.ts src/app/mcp-chat-tools.ts src/app/chat-memory.ts tests/chat-memory-correction.test.ts tests/gai-memory-v11.test.ts tests/fixtures/gai-memory-v11-worker.mjs tests/goriq-completion-audit.test.mjs src/app/mcp-chat-tools.test.ts scripts/goriq-business-local.mjs src/gai/business-comparison.ts tests/goriq-business-local.test.mjs tests/business-comparison.test.ts tests/cognitive-learning.test.ts src/gai/cognitive-learning.ts src/gai/cognitive-core.ts",
+      "observed": "2026-12-16T14:06:00.448Z",
+      "elapsedMs": 3866,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "types-closed",
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false --pretty false",
+      "observed": "2026-12-16T14:06:16.145Z",
+      "elapsedMs": 14958,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "test-closed",
+      "command": "node --test --test-concurrency=1 tests/gai-memory.test.ts tests/gai-memory-integration.test.ts tests/gai-closed-learning-loop.test.ts tests/gai-world-model.test.ts tests/gai-planner-skills.test.ts tests/jarvis-mem008-verified-work-learning.test.ts tests/jarvis-acc008-offline-reconnect.test.ts tests/jarvis-teach-correction-learning.test.ts tests/cognitive-learning.test.ts tests/gai-memory-v11.test.ts tests/chat-memory-correction.test.ts tests/chat-memory.test.ts src/app/chat-memory.github-bridge.test.ts src/app/mcp-chat-tools.test.ts tests/command-chat-attachments.test.ts tests/command-chat-label.test.ts tests/goriq-daily-driver-conversation.test.mjs tests/chat-memory-command-status.test.mjs tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs tests/goriq-business-local.test.mjs tests/business-comparison.test.ts tests/unified-entry-e2e.test.ts tests/goal-controller-runtime.test.ts tests/local-spreadsheet-capability.test.ts tests/xlsx-verifier-final-acceptance.test.ts tests/goriq-cognitive-public-research-outcomes.test.ts tests/goriq-cognitive-core.test.ts tests/production-browser-capability.test.ts tests/local-ollama-tdd.test.ts tests/signed-local-verifier-receipt.test.ts tests/local-artifact-verifier.test.ts tests/cognitive-evaluation.test.ts tests/cognitive-operation-learning.test.ts",
+      "observed": "2026-12-16T14:07:12.857Z",
+      "elapsedMs": 55937,
+      "status": 0,
+      "passed": 236,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "90a46cca8726e5739c638aff6c826a13282493087ad3757a92314818b8bfbc4f"
+    },
+    {
+      "name": "spec-closed",
+      "command": "node --test --test-concurrency=1 tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs",
+      "observed": "2026-12-16T14:08:03.999Z",
+      "elapsedMs": 22996,
+      "status": 0,
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "90c46b2f3e292c1df3a080da886469ac48109963fc3e63eb6dcb921b2ad0e00d"
+    }
+  ],
+  "reviewedCode": "fa9b7b3ced4133c6e3bb7df6eb1a54d5de8708ba",
+  "boundedCopy": [
+    {
+      "caseId": "no-model-copy",
+      "goalId": "goal-2d2335256d284b03",
+      "elapsedMs": 431,
+      "report": {
+        "stopReason": "goal_complete",
+        "cycles": 3,
+        "goalEvaluation": {
+          "achieved": true,
+          "verifiedRequired": [
+            "criterion-1"
+          ],
+          "failedRequired": [],
+          "unverifiedRequired": [],
+          "blockers": [],
+          "remainingGaps": []
+        }
+      },
+      "goalCompleted": true,
+      "localModelEnabled": false,
+      "modelUnavailableChild": true,
+      "modelCalls": {
+        "attempted": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "methods": {}
+      },
+      "usedLocalModel": false,
+      "actionSources": {
+        "local-experiment": 2
+      },
+      "boundedHostTransform": true,
+      "exactOutput": true,
+      "outputHash": "57f7a21b7edff42a386fdcadd0613f7aaf31a07d10a4807fa0ea4ba033bdb9d2",
+      "externalAIAbsent": true,
+      "honestUnsupportedGoal": false,
+      "goalNotSolved": false,
+      "restartRequired": true,
+      "behaviorVerified": true,
+      "limitations": [
+        "Host supplies supported transform and exact completion oracle",
+        "Not arbitrary task synthesis"
+      ],
+      "restartPassed": true
+    },
+    {
+      "caseId": "no-model-copy",
+      "goalId": "goal-2d2335256d284b03",
+      "elapsedMs": 411,
+      "report": {
+        "stopReason": "goal_complete",
+        "cycles": 3,
+        "goalEvaluation": {
+          "achieved": true,
+          "verifiedRequired": [
+            "criterion-1"
+          ],
+          "failedRequired": [],
+          "unverifiedRequired": [],
+          "blockers": [],
+          "remainingGaps": []
+        }
+      },
+      "goalCompleted": true,
+      "localModelEnabled": false,
+      "modelUnavailableChild": true,
+      "modelCalls": {
+        "attempted": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "methods": {}
+      },
+      "usedLocalModel": false,
+      "actionSources": {
+        "local-experiment": 2
+      },
+      "boundedHostTransform": true,
+      "exactOutput": true,
+      "outputHash": "57f7a21b7edff42a386fdcadd0613f7aaf31a07d10a4807fa0ea4ba033bdb9d2",
+      "externalAIAbsent": true,
+      "honestUnsupportedGoal": false,
+      "goalNotSolved": false,
+      "restartRequired": true,
+      "behaviorVerified": true,
+      "limitations": [
+        "Host supplies supported transform and exact completion oracle",
+        "Not arbitrary task synthesis"
+      ],
+      "restartPassed": true
+    }
+  ],
+  "localProfileBoundaryChecks": {
+    "read": true,
+    "unconfigured": "compare-only",
+    "missingActuals": true,
+    "annualStrict": true,
+    "monthly": true,
+    "low": "no-candidate",
+    "execute": false
+  }
+}

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   buildMemoryContext,
-  decodeChatComment,
+  mergePendingOwnerFallback,
   decodeConversationBody,
   defaultConversationMeta,
   encodeChatComment,
@@ -9,6 +9,7 @@ import {
   evolveMemory,
   type PersistedChatMessage,
 } from "./chat-memory.ts";
+import { isOwnerChatIssue, readChatHistory } from "./chat-history.ts";
 import { validateUploadedAttachmentRef, type UploadedAttachmentRef } from "./attachment-storage.ts";
 import {
   createDashboardBoundedPlan,
@@ -37,6 +38,7 @@ type Conversation = {
   pinned: boolean;
   project: string | null;
   memory: ReturnType<typeof defaultConversationMeta>["memory"];
+  githubBridge?: ReturnType<typeof defaultConversationMeta>["githubBridge"];
   memoryContext: string;
   messages: PersistedChatMessage[];
 };
@@ -209,13 +211,13 @@ async function githubJson<T>(fetchImpl: typeof fetch, url: string, token: string
 async function readConversation(context: RemoteMcpContext, id: number): Promise<Conversation> {
   const fetchImpl = context.fetchImpl ?? fetch;
   const base = `https://api.github.com/repos/${context.repository}`;
-  const [issue, comments] = await Promise.all([
-    githubJson<{ number: number; title: string; body?: string | null; created_at: string; updated_at: string }>(fetchImpl, `${base}/issues/${id}`, context.githubToken),
-    githubJson<Array<{ body?: string | null }>>(fetchImpl, `${base}/issues/${id}/comments?per_page=100`, context.githubToken),
+  const [issue, history] = await Promise.all([
+    githubJson<{ user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string }>(fetchImpl, `${base}/issues/${id}`, context.githubToken),
+    readChatHistory(context.repository, id, url => fetchImpl(url, { headers: githubHeaders(context.githubToken), cache: "no-store" })),
   ]);
-  if (!issue.title.startsWith(CHAT_PREFIX)) throw new Error("specified issue is not an AI Company Chat conversation");
-  const messages = comments.map((comment) => decodeChatComment(comment.body)).filter((item): item is PersistedChatMessage => item !== null);
+  if (!isOwnerChatIssue(context.repository, issue) || !issue.title.startsWith(CHAT_PREFIX)) throw new Error("specified issue is not an AI Company Chat conversation");
   const meta = decodeConversationBody(issue.body);
+  const messages = mergePendingOwnerFallback(meta, history);
   return {
     id: issue.number,
     title: issue.title.slice(CHAT_PREFIX.length),
@@ -224,6 +226,7 @@ async function readConversation(context: RemoteMcpContext, id: number): Promise<
     pinned: meta.pinned,
     project: meta.project,
     memory: meta.memory,
+    githubBridge: meta.githubBridge,
     memoryContext: buildMemoryContext(meta, messages),
     messages,
   };
@@ -244,7 +247,7 @@ async function appendMessage(context: RemoteMcpContext, conversation: Conversati
     method: "POST",
     body: JSON.stringify({ body: encodeChatComment(message) }),
   });
-  const currentMeta = { version: 1 as const, pinned: conversation.pinned, project: conversation.project, memory: conversation.memory };
+  const currentMeta = { version: 1 as const, pinned: conversation.pinned, project: conversation.project, memory: conversation.memory, githubBridge: conversation.githubBridge };
   const nextMeta = evolveMemory(currentMeta, message);
   await githubJson(fetchImpl, `${base}/issues/${conversation.id}`, context.githubToken, {
     method: "PATCH",
@@ -310,14 +313,14 @@ export async function invokeRemoteMcpTool(context: RemoteMcpContext, name: strin
 
   switch (name) {
     case "list_conversations": {
-      const issues = await githubJson<Array<{ number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>>(fetchImpl, `${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, context.githubToken);
+      const issues = await githubJson<Array<{ user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>>(fetchImpl, `${base}/issues?state=all&sort=updated&direction=desc&per_page=100`, context.githubToken);
       const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
       const project = typeof args.project === "string" ? args.project.trim().toLowerCase() : "";
       const pinnedOnly = args.pinned_only === true;
       const limit = Number.isInteger(args.limit) ? Math.min(100, Math.max(1, Number(args.limit))) : 50;
       return {
         conversations: issues
-          .filter((issue) => !issue.pull_request && issue.title.startsWith(CHAT_PREFIX))
+          .filter((issue) => isOwnerChatIssue(context.repository, issue) && issue.title.startsWith(CHAT_PREFIX))
           .map((issue) => {
             const meta = decodeConversationBody(issue.body);
             return { id: issue.number, title: issue.title.slice(CHAT_PREFIX.length), createdAt: issue.created_at, updatedAt: issue.updated_at, pinned: meta.pinned, project: meta.project, memory: meta.memory };
@@ -352,7 +355,7 @@ export async function invokeRemoteMcpTool(context: RemoteMcpContext, name: strin
     case "update_conversation": {
       const id = requiredInteger(args.conversation_id, "conversation_id");
       const conversation = await readConversation(context, id);
-      const meta = { version: 1 as const, pinned: conversation.pinned, project: conversation.project, memory: conversation.memory };
+      const meta = { version: 1 as const, pinned: conversation.pinned, project: conversation.project, memory: conversation.memory, githubBridge: conversation.githubBridge };
       if (typeof args.pinned === "boolean") meta.pinned = args.pinned;
       if (args.project === null) meta.project = null;
       else if (typeof args.project === "string") meta.project = args.project.trim() ? args.project.trim().slice(0, 80) : null;

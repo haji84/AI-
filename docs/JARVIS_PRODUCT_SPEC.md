@@ -14517,3 +14517,1377 @@ Owner instruction 2026-09-23, Issue #1216. Full normative integration contract: 
   ]
 }
 ```
+
+### OWN-002
+
+```json
+{
+  "id": "OWN-002",
+  "title": "G-01 正本からの目標解決と保留の分離",
+  "description": "**G-01**　[AGENTS.md](https://github.com/haji84/AI-/blob/2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41/AGENTS.md)に沿って Unified Intake → Goal Resolver → Goal Controller の経路を使う。新たな正本や二重の実行管理を作らない。既存目標の変更は所有者の決定経路に渡す。\n\n**補足12** **G-01／#1944**　引き継ぎの掲載場所と開発の承認範囲を分ける。#1944本文には保全作業の制限がある。最新の所有者指示と既存のGoal Resolverで本体開発に対応するJobへ接続し、PR #1998の署名待ちや旧HOLDを勝手に解除しない。許可・環境待ちの間も独立試験は進める。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/orchestrator/goal-controller-runtime.ts"
+  ],
+  "test_refs": [
+    "tests/goal-controller-runtime.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、正本からの目標解決と保留の分離の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-7449e3d46e3b1a23d635622dd6cf929c"
+  ]
+}
+```
+
+### OWN-003
+
+```json
+{
+  "id": "OWN-003",
+  "title": "G-02 全件照合と証拠の継承",
+  "description": "**G-02**　[正式仕様](https://github.com/haji84/AI-/blob/2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41/docs/JARVIS_PRODUCT_SPEC.md)と[要件台帳](https://github.com/haji84/AI-/blob/2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41/docs/jarvis-requirements.json)を照合する。基準版の配列は341件、固有IDも341件。全件の意味・実装・証拠の一致は未確認。既存の検証・逆引き監査・継承検査を維持する。\n\n**補足05** **未決定事項（私用要件書の12章に相当）**　情報源の範囲、保持期限、復旧時間・消失許容幅、追加予算、利益の下限と尺度、手取りの対象範囲、安定とみなす期間、販売承認の単位、利用者試験の人数と合格値は未確定。設定が必要な処理のみ保留。支出を許可する初期値は置かない。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/orchestrator/goal-controller-runtime.ts"
+  ],
+  "test_refs": [
+    "tests/goal-controller-runtime.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、全件照合と証拠の継承の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-b505de88e0be023a2ea605f4cd6e524b"
+  ]
+}
+```
+
+### OWN-004
+
+```json
+{
+  "id": "OWN-004",
+  "title": "M-01 日本語の訂正検索と案件分離",
+  "description": "**M-01 日本語検索**　[記憶ストア](https://github.com/haji84/AI-/blob/2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41/src/gai/memory-store.ts)に「動画の素材は四秒」信頼度1.0、「研究費の上限は千円」0.9を保存。後者を同一IDで「研究費の上限はゼロ円」に訂正して再起動。現状は「研究費」で動画が首位。\n\n**合格条件**　全文・「研究費」・「研究費の上限はいくら？」で訂正版を首位にし、「天気」は該当なし。ID指定、削除、別案件の遮断も試す。部品と会話画面を別々に判定する。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/memory-store.ts",
+    "src/gai/memory-integration.ts",
+    "src/app/chat-memory.ts",
+    "src/app/CommandChat.tsx",
+    "src/gai/memory-search.ts",
+    "src/gai/cognitive-core.ts",
+    "src/gai/cognitive-learning.ts"
+  ],
+  "test_refs": [
+    "tests/gai-memory-v11.test.ts",
+    "tests/chat-memory-correction.test.ts",
+    "tests/cognitive-learning.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、日本語の訂正検索と案件分離の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-799c66c770c06f6e4325f7c912e7a85f"
+  ]
+}
+```
+
+### OWN-005
+
+```json
+{
+  "id": "OWN-005",
+  "title": "M-02 複数書込と障害後の確定記憶",
+  "description": "**M-02 更新競合**　空状態を2つの書き手が先に読み、異なるIDのA、Bを順に保存すると3回中3回Bだけ残った。上位の書込制御は未確認。全経路を調べ、単一書込または取引単位の排他・競合検知を選ぶ。\n\n**合格条件**　書込順の反転、同時更新、再起動でも別IDは両方保持。同一IDの衝突は検出し、黙って上書きしない。障害注入後も確定済み記録を失わない。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/memory-store.ts",
+    "src/gai/memory-integration.ts",
+    "src/app/chat-memory.ts",
+    "src/app/CommandChat.tsx"
+  ],
+  "test_refs": [
+    "tests/gai-memory-v11.test.ts",
+    "tests/chat-memory-correction.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、複数書込と障害後の確定記憶の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-cd4f879b439835732529b7a33543962f"
+  ]
+}
+```
+
+### OWN-006
+
+```json
+{
+  "id": "OWN-006",
+  "title": "P-01 意図と独立評価",
+  "description": "| P-01 | 所有者の意図と独立した評価を区別する。 | 「本当に？」に根拠を再確認。新事実がなければ理由を示し、誤りなら訂正する。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、意図と独立評価の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-b75979bf5f80bbd56f6dbf38c91d2a3b"
+  ]
+}
+```
+
+### OWN-007
+
+```json
+{
+  "id": "OWN-007",
+  "title": "P-02 期間別記憶と再開",
+  "description": "| P-02 | 短期・中期・長期に分け、経験、知識、技能、失敗、興味、所有者と各AIの履歴を参照する。 | 翌日「昨日の続き」で対象と未完箇所を示す。複数候補で結果が変われば一点確認。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/cognitive-core.ts",
+    "src/gai/cognitive-learning.ts"
+  ],
+  "test_refs": [
+    "tests/cognitive-learning.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、期間別記憶と再開の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-1b6d51ca54a574dbfd783eb4a6daf3f7"
+  ]
+}
+```
+
+### OWN-008
+
+```json
+{
+  "id": "OWN-008",
+  "title": "P-03 出典と認識の確度",
+  "description": "| P-03 | 本人の明言・観測・推測・未確認を分ける。出典、時刻、適用範囲、訂正元、期限を持つ。 | 閲覧した商品を購入希望と断定しない。新しい訂正と今回限定の例外を区別する。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/memory-integration.ts",
+    "src/app/chat-memory.ts",
+    "src/app/CommandChat.tsx",
+    "src/gai/memory-search.ts"
+  ],
+  "test_refs": [
+    "tests/gai-memory-v11.test.ts",
+    "tests/chat-memory-correction.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、出典と認識の確度の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-331e28cb135710ff62873f6f5d7b5a4e"
+  ]
+}
+```
+
+### OWN-009
+
+```json
+{
+  "id": "OWN-009",
+  "title": "P-04 記憶の制御と消去の継承",
+  "description": "| P-04 | 記憶の一覧、採用理由、訂正、削除、持出しを提供する。 | 削除後に索引・同期先・復元から勝手に復活しない。保留中の削除範囲を示す。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/memory-integration.ts",
+    "src/app/chat-memory.ts",
+    "src/app/CommandChat.tsx"
+  ],
+  "test_refs": [
+    "tests/gai-memory-v11.test.ts",
+    "tests/chat-memory-correction.test.ts"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、記憶の制御と消去の継承の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-523604e48c43c199242483d6e5b5161f"
+  ]
+}
+```
+
+### OWN-010
+
+```json
+{
+  "id": "OWN-010",
+  "title": "P-05 同意別の日常学習",
+  "description": "| P-05 | 許可した生活情報から関心や繰り返し作業を発見し、改善案を示す。 | 参照元を表示。連携停止後の新規取得はゼロ。誤推定を訂正できる。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、同意別の日常学習の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-bc09319443e90720db8ee5a2dbf80fb0"
+  ]
+}
+```
+
+### OWN-011
+
+```json
+{
+  "id": "OWN-011",
+  "title": "P-06 操作の根拠と学習支援",
+  "description": "| P-06 | 所有者が望むときに理由や技術を学べる。 | 実行した操作、根拠、比較案、やり直し方を初心者向けに説明できる。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、操作の根拠と学習支援の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-b12d222eb41c6b633b9c47a02b2e9338"
+  ]
+}
+```
+
+### OWN-012
+
+```json
+{
+  "id": "OWN-012",
+  "title": "A-01 下位目標の選択と本人の負担",
+  "description": "**A-01**　所有者の明示依頼、既存の約束、収益維持、研究開発の期限・期待効果・費用を比較する。提案した長期目標を所有者の確定目標と混同しない。自由研究と街の描画は本来の作業に影響する前に縮小する。\n\n**補足01** **A-01／D-03／08章**　通常業務で所有者に必須となる作業時間を原則ゼロに近づける。本人が興味で参加する時間と分けて記録し、途中退出後も継続する。承認を省いて必須時間を減らさない。例として承認5分と任意研究2時間は別々に表示する。\n\n**補足06** **A-01／P-02／C-01**　数値目標が未入力でも、許可された情報から保有資産、過去の未完案、需要、本人の価値観を照合して下位目標を提案する。新技術で再挑戦できる過去案を発見したら理由を示す。確定目標や権限は自分で変えない。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、下位目標の選択と本人の負担の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-4096b5dc9b63b3b17e96b8c7b598ec33"
+  ]
+}
+```
+
+### OWN-013
+
+```json
+{
+  "id": "OWN-013",
+  "title": "A-02 リスク別の異論と再考",
+  "description": "**A-02**　助言、代替案、専門家会議、一時保留と再確認を、損失・信用・個人情報・復元可能性に応じて使い分ける。異論と採用理由を残す。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、リスク別の異論と再考の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-b39c47b2d3732f81a45b00f9572dcd8d"
+  ]
+}
+```
+
+### OWN-014
+
+```json
+{
+  "id": "OWN-014",
+  "title": "A-03 承認の対象版と失効",
+  "description": "**A-03**　申請には対象版、費用、根拠、影響、代替案、復元方法を付ける。承認・条件付き承認・修正・保留・却下を選べる。対象変更、撤回、失効時は再判定。保留中は独立作業を継続する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、承認の対象版と失効の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-2c354b9317b550b6491aae9ad49612a0"
+  ]
+}
+```
+
+### OWN-015
+
+```json
+{
+  "id": "OWN-015",
+  "title": "S-01 人格と履歴の継承",
+  "description": "| S-01 | 各AIが名前、外見、声、話し方、趣味、長期目標を選ぶ。個別の記憶・専門性・成長履歴を維持。 | 再起動と担当変更後も本人の履歴を取り違えない。変更前後を表示できる。 |\n\n**補足08** **P-02／S-01〜03／D-07**　GORIQ自身も交流から話し方や判断傾向が育つ。各AIの関係、過去の意見と変更理由を追跡し、モデル交換後も継承する。異論と主への直接相談経路を残す。人格が変わっても事実、承認、停止条件を変えない。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、人格と履歴の継承の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-5b4f843959acde65c176c634a269c73b"
+  ]
+}
+```
+
+### OWN-016
+
+```json
+{
+  "id": "OWN-016",
+  "title": "S-02 相互指摘と偏りの検証",
+  "description": "| S-02 | 好奇心、慎重さ、競争心などの行動傾向を持たせ、経験と相互指摘で調整する。 | 執着や過信を指摘できる。親しい相手への評価の偏りを匿名再評価で確認する。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、相互指摘と偏りの検証の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-fca4e59075b582084e7fee96a23c5808"
+  ]
+}
+```
+
+### OWN-017
+
+```json
+{
+  "id": "OWN-017",
+  "title": "S-03 独立案と共同研究",
+  "description": "| S-03 | 複数案を独立に作り、議論、共同研究、相互教育、師弟・競争関係を支援する。 | 反対案と少数意見、根拠、決定、反証条件を残す。多数決だけで事実を確定しない。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、独立案と共同研究の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-d77f89d36572354428ad0fa6fa2e03ac"
+  ]
+}
+```
+
+### OWN-018
+
+```json
+{
+  "id": "OWN-018",
+  "title": "S-04 技能の不足と役割の提案",
+  "description": "| S-04 | 必要な技能の不足を検出し、担当追加、兼務、チーム公募、スカウトを提案する。 | 既存能力との重複を調べ、費用と効果を比較。枠を超える追加起動を止める。 |\n\n**補足09** **S-04〜06**　既存の実行役割と、固有履歴を持つ専門AIを区別。必要なら能力不足を確認し、予算内で役割の新設、訓練、試験、再配置を行う。本人の異動希望を扱う。評価者も匿名課題と後日の実績で検証する。評価対象が不利な記録を消せないようにする。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、技能の不足と役割の提案の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-71c8462c6226dd1df0acce6c16a9ccb1"
+  ]
+}
+```
+
+### OWN-019
+
+```json
+{
+  "id": "OWN-019",
+  "title": "S-05 人事と能力継承",
+  "description": "| S-05 | 人事評価、表彰、昇降格、本人希望の異動、専門職・管理職の両経路を扱う。 | 原因調査→再教育→再評価→配置転換→最終評価→退役。退役後は実行停止し、有用な経験を継承。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、人事と能力継承の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-d64ebd55b5999ab8bc3c6005a4d7872e"
+  ]
+}
+```
+
+### OWN-020
+
+```json
+{
+  "id": "OWN-020",
+  "title": "S-06 経営評価と移譲審査",
+  "description": "| S-06 | GORIQも監査対象。優れた手法を先に取り込み、同条件で経営能力を再比較する。 | 他AIがなお優れる場合は移譲案を所有者に提出。承認後もGORIQは相棒として残る。 |",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、経営評価と移譲審査の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-8f6cd453fd4576de15115ad48785ed5f"
+  ]
+}
+```
+
+### OWN-021
+
+```json
+{
+  "id": "OWN-021",
+  "title": "R-01 弱点抽出と学習手順の比較",
+  "description": "**R-01**　失敗、所有者の手直し、作業時間、未知の課題から弱点を抽出する。別の道具で済む場合は推論を省く。モデル名、版、入力、所要時間、手直し量、費用を記録して比較する。\n\n**補足10** **R-01〜04／D-02**　未知のアプリや技能は、公式情報を調べ、隔離素材で練習し、結果を検証して再利用する。足りないツールは自作候補にする。学習過程や評価方法自体の改善も研究対象。自由研究が納期や資源枠に影響する場合は停止し、余力回復後に再開する。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、弱点抽出と学習手順の比較の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-f2afff54839eeb6740064e528e6d75ff"
+  ]
+}
+```
+
+### OWN-022
+
+```json
+{
+  "id": "OWN-022",
+  "title": "R-02 出典を持つ自主研究",
+  "description": "**R-02**　研究テーマを自ら選び、公開資料、実験、異分野の知見から仮説を立てる。出典、利用条件、再現手順、失敗例、未確認点を残す。面白い発見は所有者に知らせ、共同研究に参加できるようにする。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、出典を持つ自主研究の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-a4cb89cc9f6d93970e3c2880ab7ccac9"
+  ]
+}
+```
+
+### OWN-023
+
+```json
+{
+  "id": "OWN-023",
+  "title": "R-03 未知課題評価と悪化時の復元",
+  "description": "**R-03**　記憶追加、手順変更、コード変更、モデル切替、追加学習を区別する。独立した未学習課題で旧版と比較し、品質、誤り、費用、既存能力の低下を確認する。重大な変更は承認後に段階導入し、悪化時は旧版に戻す。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、未知課題評価と悪化時の復元の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-fdfe1b09a149bf42732b94c67482dbf2"
+  ]
+}
+```
+
+### OWN-024
+
+```json
+{
+  "id": "OWN-024",
+  "title": "R-04 独自モデルと外部依存の検証",
+  "description": "**R-04**　小型モデル、検索、圧縮、専用処理、複数端末での役割分担を比較する。学習許諾のないデータや個人記憶を販売モデルに混入させない。独自モデルが既存モデルを超えるかは実験で判定する。\n\n**補足11** **R-04／07章**　独自モデルと独自学習法は研究目標。外部AI停止時にどの作業をどの品質で継続できたかを測定する。分類と検索の成功だけで全業務の自立を宣言しない。",
+  "phase": "P7",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、独自モデルと外部依存の検証の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-f51c6ed872b467c0883f9942e2480fa9"
+  ]
+}
+```
+
+### OWN-025
+
+```json
+{
+  "id": "OWN-025",
+  "title": "V-01 実績に対応する街の成長",
+  "description": "**V-01**　小さなオフィスから始め、AI自身が必要な施設・景観・配置を考える。新事業、研究成果、教育、退役など実際の履歴を街に反映し、所有者が会議や個別対話に移動できる。",
+  "phase": "P5",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、実績に対応する街の成長の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-e3efad5d68418e026f9ea312388439b3"
+  ]
+}
+```
+
+### OWN-026
+
+```json
+{
+  "id": "OWN-026",
+  "title": "V-02 描画停止と業務の保全",
+  "description": "**V-02**　閲覧していない間は描画を止める。描画なし・ありで主要業務の時間と資源消費を比較し、予算超過や納期への影響時は縮小・停止。街の停止中も本体が動くことを確認する。",
+  "phase": "P5",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、描画停止と業務の保全の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-564e135669599bc47618c2a46449716b"
+  ]
+}
+```
+
+### OWN-027
+
+```json
+{
+  "id": "OWN-027",
+  "title": "B-01 私用目標と手取りの区分",
+  "description": "- B-01 年間手取りを売上、利益、入金と区別。目標超過の判定は設定値との厳密な比較で行い、未設定は未判定。\n\n**補足02** **B-01**　月間手取りは生活の段階別に非公開設定し、事業の月間最低利益・年間手取り目標と別管理。税・社会保険・必要経費の控除と生活費を分け、同じ支出を二重に引かない。年額超過条件は等額で未達。退職判断は所有者に留保する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/business-comparison.ts",
+    "scripts/goriq-business-local.mjs"
+  ],
+  "test_refs": [
+    "tests/business-comparison.test.ts",
+    "tests/goriq-business-local.test.mjs"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、私用目標と手取りの区分の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-f83355cd161334921bc68ca0f6fe2a1d"
+  ]
+}
+```
+
+### OWN-028
+
+```json
+{
+  "id": "OWN-028",
+  "title": "B-02 証憑と投資回収",
+  "description": "- B-02 既存投資、利用料、電力、機器費の帰属と未回収額を証拠付きで管理。二重控除を避ける。\n\n**補足03** **B-02・03**　証憑のない支出は未確認。所有者の時間は別記。毎月の維持費を賄い、過去の未回収投資を優先して回収する。報酬の原資は確定した余剰利益の範囲だけ。赤字中に報酬目的の追加支出をしない。売上増だけでは報酬を出さない。配分は要承認。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/business-comparison.ts",
+    "scripts/goriq-business-local.mjs"
+  ],
+  "test_refs": [
+    "tests/business-comparison.test.ts",
+    "tests/goriq-business-local.test.mjs"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、証憑と投資回収の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-0b3762aa144eae8af40df2acbebeeecb"
+  ]
+}
+```
+
+### OWN-029
+
+```json
+{
+  "id": "OWN-029",
+  "title": "B-03 余剰と配分権限",
+  "description": "- B-03 追加有料APIは禁止。赤字時は支出を伴う報酬なし。利益の配分は別途承認。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/business-comparison.ts",
+    "scripts/goriq-business-local.mjs"
+  ],
+  "test_refs": [
+    "tests/business-comparison.test.ts",
+    "tests/goriq-business-local.test.mjs"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、余剰と配分権限の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-1a2b1d11ac9caba6d2db29901f83f00d"
+  ]
+}
+```
+
+### OWN-030
+
+```json
+{
+  "id": "OWN-030",
+  "title": "B-04 全シナリオでの事業配分",
+  "description": "- B-04 同時不振、入金遅延、費用上昇を含む条件で下限を検査し、条件を満たす候補だけ比較する。根拠のない確率や収益保証を作らない。\n\n**補足04** **B-04**　立上げ時は利益ゼロや赤字も想定する。複数事業の配分案を作り、月ごとの合意済みの全想定シナリオで指定下限を守れる案のうち、合意した尺度で利益が最大の案を選ぶ。候補ゼロなら「候補なし」。下限を自動で下げず、尺度未決定なら比較表まで。例として最低利益が下限未満の高収益案を除き、残る二案から高い方を選ぶ。全滅時も検査する。確率を捏造しない。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [
+    "src/gai/business-comparison.ts",
+    "scripts/goriq-business-local.mjs"
+  ],
+  "test_refs": [
+    "tests/business-comparison.test.ts",
+    "tests/goriq-business-local.test.mjs"
+  ],
+  "evidence_refs": [],
+  "status": "PARTIAL",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、全シナリオでの事業配分の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-218c6462af58f9fb9f8f4e7534b8cdce"
+  ]
+}
+```
+
+### OWN-031
+
+```json
+{
+  "id": "OWN-031",
+  "title": "C-01 需要の根拠と撤退基準",
+  "description": "**C-01**　顧客の困り事、代替品、競合、価格、販売経路、根拠の強さ、開発・保守費、撤退条件を調査する。需要の仮説と実際の購入実績を区別。顧客接触前にも権限を確認する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、需要の根拠と撤退基準の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-d8c5c1f8600b5444b1f951e666f2f792"
+  ]
+}
+```
+
+### OWN-032
+
+```json
+{
+  "id": "OWN-032",
+  "title": "C-02 非公開での販売準備",
+  "description": "**C-02**　非公開の試作品、動作記録、価格案、販売ページ、決済の試験、納品、説明書、動画、FAQ、営業資料、SNS案、問い合わせ・解約・返金手順を準備する。対象外は理由を記載。試験では請求・送信・公開を行わない。\n\n**補足07** **C-01〜04**　許可前に配布物、操作試験、価格、販路、宣伝・営業案、決済の模擬試験、納品、保守まで準備。許可後は承認範囲で媒体選定、投稿・拡散、営業、販売、顧客対応、反応分析、改良・撤退判断まで反復する。再生数だけでなく成約・利益・手間を測る。無許可送信はゼロ。販売準備完了と販売許可を別表示する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、非公開での販売準備の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-280d51c189b3783e280c969427897aa9"
+  ]
+}
+```
+
+### OWN-033
+
+```json
+{
+  "id": "OWN-033",
+  "title": "C-03 私用情報と配布環境の分離",
+  "description": "**C-03**　主専用の記憶、人格、顧客情報、鍵、未公開データと販売用基盤を分離する。空の利用者環境から開始し、別の2利用者間で検索・書出し・復元しても漏えいがないことを確認。配布物・ログ・学習データも検査する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、私用情報と配布環境の分離の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-d3e5a78936c0032c9c4045210e196c44"
+  ]
+}
+```
+
+### OWN-034
+
+```json
+{
+  "id": "OWN-034",
+  "title": "C-04 商用条件と承認後の改善",
+  "description": "**C-04**　販売、営業、宣伝は許可範囲、兼業上の条件、提供先の規約、権利、商用ライセンス、顧客保護を確認後に実行する。結果は集客から成約、継続、解約、利益、手直し時間まで追跡する。",
+  "phase": "P8",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、商用条件と承認後の改善の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-402f0d43f17f1a688fdf38aea64e3116"
+  ]
+}
+```
+
+### OWN-035
+
+```json
+{
+  "id": "OWN-035",
+  "title": "U-01 誘導しない購入者試験",
+  "description": "**U-01**　初心者、スマホ中心の人、読みやすさに配慮が必要な人、誤タップする人を想定する。代表課題は「依頼を作成→進捗確認→内容を訂正→成果物を保存」。目的だけ伝え、正解の場所は教えない。",
+  "phase": "P9",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、誘導しない購入者試験の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-44b6dc80d7983e35f16dd762c6179333"
+  ]
+}
+```
+
+### OWN-036
+
+```json
+{
+  "id": "OWN-036",
+  "title": "U-02 利用者評価と販売保留",
+  "description": "**U-02**　完了数と母数、所要時間、迷った場所、手助け、復帰可否、満足度を記録。仮想顧客で事前検査し、対象者本人で再検証する。実利用者の試験前に人数と合格基準を定める。誤公開や誤請求があれば販売保留。",
+  "phase": "P9",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、利用者評価と販売保留の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-f0ffed9571eb02b4c2c03c851d78d30b"
+  ]
+}
+```
+
+### OWN-037
+
+```json
+{
+  "id": "OWN-037",
+  "title": "D-01 端末間の再開と重複防止",
+  "description": "| D-01 | ZBook、MacBook、iPhoneで同じ案件と履歴を参照する。機器ごとに実行可能な操作を表示。 | スマホで開始した作業をPCで継続。再接続時も同じIDで一度だけ実行。 |",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、端末間の再開と重複防止の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-58319678569ad742c4cc7a88e99fa12d"
+  ]
+}
+```
+
+### OWN-038
+
+```json
+{
+  "id": "OWN-038",
+  "title": "D-02 実演からの操作習得",
+  "description": "| D-02 | 文字・音声・画像・動画・画面を扱い、許可された操作を実演から習得する。 | 新しいソフトの手順を試験素材で再現。非対応操作は明示し、原本は変更しない。 |",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、実演からの操作習得の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-fd79d71d9b8723e1903a7891c8eaa70d"
+  ]
+}
+```
+
+### OWN-039
+
+```json
+{
+  "id": "OWN-039",
+  "title": "D-03 所有者による進捗と根拠の確認",
+  "description": "| D-03 | 会話、進捗、承認待ち、収支、能力の前後比較を所有者がいつでも確認できる。 | 案件から変更物、費用、失敗、保留理由、次の手順に到達できる。 |",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、所有者による進捗と根拠の確認の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-731b8b4a347319f79b72f44a3e2fccc9"
+  ]
+}
+```
+
+### OWN-040
+
+```json
+{
+  "id": "OWN-040",
+  "title": "D-04 通知の重複抑止",
+  "description": "| D-04 | 緊急・要承認・発見を通知し、日常作業は履歴から参照。 | 同じ保留の反復通知を抑え、通知を切っても活動履歴を確認できる。 |",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、通知の重複抑止の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-0e909b6f35d35105ee82161762de49ce"
+  ]
+}
+```
+
+### OWN-041
+
+```json
+{
+  "id": "OWN-041",
+  "title": "D-05 容量不足と通信断",
+  "description": "| D-05 | 通信断や容量不足では対象処理を退避。依存しない作業は続ける。 | 容量不足と復帰を試し、条件緩和なしに再開。未確認の外部操作は再送前に照合。 |",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、容量不足と通信断の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-695d77747908266e4ddeefcb323e6a4c"
+  ]
+}
+```
+
+### OWN-042
+
+```json
+{
+  "id": "OWN-042",
+  "title": "D-06 世代保全と鍵分離",
+  "description": "**D-06**　記憶・人格・関係性、モデル版、作業状態、証拠、成果物、収支、街の履歴を世代別に保全する。保存先を分散し、遠隔保存先は許可後に使用。暗号化した控えと復旧に必要な鍵の保管を分ける。",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、世代保全と鍵分離の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-83621e8c8adf3124b3b5d5da29d79acb"
+  ]
+}
+```
+
+### OWN-043
+
+```json
+{
+  "id": "OWN-043",
+  "title": "D-07 全損からの独立復旧",
+  "description": "**D-07**　独立した復旧手段から空の環境に戻し、件数、ハッシュ、検索、権限、保留、重複防止を確認。復旧時間と失われた期間を実測。旧端末の実行権は再確認する。復元試験に通るまで全損対応を名乗らない。",
+  "phase": "P10",
+  "required_evidence": [
+    "CODE",
+    "UNIT",
+    "INTEGRATION",
+    "SECURITY",
+    "PHYSICAL",
+    "RECOVERY"
+  ],
+  "implementation_refs": [],
+  "test_refs": [],
+  "evidence_refs": [],
+  "status": "MISSING",
+  "blocker": "v1.1 の全受入証拠未充足。旧IDの判定は独立して維持。",
+  "platform_limit": null,
+  "fallback": null,
+  "next_action": "対応表から既存実装と証拠を照合し、全損からの独立復旧の不足分を実機で検証する。",
+  "last_verified_commit": null,
+  "source_decisions": [
+    "owner-intake-61a3a777146bdb3d39480731de569805"
+  ]
+}
+```

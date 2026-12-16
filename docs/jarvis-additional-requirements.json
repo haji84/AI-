@@ -13,6 +13,552 @@
         "PHYSICAL",
         "RECOVERY"
       ]
+    },
+    {
+      "id": "OWN-002",
+      "decision_id": "owner-intake-7449e3d46e3b1a23d635622dd6cf929c",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-003",
+      "decision_id": "owner-intake-b505de88e0be023a2ea605f4cd6e524b",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-004",
+      "decision_id": "owner-intake-799c66c770c06f6e4325f7c912e7a85f",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-005",
+      "decision_id": "owner-intake-cd4f879b439835732529b7a33543962f",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-006",
+      "decision_id": "owner-intake-b75979bf5f80bbd56f6dbf38c91d2a3b",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-007",
+      "decision_id": "owner-intake-1b6d51ca54a574dbfd783eb4a6daf3f7",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-008",
+      "decision_id": "owner-intake-331e28cb135710ff62873f6f5d7b5a4e",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-009",
+      "decision_id": "owner-intake-523604e48c43c199242483d6e5b5161f",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-010",
+      "decision_id": "owner-intake-bc09319443e90720db8ee5a2dbf80fb0",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-011",
+      "decision_id": "owner-intake-b12d222eb41c6b633b9c47a02b2e9338",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-012",
+      "decision_id": "owner-intake-4096b5dc9b63b3b17e96b8c7b598ec33",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-013",
+      "decision_id": "owner-intake-b39c47b2d3732f81a45b00f9572dcd8d",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-014",
+      "decision_id": "owner-intake-2c354b9317b550b6491aae9ad49612a0",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-015",
+      "decision_id": "owner-intake-5b4f843959acde65c176c634a269c73b",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-016",
+      "decision_id": "owner-intake-fca4e59075b582084e7fee96a23c5808",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-017",
+      "decision_id": "owner-intake-d77f89d36572354428ad0fa6fa2e03ac",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-018",
+      "decision_id": "owner-intake-71c8462c6226dd1df0acce6c16a9ccb1",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-019",
+      "decision_id": "owner-intake-d64ebd55b5999ab8bc3c6005a4d7872e",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-020",
+      "decision_id": "owner-intake-8f6cd453fd4576de15115ad48785ed5f",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-021",
+      "decision_id": "owner-intake-f2afff54839eeb6740064e528e6d75ff",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-022",
+      "decision_id": "owner-intake-a4cb89cc9f6d93970e3c2880ab7ccac9",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-023",
+      "decision_id": "owner-intake-fdfe1b09a149bf42732b94c67482dbf2",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-024",
+      "decision_id": "owner-intake-f51c6ed872b467c0883f9942e2480fa9",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-025",
+      "decision_id": "owner-intake-e3efad5d68418e026f9ea312388439b3",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-026",
+      "decision_id": "owner-intake-564e135669599bc47618c2a46449716b",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-027",
+      "decision_id": "owner-intake-f83355cd161334921bc68ca0f6fe2a1d",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-028",
+      "decision_id": "owner-intake-0b3762aa144eae8af40df2acbebeeecb",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-029",
+      "decision_id": "owner-intake-1a2b1d11ac9caba6d2db29901f83f00d",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-030",
+      "decision_id": "owner-intake-218c6462af58f9fb9f8f4e7534b8cdce",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-031",
+      "decision_id": "owner-intake-d8c5c1f8600b5444b1f951e666f2f792",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-032",
+      "decision_id": "owner-intake-280d51c189b3783e280c969427897aa9",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-033",
+      "decision_id": "owner-intake-d3e5a78936c0032c9c4045210e196c44",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-034",
+      "decision_id": "owner-intake-402f0d43f17f1a688fdf38aea64e3116",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-035",
+      "decision_id": "owner-intake-44b6dc80d7983e35f16dd762c6179333",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-036",
+      "decision_id": "owner-intake-f0ffed9571eb02b4c2c03c851d78d30b",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-037",
+      "decision_id": "owner-intake-58319678569ad742c4cc7a88e99fa12d",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-038",
+      "decision_id": "owner-intake-fd79d71d9b8723e1903a7891c8eaa70d",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-039",
+      "decision_id": "owner-intake-731b8b4a347319f79b72f44a3e2fccc9",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-040",
+      "decision_id": "owner-intake-0e909b6f35d35105ee82161762de49ce",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-041",
+      "decision_id": "owner-intake-695d77747908266e4ddeefcb323e6a4c",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-042",
+      "decision_id": "owner-intake-83621e8c8adf3124b3b5d5da29d79acb",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "OWN-043",
+      "decision_id": "owner-intake-61a3a777146bdb3d39480731de569805",
+      "created_at": "2026-12-16T13:36:34.586Z",
+      "required_evidence": [
+        "CODE",
+        "UNIT",
+        "INTEGRATION",
+        "SECURITY",
+        "PHYSICAL",
+        "RECOVERY"
+      ]
     }
   ]
 }

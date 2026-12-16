@@ -18,6 +18,26 @@ const experience = (id: string, overrides: Partial<CognitiveLearningExperience> 
 const query = { partition, goalId: "next", task: "normalize report headings", environment: "windows:local" };
 async function engine() { return new CognitiveLearningEngine(await mkdtemp(join(tmpdir(), "cognitive-learning-"))); }
 
+test("a Japanese paraphrase recalls verified same-Goal evidence without changing skill or routing eligibility", async () => {
+  const first = await engine();
+  const local = { goalId: "budget", task: "研究費の上限を確認" };
+  await first.observe(experience("private-budget", { ...local, observation: { summary: "予算を照合した", success: true } }));
+  const restarted = new CognitiveLearningEngine(first.directory);
+  const lookup = { ...query, goalId: local.goalId, task: "研究費の上限はいくら？" };
+  const result = await restarted.recall(lookup);
+  assert.deepEqual(result.memories.map(x => x.id), ["experience:private-budget"]);
+  for (const actions of [result.strategies, result.skills, result.corrections, result.avoidActionIds]) assert.deepEqual(actions, []);
+  for (const other of [{ goalId: "another" }, { environment: "other" }, { task: "参加費の上限はいくら？" },
+    { partition: { ...partition, tenantId: "other" } }]) {
+    assert.deepEqual((await restarted.recall({ ...lookup, ...other })).memories, []);
+  }
+  const secondProject = await engine();
+  assert.deepEqual((await secondProject.recall(lookup)).memories, []);
+  const matchingTask = { ...lookup, task: local.task, goalId: "another", memoryScope: "goal" as const };
+  assert.deepEqual((await restarted.recall(matchingTask)).memories, []);
+  assert.equal((await restarted.recall({ ...matchingTask, goalId: local.goalId })).memories.length, 1);
+});
+
 test("verified experience survives restart, recall remains partitioned and relevant", async () => {
   const learner = await engine();
   await learner.observe(experience("one"));

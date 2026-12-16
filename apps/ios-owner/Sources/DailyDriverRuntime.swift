@@ -1,6 +1,27 @@
 import Combine
 import Foundation
 
+struct YesterdayHistory: Decodable {
+    struct Choice: Decodable {
+        let goalId, title, phase: String
+    }
+    struct Requirement: Decodable {
+        let id, statement, recordedAt: String
+    }
+    struct Work: Decodable {
+        let goalId, title, phase, revision, runId, matchedAt: String
+        let nextAction: String?
+        let current, blocked, paused, hold: Bool
+        let requirements: [Requirement]
+        let blockers: [String]
+    }
+    let action, day: String
+    let executionScheduled: Bool
+    let message: String?
+    let choices: [Choice]?
+    let resume: Work?
+}
+
 @MainActor
 final class DailyDriverRuntime: ObservableObject {
     @Published var command = ""
@@ -13,6 +34,46 @@ final class DailyDriverRuntime: ObservableObject {
     @Published private(set) var nextAction: String?
     @Published private(set) var message: String?
     @Published private(set) var isSubmitting = false
+    @Published private(set) var yesterday: YesterdayHistory?
+    private var historyRequest = UUID()
+
+    func closeHistory() {
+        historyRequest = UUID()
+        yesterday = nil
+    }
+
+    func openHistory(owner: OwnerCredentialRuntime, goalHint: String? = nil) {
+        guard !isSubmitting else { return }
+        let day = yesterday?.day
+        closeHistory()
+        let request = historyRequest
+        isSubmitting = true
+        message = nil
+        Task {
+            defer { isSubmitting = false }
+            do {
+                try await owner.ensureOwnerSession(extendIdle: true)
+                var body = ["text": "昨日の続き"]
+                if let goalHint { body["goalHint"] = goalHint }
+                let result = try await owner.ownerAPIRequest(
+                    path: "/api/jarvis/work/yesterday", method: "POST", jsonBody: body
+                )
+                guard request == historyRequest, owner.isEnrolled else { return }
+                if result.statusCode == 401 { owner.invalidateOwnerSession() }
+                guard result.statusCode == 200 else { throw DailyDriverError.server(result.statusCode) }
+                let read = try JSONDecoder().decode(YesterdayHistory.self, from: result.data)
+                guard !read.executionScheduled, day == nil || day == read.day,
+                      (read.action == "RESUME_WORK" && read.resume != nil &&
+                       (goalHint == nil || read.resume?.goalId == goalHint)) ||
+                      (read.action == "CHOOSE_WORK" && goalHint == nil && read.choices != nil) ||
+                      read.action == "NO_WORK" else { throw DailyDriverError.invalidResponse }
+                command = ""
+                yesterday = read
+            } catch {
+                if request == historyRequest { message = "履歴を再取得してください。依頼は送信していません。" }
+            }
+        }
+    }
 
     private var pollTask: Task<Void, Never>?
     private let lastGoalKey = "goriq-native-last-goal-id"
@@ -32,6 +93,12 @@ final class DailyDriverRuntime: ObservableObject {
     func submit(owner: OwnerCredentialRuntime) {
         let text = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isSubmitting else { return }
+        let compact = text.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace && !"、,".contains($0) }
+        if compact.range(of: #"^(昨日|きのう)の(続き|つづき)(から|を)?(再開|再開して|お願い|お願いします|やって|進めて|続けて)?[!。?]*$"#,
+                         options: .regularExpression) != nil {
+            openHistory(owner: owner)
+            return
+        }
         isSubmitting = true
         message = nil
 

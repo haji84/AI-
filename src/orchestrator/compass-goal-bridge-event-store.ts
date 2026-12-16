@@ -12,6 +12,12 @@ function isEnvelope(value: unknown): value is Envelope {
     && Array.isArray((value as { events?: unknown }).events));
 }
 
+export function storedBridgeActivity(active: unknown[]) {
+  const envelopes = active.filter(isEnvelope);
+  if (envelopes.length > 1) throw Error("ambiguous bridge history");
+  return (envelopes[0]?.events ?? []).map(({ goalId, createdAt }) => ({ goalId, createdAt }));
+}
+
 export class CompassGoalBridgeEventStore implements GoalBridgeEventStore {
   private readonly compass: CompassStore;
   constructor(compass: CompassStore) { this.compass = compass; }

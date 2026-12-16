@@ -40,7 +40,7 @@ export interface CognitiveExperience {
   verified: boolean; evidenceRefs: string[]; source: CognitiveSource; durationMs: number; externalCalls: number;
 }
 export interface CognitiveLearningBridge {
-  recall(input: { partition: CognitivePartition; goalId: string; task: string; environment: string }): Promise<CognitiveRecall>;
+  recall(input: { partition: CognitivePartition; goalId: string; task: string; environment: string; memoryScope?: "goal" }): Promise<CognitiveRecall>;
   observe(experience: CognitiveExperience): Promise<void>;
   complete?(input: { partition: CognitivePartition; goalId: string; experienceId: string; evidenceRefs: string[] }): Promise<void>;
 }
@@ -116,7 +116,7 @@ export class CognitiveCore implements Planner, ContextSource {
       this.selection = { id: pending.actionId, source: pending.researchSelection!, started: Date.now(), externalCalls: 0 };
       return action;
     }
-    const recall = this.options.learning ? await this.options.learning.recall({ partition: this.options.partition, goalId: this.options.goalId, task: input.goal.title, environment: this.options.environment }) : noRecall();
+    const recall = this.options.learning ? await this.options.learning.recall({ partition: this.options.partition, goalId: this.options.goalId, task: input.goal.title, environment: this.options.environment, memoryScope: "goal" }) : noRecall();
     assertCognitiveSafe(recall);
     const avoided = new Set([...recall.avoidActionIds, ...state.attempts.filter(a => !a.verified && a.environment === this.options.environment).map(a => a.actionId)]);
     for (const correction of recall.corrections) if (correction.evidenceRefs.length) avoided.add(correction.originalActionId);

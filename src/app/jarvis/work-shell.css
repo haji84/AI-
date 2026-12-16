@@ -14,3 +14,11 @@
 .jarvis-work-shell[data-theme="ref-a-dual-monitor"]{--j-bg:#080c17;--j-surface:rgba(15,24,46,.94);--j-fg:#edf3ff;--j-muted:#8798ba;--j-accent:#6c8dff;--j-border:rgba(108,141,255,.24)}
 .jarvis-work-shell[data-theme="ref-a-data-visual"]{--j-bg:#f2f6f8;--j-surface:rgba(255,255,255,.94);--j-fg:#142a31;--j-muted:#667c84;--j-accent:#179c8e}
 .jarvis-work-shell[data-theme="ref-a-healing-space"]{--j-bg:#f0f5ee;--j-surface:rgba(250,255,248,.94);--j-fg:#263529;--j-muted:#6b806e;--j-accent:#6a9b72}
+
+.jarvis-resume { display:grid; gap:12px; overflow-wrap:anywhere; }
+.jarvis-resume p { margin:0; white-space:pre-wrap; }
+.jarvis-resume summary { cursor:pointer; color:var(--j-accent); }
+.jarvis-resume details p { margin-top:8px; }
+.jarvis-resume small { color:var(--j-muted); }
+.jarvis-resume button { min-height:44px; }
+.jarvis-resume button:last-child { background:transparent; color:var(--j-fg); }

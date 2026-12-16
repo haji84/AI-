@@ -1,0 +1,384 @@
+要件ID,対応区分,関連仮ID,追加先ID,関連実技,台帳状態,今回の実技判定,証拠または次の照合先
+NET-001,承継,D-01,OWN-037,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+NET-002,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+NET-003,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+NET-004,承継,D-05,OWN-041,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+NET-005,承継,A-03,OWN-014,,VERIFIED,未検証,正本の過去の verified commit 限定
+NET-006,承継,A-03,OWN-014,T10,VERIFIED,未検証,正本の過去の verified commit 限定
+NET-007,承継,A-03,OWN-014,T12,VERIFIED,未検証,正本の過去の verified commit 限定
+HOST-001,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-002,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-003,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-004,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-005,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-006,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-007,旧固有,D-07,OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+HOST-008,旧固有,D-07,OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-001,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-002,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-003,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-004,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-005,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-006,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-007,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-008,承継,A-03 D-05,OWN-014 OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-009,承継,D-07,OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+FLEET-010,旧固有,D-01,OWN-037,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+FLEET-011,旧固有,D-01,OWN-037,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+DEV-A-001,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-002,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-003,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-004,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-005,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-006,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-007,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-008,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-009,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-010,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-011,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-012,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-013,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-014,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-A-015,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-001,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-002,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-003,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-004,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-005,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-006,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-007,条件調整,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-I-008,条件調整,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-001,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-002,承継,D-02,OWN-038,T04,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-003,承継,D-02,OWN-038,T06,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-004,承継,D-02,OWN-038,T08,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-005,承継,D-02,OWN-038,T06,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-006,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-PC-007,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-001,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-002,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-003,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-004,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-005,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-006,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-007,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-008,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-009,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-010,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-011,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-012,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-013,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-014,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-015,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-016,旧固有,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-017,旧固有,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-018,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-019,拡張,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-020,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-021,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+RA-022,条件調整,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-001,拡張,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-002,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-003,拡張,D-03 A-03,OWN-039 OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-004,拡張,R-02,OWN-022,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-005,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-006,拡張,V-01 U-01,OWN-025 OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-007,旧固有,S-01,OWN-015,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-008,拡張,S-01,OWN-015,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-009,拡張,S-01,OWN-015,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-010,旧固有,S-01,OWN-015,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-011,旧固有,D-03,OWN-039,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-012,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-013,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-014,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-015,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-016,旧固有,D-03,OWN-039,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-017,旧固有,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-018,旧固有,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-019,旧固有,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-020,承継,D-02,OWN-038,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-021,拡張,P-02,OWN-007,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-022,承継,D-04,OWN-040,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-023,旧固有,D-04,OWN-040,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-024,旧固有,U-01,OWN-035,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-025,旧固有,U-01,OWN-035,,MISSING,未検証,正本の required_evidence と個別実装を照合
+UI-026,承継,D-01,OWN-037,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+UI-027,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-028,旧固有,P-05,OWN-010,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-029,旧固有,P-05,OWN-010,,MISSING,未検証,正本の required_evidence と個別実装を照合
+UI-030,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-031,拡張,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-032,旧固有,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-033,旧固有,U-01,OWN-035,,MISSING,未検証,正本の required_evidence と個別実装を照合
+UI-034,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-035,承継,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+UI-036,承継,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+UI-037,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+UI-038,承継,D-02,OWN-038,T01,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-001,承継,D-02,OWN-038,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+INT-002,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-003,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-004,承継,D-02 P-02,OWN-038 OWN-007,T01,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-005,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-006,承継,P-02,OWN-007,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-007,承継,P-02,OWN-007,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-008,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-009,拡張,S-01,OWN-015,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+INT-010,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-011,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-012,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-013,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-014,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-015,旧固有,D-04,OWN-040,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-016,承継,D-04,OWN-040,,MISSING,未検証,正本の required_evidence と個別実装を照合
+INT-017,承継,A-03,OWN-014,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+GEST-001,旧固有,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GEST-002,旧固有,P-05,OWN-010,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GEST-003,旧固有,P-05,OWN-010,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GEST-004,旧固有,D-02,OWN-038,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+GEST-005,承継,A-03,OWN-014,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GEST-006,旧固有,D-02,OWN-038,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+GEST-007,旧固有,D-02,OWN-038,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+GEST-008,旧固有,D-02,OWN-038,,MISSING,未検証,正本の required_evidence と個別実装を照合
+AUTO-001,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-002,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-003,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-004,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-005,拡張,D-03 A-02 P-06,OWN-039 OWN-013 OWN-011,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-006,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-007,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-008,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-009,拡張,A-01,OWN-012,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-010,承継,A-01 R-04 V-02,OWN-012 OWN-024 OWN-026,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-011,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-012,拡張,S-04,OWN-018,T11,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-013,承継,A-01 G-01,OWN-012 OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-014,承継,P-03,OWN-008,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-015,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-016,承継,R-03,OWN-023,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-017,承継,,,T09,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-018,承継,A-01,OWN-012,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-019,旧固有,A-01 D-05,OWN-012 OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-020,承継,R-01,OWN-021,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-021,承継,A-01,OWN-012,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-022,条件調整,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-023,承継,D-05,OWN-041,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-024,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-025,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-026,承継,G-02 C-02,OWN-003 OWN-032,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-027,承継,R-01,OWN-021,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-028,拡張,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-029,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-030,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+AUTO-031,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MEM-001,拡張,P-02 M-01,OWN-007 OWN-004,T02,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+MEM-002,拡張,P-02 M-01,OWN-007 OWN-004,T02,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+MEM-003,拡張,P-02 M-01,OWN-007 OWN-004,T02,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+MEM-004,拡張,P-02,OWN-007,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MEM-005,承継,P-03 M-01,OWN-008 OWN-004,,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+MEM-006,承継,P-02,OWN-007,T13,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MEM-007,拡張,M-02,OWN-005,T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+MEM-008,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-001,承継,R-04,OWN-024,T13,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-002,承継,D-05,OWN-041,T13,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-003,承継,D-05 A-03,OWN-041 OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-004,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-005,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-006,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-007,承継,D-05,OWN-041,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-008,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-009,拡張,M-02,OWN-005,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-010,拡張,M-02,OWN-005,T03,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-011,拡張,M-02,OWN-005,T03,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OFF-012,承継,D-05,OWN-041,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-001,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-002,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-003,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-004,承継,A-03,OWN-014,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-005,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-006,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-007,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-008,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-009,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-010,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-011,承継,C-03,OWN-033,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-012,承継,C-03,OWN-033,,MISSING,未検証,正本の required_evidence と個別実装を照合
+SEC-013,承継,B-03,OWN-029,T14,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-014,条件調整,A-03 C-04 B-03,OWN-014 OWN-034 OWN-029,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-015,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-016,旧固有,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-017,旧固有,P-05,OWN-010,,MISSING,未検証,正本の required_evidence と個別実装を照合
+SEC-018,旧固有,C-03,OWN-033,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+SEC-019,旧固有,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-001,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-002,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-003,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-004,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-005,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-006,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-007,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-008,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-009,承継,D-03,OWN-039,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-010,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-011,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-012,拡張,U-01,OWN-035,,IMPLEMENTED_UNVERIFIED,未検証,正本の required_evidence と個別実装を照合
+OPS-013,旧固有,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-014,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-015,拡張,D-06,OWN-042,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-016,拡張,D-07,OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-017,承継,U-01 U-02,OWN-035 OWN-036,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OPS-018,承継,U-01,OWN-035,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+ACC-001,承継,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-002,承継,D-01,OWN-037,T12,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-003,承継,D-05,OWN-041,T12,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-004,承継,D-05,OWN-041,T12,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-005,旧固有,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-006,旧固有,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-007,旧固有,D-03,OWN-039,,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-008,承継,D-05,OWN-041,T12,MISSING,未検証,正本の required_evidence と個別実装を照合
+ACC-009,承継,D-01,OWN-037,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-001,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-002,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-003,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-004,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-005,承継,D-02 A-03,OWN-038 OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+TEACH-006,承継,D-05,OWN-041,T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-001,旧固有,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-002,旧固有,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-003,条件調整,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-004,承継,D-06,OWN-042,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-005,承継,D-06,OWN-042,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-006,承継,D-06,OWN-042,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-007,旧固有,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-008,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-009,承継,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-010,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-011,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-012,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-013,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-014,旧固有,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-015,承継,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-016,旧固有,D-07,OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-017,旧固有,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-018,承継,D-06,OWN-042,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-019,承継,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-020,承継,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-021,承継,D-05,OWN-041,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-022,承継,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-023,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-024,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-025,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-026,旧固有,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-027,承継,D-01,OWN-037,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-028,承継,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+MIG-029,拡張,M-02,OWN-005,T03,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+MIG-030,旧固有,G-02,OWN-003,,MISSING,未検証,正本の required_evidence と個別実装を照合
+CORE-001,拡張,A-01,OWN-012,T04 T05,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-002,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-003,承継,A-01 P-01,OWN-012 OWN-006,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-004,拡張,P-01 P-02,OWN-006 OWN-007,T02 T01,MISSING,未検証,正本の required_evidence と個別実装を照合
+CORE-005,旧固有,,,T06,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-006,拡張,S-03 S-04 S-05,OWN-017 OWN-018 OWN-019,T11,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-007,承継,R-04,OWN-024,T13,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-008,承継,R-04,OWN-024,T13,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-009,承継,D-01,OWN-037,T11,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-010,承継,R-03 S-03,OWN-023 OWN-017,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-011,承継,C-02,OWN-032,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-012,拡張,R-02 C-01 P-01,OWN-022 OWN-031 OWN-006,T04 T05,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-013,拡張,B-01 B-02 B-04,OWN-027 OWN-028 OWN-030,T06,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-014,拡張,C-02,OWN-032,T07 T08 T09,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-015,承継,R-03 C-04,OWN-023 OWN-034,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-016,拡張,R-01 R-03,OWN-021 OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-017,条件調整,P-01 P-03 S-02 P-05,OWN-006 OWN-008 OWN-016 OWN-010,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-018,承継,D-02,OWN-038,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-019,拡張,A-01 D-05,OWN-012 OWN-041,T15 T12,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-020,承継,A-02 A-03,OWN-013 OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-021,承継,D-07 M-02 D-06,OWN-043 OWN-005 OWN-042,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-022,承継,R-03,OWN-023,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-023,条件調整,P-05 C-03,OWN-010 OWN-033,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-024,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-025,旧固有,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-026,承継,A-03 C-04,OWN-014 OWN-034,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-027,旧固有,S-03,OWN-017,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-028,旧固有,R-02,OWN-022,,MISSING,未検証,正本の required_evidence と個別実装を照合
+CORE-029,拡張,P-03 M-01 M-02,OWN-008 OWN-004 OWN-005,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-030,旧固有,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-031,拡張,R-01 S-05 U-02 S-06,OWN-021 OWN-019 OWN-036 OWN-020,T14 T15 T11,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-032,旧固有,G-02,OWN-003,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+CORE-033,拡張,P-02 P-04 G-02,OWN-007 OWN-009 OWN-003,,MISSING,未検証,正本の required_evidence と個別実装を照合
+CORE-034,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-001,承継,G-01,OWN-002,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-002,条件調整,G-01 A-01,OWN-002 OWN-012,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-003,旧固有,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-004,旧固有,R-03,OWN-023,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-005,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-006,承継,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-007,承継,R-04,OWN-024,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-008,承継,G-02 R-02,OWN-003 OWN-022,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-009,拡張,S-05 R-03 S-06 S-03 R-01,OWN-019 OWN-023 OWN-020 OWN-017 OWN-021,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-010,旧固有,,,T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-011,拡張,D-07 D-06,OWN-043 OWN-042,T12,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-012,承継,D-05,OWN-041,T12 T15,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-013,承継,A-03,OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-014,条件調整,P-04 D-06 P-05 C-03,OWN-009 OWN-042 OWN-010 OWN-033,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-015,承継,P-05 P-03,OWN-010 OWN-008,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-016,承継,P-04,OWN-009,T03,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-017,拡張,C-03 P-04,OWN-033 OWN-009,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-018,条件調整,P-04 D-06 D-07,OWN-009 OWN-042 OWN-043,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-019,承継,D-07,OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-020,承継,A-03 D-07,OWN-014 OWN-043,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-021,拡張,A-01 V-02 R-04,OWN-012 OWN-026 OWN-024,T14,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-022,承継,A-02 A-03,OWN-013 OWN-014,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-023,承継,A-03 B-03 R-04,OWN-014 OWN-029 OWN-024,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-024,旧固有,G-02,OWN-003,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-025,承継,G-02 G-01,OWN-003 OWN-002,T10,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-026,承継,D-02 D-05,OWN-038 OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+GOV-027,承継,C-04 C-03,OWN-034 OWN-033,,MISSING,未検証,正本の required_evidence と個別実装を照合
+GOV-028,拡張,U-01 U-02 D-03 D-05,OWN-035 OWN-036 OWN-039 OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-AX-001,旧固有,D-01,OWN-037,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-AX-002,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-AX-003,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+DEV-AX-004,旧固有,D-05,OWN-041,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OWN-001,拡張,P-02 R-01 R-02 R-04 M-01,OWN-007 OWN-021 OWN-022 OWN-024 OWN-004,,PARTIAL,未検証,正本の required_evidence と個別実装を照合
+OWN-002,追加補足12,G-01,OWN-002,T01 T10,PARTIAL,実装済み・一部合格,Goal読戻し・継承検査
+OWN-003,追加補足05,G-02,OWN-003,T01 T10,PARTIAL,実装済み・一部合格,Goal読戻し・継承検査
+OWN-004,追加,M-01,OWN-004,T02 T03 T13,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+OWN-005,追加,M-02,OWN-005,T02 T03 T13,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+OWN-006,追加,P-01,OWN-006,T01 T02 T03,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-007,追加,P-02,OWN-007,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+OWN-008,追加,P-03,OWN-008,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+OWN-009,追加,P-04,OWN-009,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
+OWN-010,追加,P-05,OWN-010,T01 T02 T03,MISSING,承認待ち,生活情報源の同意が未設定
+OWN-011,追加,P-06,OWN-011,T01 T02 T03,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-012,追加補足01 補足06,A-01,OWN-012,T10 T14 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-013,追加,A-02,OWN-013,T10 T14 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-014,追加,A-03,OWN-014,T10 T14 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-015,追加補足08,S-01,OWN-015,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-016,追加,S-02,OWN-016,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-017,追加,S-03,OWN-017,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-018,追加補足09,S-04,OWN-018,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-019,追加,S-05,OWN-019,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-020,追加,S-06,OWN-020,T11,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-021,追加補足10,R-01,OWN-021,T09 T10 T13 T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-022,追加,R-02,OWN-022,T09 T10 T13 T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-023,追加,R-03,OWN-023,T09 T10 T13 T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-024,追加補足11,R-04,OWN-024,T09 T10 T13 T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-025,追加,V-01,OWN-025,T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-026,追加,V-02,OWN-026,T14,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-027,追加補足02,B-01,OWN-027,T14,PARTIAL,実装済み・一部合格,B01–04 合成比較とローカル照合のみ
+OWN-028,追加補足03,B-02,OWN-028,T14,PARTIAL,実装済み・一部合格,B01–04 合成比較とローカル照合のみ
+OWN-029,追加,B-03,OWN-029,T14,PARTIAL,実装済み・一部合格,B01–04 合成比較とローカル照合のみ
+OWN-030,追加補足04,B-04,OWN-030,T14,PARTIAL,実装済み・一部合格,B01–04 合成比較とローカル照合のみ
+OWN-031,追加,C-01,OWN-031,T07 T08 T10,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-032,追加補足07,C-02,OWN-032,T07 T08 T10,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-033,追加,C-03,OWN-033,T07 T08 T10,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-034,追加,C-04,OWN-034,T07 T08 T10,MISSING,承認待ち,販売・営業の実行権なし
+OWN-035,追加,U-01,OWN-035,T07,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-036,追加,U-02,OWN-036,T07,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-037,追加,D-01,OWN-037,T12 T15,MISSING,環境待ち,T12 独立した端末または復元先が必要
+OWN-038,追加,D-02,OWN-038,T12 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-039,追加,D-03,OWN-039,T12 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-040,追加,D-04,OWN-040,T12 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-041,追加,D-05,OWN-041,T12 T15,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-042,追加,D-06,OWN-042,T12 T15,MISSING,環境待ち,T12 独立した端末または復元先が必要
+OWN-043,追加,D-07,OWN-043,T12 T15,MISSING,環境待ち,T12 独立した端末または復元先が必要

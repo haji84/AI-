@@ -3,17 +3,19 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import {
   buildMemoryContext,
-  decodeChatComment,
   decodeConversationBody,
   defaultConversationMeta,
   encodeChatComment,
   encodeConversationBody,
   evolveMemory,
+  hasOwnerActivity,
   mergePendingOwnerFallback,
   withPendingOwnerFallback,
   type ConversationMeta,
   type PersistedChatMessage,
 } from "../../chat-memory.ts";
+import { isOwnerChatIssue, readChatHistory } from "../../chat-history.ts";
+import { isYesterdayContinuation, japanDay, previousJapanDay } from "../../../jarvis/yesterday.ts";
 import { OWNER_SESSION_COOKIE } from "../../owner-auth.ts";
 import { verifyOwnerSessionAccess } from "../jarvis/broker.ts";
 
@@ -62,16 +64,13 @@ async function createPendingContinuation(
 }
 
 async function readConversation(repository: string, token: string, id: number) {
-  const [issueResponse, commentsResponse] = await Promise.all([
+  const [issueResponse, commentMessages] = await Promise.all([
     fetch(`https://api.github.com/repos/${repository}/issues/${id}`, { headers: headers(token), cache: "no-store" }),
-    fetch(`https://api.github.com/repos/${repository}/issues/${id}/comments?per_page=100`, { headers: headers(token), cache: "no-store" }),
+    readChatHistory(repository, id, url => fetch(url, { headers: headers(token), cache: "no-store" })),
   ]);
   if (!issueResponse.ok) throw new Error(await githubError(issueResponse, "会話Issueの取得に失敗しました"));
-  if (!commentsResponse.ok) throw new Error(await githubError(commentsResponse, "会話コメントの取得に失敗しました"));
-  const issue = await issueResponse.json() as { number: number; title: string; body?: string | null; created_at: string; updated_at: string };
-  if (!issue.title.startsWith(CHAT_PREFIX)) throw new Error("指定された会話はAI Chat会話ではありません");
-  const comments = await commentsResponse.json() as Array<{ body?: string | null }>;
-  const commentMessages = comments.map((comment) => decodeChatComment(comment.body)).filter((value): value is PersistedChatMessage => value !== null);
+  const issue = await issueResponse.json() as { user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string };
+  if (!isOwnerChatIssue(repository, issue) || !issue.title.startsWith(CHAT_PREFIX)) throw new Error("指定された会話はAI Chat会話ではありません");
   const meta = decodeConversationBody(issue.body);
   const messages = mergePendingOwnerFallback(meta, commentMessages);
   return {
@@ -94,15 +93,49 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const id = Number(url.searchParams.get("id") || 0);
   try {
-    if (Number.isInteger(id) && id > 0) return NextResponse.json(await readConversation(context.repository, context.githubToken, id), { headers: { "Cache-Control": "no-store" } });
-    const response = await fetch(`https://api.github.com/repos/${context.repository}/issues?state=all&sort=updated&direction=desc&per_page=100`, { headers: headers(context.githubToken), cache: "no-store" });
+    const now = new Date();
+    const day = url.searchParams.get("yesterday") === "1" ? previousJapanDay(now) : null;
+    // GitHub's exclusive, second-resolution cursor must include midnight JST.
+    const since = day ? `&since=${new Date(Date.parse(day + "T00:00:00+09:00") - 1000).toISOString()}` : "";
+    const noStore = { headers: { "Cache-Control": "no-store" } };
+    if (Number.isSafeInteger(id) && id > 0) {
+      const detail = await readConversation(context.repository, context.githubToken, id);
+      return NextResponse.json(day ? { ...detail, day, now: now.toISOString() } : detail, noStore);
+    }
+    const response = await fetch(`https://api.github.com/repos/${context.repository}/issues?state=all&sort=updated&direction=desc&per_page=100${since}`, { headers: headers(context.githubToken), cache: "no-store" });
     if (!response.ok) throw new Error(await githubError(response, "会話一覧の取得に失敗しました"));
-    const issues = await response.json() as Array<{ number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>;
-    const items = issues.filter((issue) => !issue.pull_request && issue.title.startsWith(CHAT_PREFIX)).map((issue) => {
+    const issues = await response.json() as Array<{ user?: { login?: string }; number: number; title: string; body?: string | null; created_at: string; updated_at: string; pull_request?: unknown }>;
+    const chats = issues.filter((issue) => isOwnerChatIssue(context.repository, issue) && issue.title.startsWith(CHAT_PREFIX));
+    if (day) {
+      // Never infer uniqueness from a partial list. Bound discovery to one
+      // issue page and one recent comment page per eligible chat.
+      const narrow = "候補を絞れません。履歴から会話を開いて「昨日の続き」をお試しください。";
+      const eligible = chats.filter(issue => {
+        const created = japanDay(issue.created_at);
+        const updated = japanDay(issue.updated_at);
+        if (!created || !updated) throw new Error(narrow);
+        return created <= day && updated >= day;
+      });
+      if (eligible.length > 8 || /rel="next"/i.test(response.headers.get("link") ?? "")) throw new Error(narrow);
+      const conversations = [];
+      for (const issue of eligible) {
+        const meta = decodeConversationBody(issue.body);
+        const comments = await readChatHistory(context.repository, issue.number, async address => {
+          const page = await fetch(address + since, { headers: headers(context.githubToken), cache: "no-store" });
+          if (/rel="next"/i.test(page.headers.get("link") ?? "")) throw new Error(narrow);
+          return page;
+        });
+        if (hasOwnerActivity(mergePendingOwnerFallback(meta, comments), day)) {
+          conversations.push({ id: issue.number, title: issue.title.slice(CHAT_PREFIX.length), project: meta.project });
+        }
+      }
+      return NextResponse.json({ day, conversations }, noStore);
+    }
+    const items = chats.map((issue) => {
       const meta = decodeConversationBody(issue.body);
       return { id: issue.number, title: issue.title.slice(CHAT_PREFIX.length), createdAt: issue.created_at, updatedAt: issue.updated_at, pinned: meta.pinned, project: meta.project, memory: meta.memory };
     }).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
-    return NextResponse.json({ conversations: items }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ conversations: items }, noStore);
   } catch (error) {
     return NextResponse.json({ message: error instanceof Error ? error.message : "会話の取得に失敗しました" }, { status: 502 });
   }
@@ -113,6 +146,10 @@ export async function POST(request: Request) {
   if ("error" in context) return context.error;
   const payload = await request.json().catch(() => null) as Record<string, unknown> | null;
   const action = typeof payload?.action === "string" ? payload.action : "";
+  const requested = action === "create" ? payload?.title : action === "message" && payload?.role === "owner" ? payload.text : null;
+  if (typeof requested === "string" && isYesterdayContinuation(requested)) {
+    return NextResponse.json({ message: "昨日の履歴は画面を更新してから開いてください。" }, { status: 409 });
+  }
   try {
     if (action === "create") {
       const rawTitle = typeof payload?.title === "string" ? payload.title.trim() : "";

@@ -23,6 +23,18 @@ export function queueAcceptedWorkRun(active: unknown[], goalId: string): unknown
   return replaceWorkRun(active, createQueuedWorkRun(goalId), existing);
 }
 
+/** A read-only snapshot. Never pick the first of two conflicting histories. */
+export function storedWorkRuns(active: unknown[]): WorkRunState[] {
+  const records = active.filter(item => (item as {kind?: unknown} | null)?.kind === KIND);
+  if (!records.length) return [];
+  const [envelope] = records;
+  if (records.length !== 1 || !isEnvelope(envelope) || envelope.runs.length > 100 ||
+      new Set(envelope.runs.map(run => run.goalId)).size !== envelope.runs.length) {
+    throw Error("ambiguous work history");
+  }
+  return structuredClone(envelope.runs);
+}
+
 export function readStoredWorkRun(active: unknown[], goalId: string): WorkRunState | null {
   const run = structuredClone(active.find(isEnvelope)?.runs.find(item => item.goalId === goalId) ?? null);
   if (run?.phase === "COMPLETED") {

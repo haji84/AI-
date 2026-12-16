@@ -4,6 +4,8 @@ import RequirementsPanel from "./tasks/RequirementsPanel";
 import { useEffect, useRef, useState } from "react";
 import { JARVIS_THEMES, jarvisTheme, type JarvisThemeId } from "./theme-catalog";
 import { GORIQ_THEME_CHANGED_EVENT } from "./settings/GoriqThemeSettings";
+import { isYesterdayContinuation } from "../../jarvis/yesterday";
+import YesterdayWorkPanel, { type ResumeTarget } from "./YesterdayWorkPanel";
 
 const STORAGE_KEY = "jarvis-ui-theme";
 const LAST_GOAL_KEY = "goriq-last-goal-id";
@@ -14,6 +16,8 @@ export default function JarvisWorkShell() {
   const [admin, setAdmin] = useState(false);
   const [command, setCommand] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [target, select] = useState<ResumeTarget | null>(null);
+  const [pinned, setPinned] = useState<{ goalId: string; title: string; revision: string } | null>(null);
   const [deviceStatusMessage, setDeviceStatusMessage] = useState<string | null>(null);
   const [workStatus, setWorkStatus] = useState<{ goalId?: string | null; action?: string; nextAction?: string | null; error?: string } | null>(null);
   const [runStatus, setRunStatus] = useState<{ phase?: string; currentWork?: string | null; completedJobs?: number; totalJobs?: number | null; recoveryCount?: number; blockers?: string[]; progress?: { determinate: boolean; value: number | null } } | null>(null);
@@ -29,14 +33,14 @@ export default function JarvisWorkShell() {
   const theme = jarvisTheme(themeId);
 
   useEffect(() => {
-    const goalId = workStatus?.goalId;
+    const goalId = target || pinned ? null : workStatus?.goalId;
     if (!goalId) return;
     let cancelled = false;
     const poll = async () => {
       try {
         const response = await fetch(`/api/jarvis/work/${encodeURIComponent(goalId)}`, { cache: "no-store" });
         if (!response.ok) {
-          if (response.status === 404) {
+          if (!cancelled && response.status === 404) {
             window.localStorage.removeItem(LAST_GOAL_KEY);
             if (!cancelled) setWorkStatus(null);
           }
@@ -49,9 +53,9 @@ export default function JarvisWorkShell() {
     void poll();
     const timer = window.setInterval(() => void poll(), 1500);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [workStatus?.goalId]);
+  }, [workStatus?.goalId, target, pinned]);
 
-  function select(id: JarvisThemeId) {
+  function selectTheme(id: JarvisThemeId) {
     setThemeId(id);
     window.localStorage.setItem(STORAGE_KEY, id);
   }
@@ -59,18 +63,31 @@ export default function JarvisWorkShell() {
   async function submitCommand() {
     const text = command.trim();
     if (!text || submitting) return;
+    if (isYesterdayContinuation(text)) {
+      setCommand("");
+      setPinned(null);
+      setDeviceStatusMessage(null);
+      setRunStatus(null);
+      setWorkStatus(null);
+      select({});
+      return;
+    }
     setSubmitting(true);
     setDeviceStatusMessage(null);
     if (pendingCommand.current?.text !== text) pendingCommand.current = { text, key: crypto.randomUUID() };
     try {
-      const response = await fetch("/api/jarvis/work", {
+      const input = {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, idempotencyKey: pendingCommand.current.key }),
-      });
+        body: JSON.stringify({ text, idempotencyKey: pendingCommand.current.key,
+          ...(pinned ? { goalHint: pinned.goalId, resumeRevision: pinned.revision } : {}) }),
+      };
+      const response = pinned ? await fetch("/api/jarvis/work/follow", input) : await fetch("/api/jarvis/work", input);
       const body = await response.json() as { goalId?: string | null; action?: string; nextAction?: string | null; message?: string; task?: { type?: string }; conversation?: {needsClarification:boolean;message:string} };
       if (!response.ok) throw new Error(body.message || `HTTP ${response.status}`);
       pendingCommand.current = null;
+      if (!body.conversation?.needsClarification) setPinned(null);
+      setRunStatus(null);
       if (body.action === "DEVICE_STATUS_OBSERVATION" || (body.action === "DEVICE_ACTION" && body.task?.type === "device-status")) {
         setDeviceStatusMessage(body.message ?? body.nextAction ?? null);
         setCommand("");
@@ -103,10 +120,17 @@ export default function JarvisWorkShell() {
       <button type="button" onClick={() => setAdmin((value) => !value)}>{admin ? "通常表示" : "詳細"}</button>
     </header>
     <main>
+      {target ? <YesterdayWorkPanel key={JSON.stringify(target)} target={target} select={select}
+        close={() => select(null)} follow={({ goalId, title, revision }) => {
+          setPinned({ goalId, title, revision });
+          select(null);
+        }} /> : <>
+      {pinned && <p>指示先 {pinned.title} · {pinned.goalId} <button type="button" disabled={submitting}
+        onClick={() => { select({ goalId: pinned.goalId }); setPinned(null); setCommand(""); setWorkStatus(null); }}>履歴に戻る</button></p>}
       <form className="jarvis-command" onSubmit={(event) => { event.preventDefault(); void submitCommand(); }}>
         <label htmlFor="jarvis-command-input">GORIQに何をしてほしい？</label>
         <div>
-          <input id="jarvis-command-input" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="例：GitHubの続きを確認して、必要なら修正して" />
+          <input id="jarvis-command-input" value={command} onChange={(event) => setCommand(event.target.value)} placeholder="例：昨日の続き" />
           <button className="jarvis-launch-core" type="submit" aria-label="GORIQへ送信" data-state={submitting ? "accepting" : runStatus?.phase === "COMPLETED" ? "completed" : runStatus?.phase === "BLOCKED" || runStatus?.phase === "FAILED" ? "blocked" : workStatus?.goalId ? "running" : command.trim() ? "ready" : "idle"} style={runStatus?.progress?.determinate && runStatus.progress.value !== null ? { "--jarvis-progress": `${Math.round(runStatus.progress.value * 360)}deg` } as React.CSSProperties : undefined} disabled={!command.trim() || submitting}><span aria-hidden="true">›</span></button>
         </div>
       </form>
@@ -142,9 +166,10 @@ export default function JarvisWorkShell() {
         </div>
         <RequirementsPanel />
         <details className="jarvis-theme-picker"><summary>外観を変更</summary><div className="jarvis-theme-grid">
-          {JARVIS_THEMES.map((item) => <button type="button" key={item.id} aria-pressed={item.id === themeId} onClick={() => select(item.id)} data-preview={item.id}><span>{item.label}</span><small>{item.mode} / {item.density}</small></button>)}
+          {JARVIS_THEMES.map((item) => <button type="button" key={item.id} aria-pressed={item.id === themeId} onClick={() => selectTheme(item.id)} data-preview={item.id}><span>{item.label}</span><small>{item.mode} / {item.density}</small></button>)}
         </div></details>
       </section>}
+      </>}
     </main>
   </section>;
 }

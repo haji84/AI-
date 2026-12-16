@@ -122,6 +122,7 @@ export function assertIntakeReplayMatches(decision: GoalControllerDecision, inta
     || (decision.resolution.kind === "NO_GOAL" && intake.goalHint === accepted.goalHint)
     || intake.goalHint === decision.goalId || intake.goalHint === decision.resolution.goal?.goal.title;
   if (intake.text !== accepted.text || !sameTarget
+    || intake.sourceContext.resumeRevision !== accepted.sourceContext.resumeRevision
     || publicResearchIntakeDigest(intake) !== publicResearchIntakeDigest(accepted)
     || JSON.stringify(intake.goalContract ?? null) !== JSON.stringify(accepted.goalContract ?? null)) {
     throw new Error("INTAKE_IDEMPOTENCY_CONFLICT");

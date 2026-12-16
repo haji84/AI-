@@ -37,3 +37,17 @@ test("native Daily Driver reuses trusted-device proof instead of embedding owner
   assert.match(runtime, /try await owner\.ensureOwnerSession\(extendIdle: true\)/);
   assert.doesNotMatch(runtime, /JARVIS_OWNER_SECRET|AI_COMPANY_OWNER_SECRET|Authorization:\s*Bearer/);
 });
+
+test("iOS history uses the owner session and isolates choices and corrections from command submission", async () => {
+  const runtime = await source("apps/ios-owner/Sources/DailyDriverRuntime.swift");
+  const app = await source("apps/ios-owner/Sources/JarvisIOSOwnerApp.swift");
+  const read = runtime.slice(runtime.indexOf("func openHistory"), runtime.indexOf("private var pollTask"));
+  assert.match(read, /ensureOwnerSession[\s\S]*ownerAPIRequest[\s\S]*"\/api\/jarvis\/work\/yesterday"/);
+  assert.match(read, /!read.executionScheduled/);
+  assert.match(read, /read.resume\?\.goalId == goalHint/);
+  assert.match(read, /request == historyRequest, owner.isEnrolled/);
+  assert.doesNotMatch(read, /UserDefaults|startPolling|submit\(/);
+  assert.match(app, /history.choices[\s\S]*work.requirements/);
+  assert.match(app, /work.blocked && work.phase != "COMPLETED"[\s\S]*承認期限切れ[\s\S]*一時停止中[\s\S]*"実行保留中"[\s\S]*!work.blockers.isEmpty/);
+  assert.match(app, /phase == .background \{ daily.closeHistory/);
+});
