@@ -1630,7 +1630,7 @@
     },
     {
       "path": "src/app/api/jarvis/work/route.ts",
-      "sha256": "8d4d72576a7e6d1d80972854790c5355b1f4ef7b6eb29a18c6ca5f00a6bd1d41",
+      "sha256": "030018e94e15e493fdaa617616c1aef0fc666fef069fb373998c51d2c7545f29",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "AUTO-001",

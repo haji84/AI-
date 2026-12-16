@@ -46,10 +46,9 @@ export async function POST(request: Request) {
       }
     : { text, ...(idempotencyKey ? { idempotencyKey } : {}), ...(goalHint ? { goalHint } : {}), ...(payload?.goalContract !== undefined ? { goalContract: payload.goalContract } : {}), ...(payload?.requirement !== undefined ? { requirement: payload.requirement } : {}), ...(payload?.requirementReferenceId !== undefined ? { requirementReferenceId: payload.requirementReferenceId } : {}) };
   try {
-    const response = await jarvisBrokerFetch(pinned ? "/api/jarvis/admin/work-follow" : "/api/jarvis/admin/work", {
-      method: "POST",
-      body: JSON.stringify(pinned ? payload : bodyForBroker),
-    });
+    const response = pinned
+      ? await jarvisBrokerFetch("/api/jarvis/admin/work-follow", { method: "POST", body: JSON.stringify(payload) })
+      : await jarvisBrokerFetch("/api/jarvis/admin/work", { method: "POST", body: JSON.stringify(bodyForBroker) });
     const body = await response.json().catch(() => ({ message: "JARVISから不正な応答を受信しました" }));
     return NextResponse.json(body, { status: response.status });
   } catch (error) {
