@@ -789,6 +789,236 @@
       "elapsedMs": 2183,
       "status": 0,
       "logSha256": "a35625e0a26ebf13d3672a6a93dea5d5a8bef8138e934b7c2b0d6e6a9c4e78d0"
+    },
+    {
+      "name": "fallback-red",
+      "command": "node --test --test-name-pattern=body-only|absent balances tests/chat-memory-correction.test.ts tests/business-comparison.test.ts",
+      "observed": "2026-12-16T13:59:49.457Z",
+      "elapsedMs": 1647,
+      "status": 1,
+      "passed": 0,
+      "failed": 2,
+      "skipped": 0,
+      "logSha256": "a9e25ebe874b333d765b3bff7557fef129d641c1158e775ac5705da8629653cd"
+    },
+    {
+      "name": "fallback-green",
+      "command": "node --test --test-name-pattern=body-only|absent balances|unowned Issue tests/chat-memory-correction.test.ts tests/business-comparison.test.ts src/app/mcp-chat-tools.test.ts",
+      "observed": "2026-12-16T14:01:25.241Z",
+      "elapsedMs": 1665,
+      "status": 0,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "05dff7698cc5699e9c3d79d37bdf7770398328ddbe3fe4809e314e8e4edf8300"
+    },
+    {
+      "name": "browser-fallback",
+      "command": "node <probe>/chat-browser2.mjs",
+      "observed": "2026-12-16T14:02:27.822Z",
+      "elapsedMs": 5786,
+      "status": 0,
+      "logSha256": "dba9033920e669d1953c9ea9971a32b195ff05504e08410a6ed3e0498649c0f4"
+    },
+    {
+      "name": "recall-red",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:03:14.039Z",
+      "elapsedMs": 1730,
+      "status": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "3793cbdab7eac1f0ca632183a9a9d9d320f4f7a3f40e8d1c97936d2385d79925"
+    },
+    {
+      "name": "recall-green",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:03:29.554Z",
+      "elapsedMs": 1832,
+      "status": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "8982a74a350c0457ec549825be0b385c2101cc9d7a0055f930c61ef25f55b572"
+    },
+    {
+      "name": "same-title-red",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:05:30.285Z",
+      "elapsedMs": 1785,
+      "status": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "logSha256": "d0b41e3709cbc45d0cae79932e3f4a5023d37698d7849c3b300b72a0a3bee0db"
+    },
+    {
+      "name": "same-title-green",
+      "command": "node --test --test-name-pattern=Japanese paraphrase tests/cognitive-learning.test.ts",
+      "observed": "2026-12-16T14:05:47.200Z",
+      "elapsedMs": 1860,
+      "status": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "a9b70c34e9ccb4acd5e5f3928bc4c8900e67c577ab5fb9be9b2be89f87f06db0"
+    },
+    {
+      "name": "accept1",
+      "command": "node scripts/goriq-local-autonomy-acceptance.mjs --no-model-case",
+      "observed": "2026-12-16T13:58:58.892Z",
+      "elapsedMs": 2670,
+      "status": 0,
+      "logSha256": "46baf817166ef6ee29f8a631ca62b2d85bf3dc1c71d7f9178fe14886096ff98b"
+    },
+    {
+      "name": "accept-reviewed",
+      "command": "node scripts/goriq-local-autonomy-acceptance.mjs --no-model-case",
+      "observed": "2026-12-16T14:05:55.855Z",
+      "elapsedMs": 2719,
+      "status": 0,
+      "logSha256": "63dc73b6bf3fa283aff781025bffb45d0b47cd3b841b2660c5c7eeafd6f015d9"
+    },
+    {
+      "name": "lint-closed",
+      "command": "node node_modules/eslint/bin/eslint.js src/gai/memory-integration.ts src/gai/memory-store.ts src/gai/memory-search.ts src/app/chat-history.ts src/app/CommandChat.tsx src/app/api/conversations/route.ts src/app/mcp-chat-tools.ts src/app/chat-memory.ts tests/chat-memory-correction.test.ts tests/gai-memory-v11.test.ts tests/fixtures/gai-memory-v11-worker.mjs tests/goriq-completion-audit.test.mjs src/app/mcp-chat-tools.test.ts scripts/goriq-business-local.mjs src/gai/business-comparison.ts tests/goriq-business-local.test.mjs tests/business-comparison.test.ts tests/cognitive-learning.test.ts src/gai/cognitive-learning.ts src/gai/cognitive-core.ts",
+      "observed": "2026-12-16T14:06:00.448Z",
+      "elapsedMs": 3866,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "types-closed",
+      "command": "node node_modules/typescript/bin/tsc --noEmit --incremental false --pretty false",
+      "observed": "2026-12-16T14:06:16.145Z",
+      "elapsedMs": 14958,
+      "status": 0,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "test-closed",
+      "command": "node --test --test-concurrency=1 tests/gai-memory.test.ts tests/gai-memory-integration.test.ts tests/gai-closed-learning-loop.test.ts tests/gai-world-model.test.ts tests/gai-planner-skills.test.ts tests/jarvis-mem008-verified-work-learning.test.ts tests/jarvis-acc008-offline-reconnect.test.ts tests/jarvis-teach-correction-learning.test.ts tests/cognitive-learning.test.ts tests/gai-memory-v11.test.ts tests/chat-memory-correction.test.ts tests/chat-memory.test.ts src/app/chat-memory.github-bridge.test.ts src/app/mcp-chat-tools.test.ts tests/command-chat-attachments.test.ts tests/command-chat-label.test.ts tests/goriq-daily-driver-conversation.test.mjs tests/chat-memory-command-status.test.mjs tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs tests/goriq-business-local.test.mjs tests/business-comparison.test.ts tests/unified-entry-e2e.test.ts tests/goal-controller-runtime.test.ts tests/local-spreadsheet-capability.test.ts tests/xlsx-verifier-final-acceptance.test.ts tests/goriq-cognitive-public-research-outcomes.test.ts tests/goriq-cognitive-core.test.ts tests/production-browser-capability.test.ts tests/local-ollama-tdd.test.ts tests/signed-local-verifier-receipt.test.ts tests/local-artifact-verifier.test.ts tests/cognitive-evaluation.test.ts tests/cognitive-operation-learning.test.ts",
+      "observed": "2026-12-16T14:07:12.857Z",
+      "elapsedMs": 55937,
+      "status": 0,
+      "passed": 236,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "90a46cca8726e5739c638aff6c826a13282493087ad3757a92314818b8bfbc4f"
+    },
+    {
+      "name": "spec-closed",
+      "command": "node --test --test-concurrency=1 tests/goriq-completion-audit.test.mjs tests/goriq-inheritance-guard.test.mjs tests/jarvis-product-requirements.test.mjs tests/jarvis-requirement-traceability.test.mjs tests/owner-requirement-additions.test.mjs tests/owner-requirement-workflow.test.mjs",
+      "observed": "2026-12-16T14:08:03.999Z",
+      "elapsedMs": 22996,
+      "status": 0,
+      "passed": 42,
+      "failed": 0,
+      "skipped": 0,
+      "logSha256": "90c46b2f3e292c1df3a080da886469ac48109963fc3e63eb6dcb921b2ad0e00d"
     }
-  ]
+  ],
+  "reviewedCode": "fa9b7b3ced4133c6e3bb7df6eb1a54d5de8708ba",
+  "boundedCopy": [
+    {
+      "caseId": "no-model-copy",
+      "goalId": "goal-2d2335256d284b03",
+      "elapsedMs": 431,
+      "report": {
+        "stopReason": "goal_complete",
+        "cycles": 3,
+        "goalEvaluation": {
+          "achieved": true,
+          "verifiedRequired": [
+            "criterion-1"
+          ],
+          "failedRequired": [],
+          "unverifiedRequired": [],
+          "blockers": [],
+          "remainingGaps": []
+        }
+      },
+      "goalCompleted": true,
+      "localModelEnabled": false,
+      "modelUnavailableChild": true,
+      "modelCalls": {
+        "attempted": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "methods": {}
+      },
+      "usedLocalModel": false,
+      "actionSources": {
+        "local-experiment": 2
+      },
+      "boundedHostTransform": true,
+      "exactOutput": true,
+      "outputHash": "57f7a21b7edff42a386fdcadd0613f7aaf31a07d10a4807fa0ea4ba033bdb9d2",
+      "externalAIAbsent": true,
+      "honestUnsupportedGoal": false,
+      "goalNotSolved": false,
+      "restartRequired": true,
+      "behaviorVerified": true,
+      "limitations": [
+        "Host supplies supported transform and exact completion oracle",
+        "Not arbitrary task synthesis"
+      ],
+      "restartPassed": true
+    },
+    {
+      "caseId": "no-model-copy",
+      "goalId": "goal-2d2335256d284b03",
+      "elapsedMs": 411,
+      "report": {
+        "stopReason": "goal_complete",
+        "cycles": 3,
+        "goalEvaluation": {
+          "achieved": true,
+          "verifiedRequired": [
+            "criterion-1"
+          ],
+          "failedRequired": [],
+          "unverifiedRequired": [],
+          "blockers": [],
+          "remainingGaps": []
+        }
+      },
+      "goalCompleted": true,
+      "localModelEnabled": false,
+      "modelUnavailableChild": true,
+      "modelCalls": {
+        "attempted": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "methods": {}
+      },
+      "usedLocalModel": false,
+      "actionSources": {
+        "local-experiment": 2
+      },
+      "boundedHostTransform": true,
+      "exactOutput": true,
+      "outputHash": "57f7a21b7edff42a386fdcadd0613f7aaf31a07d10a4807fa0ea4ba033bdb9d2",
+      "externalAIAbsent": true,
+      "honestUnsupportedGoal": false,
+      "goalNotSolved": false,
+      "restartRequired": true,
+      "behaviorVerified": true,
+      "limitations": [
+        "Host supplies supported transform and exact completion oracle",
+        "Not arbitrary task synthesis"
+      ],
+      "restartPassed": true
+    }
+  ],
+  "localProfileBoundaryChecks": {
+    "read": true,
+    "unconfigured": "compare-only",
+    "missingActuals": true,
+    "annualStrict": true,
+    "monthly": true,
+    "low": "no-candidate",
+    "execute": false
+  }
 }

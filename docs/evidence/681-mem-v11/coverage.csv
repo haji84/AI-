@@ -345,7 +345,7 @@ OWN-003,追加補足05,G-02,OWN-003,T01 T10,PARTIAL,実装済み・一部合格,
 OWN-004,追加,M-01,OWN-004,T02 T03 T13,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
 OWN-005,追加,M-02,OWN-005,T02 T03 T13,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
 OWN-006,追加,P-01,OWN-006,T01 T02 T03,MISSING,未検証,正本の required_evidence と個別実装を照合
-OWN-007,追加,P-02,OWN-007,T01 T02 T03,MISSING,未検証,正本の required_evidence と個別実装を照合
+OWN-007,追加,P-02,OWN-007,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
 OWN-008,追加,P-03,OWN-008,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
 OWN-009,追加,P-04,OWN-009,T01 T02 T03,PARTIAL,実装済み・一部合格,T02・T03 関連部品のみ
 OWN-010,追加,P-05,OWN-010,T01 T02 T03,MISSING,承認待ち,生活情報源の同意が未設定

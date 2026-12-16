@@ -5,7 +5,7 @@
 - **次の条件**　同一案件のPC訂正を再起動後にスマホで読み戻す。新しい依頼IDで1回だけ完遂し、別案件の保留を維持。削除後の空環境復元と端末失効を試す。
 
 [原本](https://github.com/haji84/AI-/issues/1944#issuecomment-7751090953)・[所有者承認の記録と事前見積もり](https://github.com/haji84/AI-/issues/681#issuecomment-7772205824)・[親](https://github.com/haji84/AI-/issues/681)・[下位](https://github.com/haji84/AI-/issues/921)。
-修正前 `2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41`（main CI 48736465267）、コード `7edba6b1779dbd64c1769ef2d18e3ffbafe26a5a`。
+修正前 `2c7ea721994fd2d021ccfaf9b2a2c94bcb380b41`（main CI 48736465267）、初回コード `7edba6b1779dbd64c1769ef2d18e3ffbafe26a5a`。
 署名経路の #1998 は 87a714af、CI 49126687456。未マージの別作業と旧G1 HOLD、#1845 の停止・次工程・履歴を保持した。
 
 ## 変更した正本と復旧
@@ -13,7 +13,7 @@
 GitHub #681 と #921 の既存本文に受入・依存関係を追加した。Compass の同じ #681 はタイトル・説明・既存条件を維持し、完了条件3→12、制約3→5。承認は今回分だけ。
 Goal Controller で変更先を照合し、Compass の Goal のみ更新。別プロセスの CompassGoalRegistryAdapter に読戻し値を渡し、Goal Controller と Unified Entry が `goal-12a4b6561adc308b` の12条件を使用した。稼働中の全Brokerへの配備や端末間同期は未確認。
 [正本](../../JARVIS_PRODUCT_SPEC.md)・[採番](../../jarvis-additional-requirements.json)・[決定](../../jarvis-owner-decisions.json)・[台帳](../../jarvis-requirements.json)を同時更新した。所有者の直接指示を記録し、Broker署名は生成していない。
-[対応表](coverage.csv)は今回の観測。仮IDの主契約は OWN-002〜043。追補12件は関連契約内に収めた。旧固有105件の近接先は置換を意味しない。承継182・拡張43・条件調整11。旧341件の行と既存証拠8件を変更せず、旧17認知・20研究・35ロードマップの継承検査を維持した。既存の VERIFIED 3件は記録された過去版だけ。計383件に対し PARTIAL 266、IMPLEMENTED_UNVERIFIED 18、MISSING 96。実技の未検証は未実装の断定を避けたもの。該当実装の一部があっても新しい契約全体の証拠がない場合は昇格させていない。
+[対応表](coverage.csv)は今回の観測。仮IDの主契約は OWN-002〜043。追補12件は関連契約内に収めた。旧固有105件の近接先は置換を意味しない。承継182・拡張43・条件調整11。旧341件の行と既存証拠8件を変更せず、旧17認知・20研究・35ロードマップの継承検査を維持した。既存の VERIFIED 3件は記録された過去版だけ。計383件に対し PARTIAL 267、IMPLEMENTED_UNVERIFIED 18、MISSING 95。実技の未検証は未実装の断定を避けたもの。該当実装の一部があっても新しい契約全体の証拠がない場合は昇格させていない。
 
 条件調整は次の解釈で既存の安全条件を維持する。
 
@@ -75,3 +75,12 @@ Windowsの同じ所有者アカウントで `node scripts/goriq-business-local.m
 ```
 
 金額は同一単位の整数。各案は複数事業を合算した月別の純利益配列。未入力はゼロにせず判定を保留。尺度は worst-month（期間中の最低月益）または worst-total（シナリオ別合計の最低値）。手取り実績 personal.monthlyNet と annualNet は任意。realized は入金と出費・未回収投資の重複しないIDと証拠参照を要する。参照先の真正性、未記載費用、事業配分案の自動発見は未検証。承認、支出、分配、販売、退職操作は行わない。
+
+## 独立レビュー後の変更
+
+追加コード版 `fa9b7b3ced4133c6e3bb7df6eb1a54d5de8708ba`。初回の164件は修正前の試験群。最終の test-closed は追加回帰を含む236/236、スキップ0。型検査、対象lintと2画面幅の browser-fallback も合格。試験名とログのハッシュは results.json に追記。二つの異なる失敗を fallback-red、認知検索の失敗を recall-red と same-title-red に記録した。
+
+- Issue本文への予備保存では返信待ち解除後に旧値が検索されていた。本人の訂正元だけを添付抜きで最大16件保持し、コメントと発言IDで照合する。所有者名と異なるIssueの読込み、出典の重複、検索時の再実行を防ぐ。GitHub個人所有リポジトリと本人による保存が前提。
+- 同じ語が分かち書きされない日本語を同一Goal内で検索できるようにした。CognitiveCoreから渡す memoryScope は goal。題名が同じ別Goalも記憶本文から除外する。検証済み技能の再利用、戦略選択、評価データの隔離は既存の条件を維持。ライブラリを直接使う場合は引き続き明示した区画と検索範囲に依存する。すべての世界モデル・別端末の分離を実証したものではない。
+- 同じ費用を別IDで重複登録できたため、証憑の行ごとの参照を一意に指定する。同じ参照が重なれば余剰は未判定。真正性は別途確認が必要。
+- 既存の `scripts/goriq-local-autonomy-acceptance.mjs --no-model-case` を使用。GORIQ_ACCEPTANCE_RELEASE_ROOT は対象ツリー、GORIQ_ACCEPTANCE_OUTPUT_DIR は外部の新規空ディレクトリ。子プロセスだけモデル環境変数を除外した。独立した一時DBで対応済みのコピーを実行し、3サイクルで出力と再起動後の検査が一致。初回431 ms、追加修正後411 ms。異なる入力の汎用自律開発や速度改善の証明には含めない。追加API課金なし。
