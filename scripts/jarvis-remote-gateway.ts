@@ -5,6 +5,7 @@ import { streamAndroidVideo } from "../src/jarvis/android-video.ts";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { promisify } from "node:util";
+import { readExistingAdb } from "./goriq-stage-c-preflight.mjs";
 import { captureRemotePreview } from "../src/jarvis/remote-preview.ts";
 import { classifyQaScreen, defaultQaScreenRules, executeQaSequence, validateQaSheetUrl, type QaScreenRules, type QaScreenState } from "../src/jarvis/qa-sequence.ts";
 
@@ -254,6 +255,20 @@ async function handleInput(payload: Record<string, unknown>): Promise<Record<str
 
 async function handler(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const url = new URL(request.url || "/", "http://localhost");
+  // A cutover probe must not spawn a daemon in the scheduled task's job.
+  // Never substitute the default loopback server for an overridden endpoint.
+  if (request.method === "GET" && url.pathname === "/health/adb-existing" &&
+      (host === "127.0.0.1" || host === "::1") && request.socket.remoteAddress === host) {
+    const unavailable = () => json(response, 503, { ok: false, existingAdb: false });
+    if (process.env.ADB_SERVER_SOCKET || process.env.ANDROID_ADB_SERVER_PORT ||
+        process.env.ANDROID_ADB_SERVER_ADDRESS) return unavailable();
+    try {
+      await readExistingAdb("host:devices-l");
+    } catch {
+      return unavailable();
+    }
+    return json(response, 200, { ok: true, service: "jarvis-remote-gateway", existingAdb: true });
+  }
   if (request.method === "GET" && url.pathname === "/health") {
     const devices = await connectedAuthorizedDevices();
     return json(response, 200, { ok: true, service: "jarvis-remote-gateway", devices });

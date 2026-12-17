@@ -444,7 +444,7 @@ try {
  Import-CompletionFunctions $fixed @('Import-FixedFunctions','Get-FixedTargets','New-FixedDescriptor','Initialize-FixedNative','Initialize-FixedProcessNative','Bind-FixedProcessTree','Get-FixedBytes','Get-FixedHash','Get-FixedRecord','Assert-FixedRecord','Invoke-FixedTransition','Restore-FixedRecords','Write-FixedTransaction','Read-FixedTransaction','Assert-FixedTree','Close-FixedHandles','Open-FixedHandles','Assert-FixedGuards','Get-FixedConfigRestoreDescriptor','Test-FixedConfigAllow','Claim-FixedApplyAttempt')
  Import-FixedFunctions $sourceTexts['scripts/goriq-zbook-owner-acl-repair.ps1'] @('Test-KnownReadOnlyRights','Get-RuleFacts','Select-RepairCandidate','Assert-OwnedNative')
  Import-FixedFunctions $sourceTexts['scripts/goriq-zbook-acl-boundary-repair.ps1'] @('Write-BoundaryBackup','Assert-ProfileOwner','Assert-NativeProfile')
- Import-FixedFunctions $sourceTexts['scripts/goriq-pc-runtime-refresh-windows.ps1'] @('Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Get-OwnedTree','Assert-AdbOutsideJobs','Stop-OwnedTree','Same-Bytes','Restore-ReleaseDirectoryOwner','New-OwnedReleaseDirectory','Wait-Health','Assert-NativeFile','Test-NativeAllowSid')
+ Import-FixedFunctions $sourceTexts['scripts/goriq-pc-runtime-refresh-windows.ps1'] @('Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Get-OwnedTree','Assert-AdbOutsideJobs','Get-ExistingAdbIdentity','Stop-OwnedTree','Same-Bytes','Restore-ReleaseDirectoryOwner','New-OwnedReleaseDirectory','Wait-Health','Assert-NativeFile','Test-NativeAllowSid')
  Initialize-FixedNative
  if($Phase -eq 'restore'){
   Resume-CompletionRecovery
@@ -477,6 +477,7 @@ try {
  $nextLauncher=$launcher.Replace($oldRoot,$releaseRoot)
  $before=Inspect-State 'inspect';Assert-CompletionState
  $tree=@(Get-OwnedTree $oldRoot -preserveAdb $true)
+ $expectedAdb=if($issue -eq 681){Get-ExistingAdbIdentity}else{''}
  Assert-CompletionProcessEdges $tree;Assert-CompletionProcessImages $tree
  if($issue -eq 681){
   foreach($prior in @('goriq-1858-native-active.json','goriq-fixed-acl-active.json','goriq-681-resume-attempt.txt')){
@@ -497,7 +498,10 @@ try {
   $stage='transaction'
   $result=Invoke-CompletionTransaction -Persist {
    Assert-CompletionSource;Assert-CompletionState
-   if($issue -eq 681){Claim-FixedApplyAttempt (Join-Path $env:LOCALAPPDATA 'goriq-681-resume-attempt.txt') $SourceRevision}
+   if($issue -eq 681){
+    if((Get-ExistingAdbIdentity) -cne $expectedAdb){throw 'adb-stop-scope'}
+    Claim-FixedApplyAttempt (Join-Path $env:LOCALAPPDATA 'goriq-681-resume-attempt.txt') $SourceRevision
+   }
    $script:backupId=[guid]::NewGuid().ToString('N')
    $backupPath=Join-Path $env:LOCALAPPDATA (('goriq-'+$issue+'-native-before-')+$backupId+'.dpapi')
    $transaction=@{version=1;issue=$issue;sourceRevision=$SourceRevision;helperSha256=$ExpectedHelperSha256;ownerSid=$identity.User.Value;records=$records;wanted=$wanted;guards=$guardRecords;state=$before;taskXml=$taskXml;configCipher=[Convert]::ToBase64String($configBytes);launcherCipher=[Convert]::ToBase64String($launcherBytes)}
@@ -536,7 +540,7 @@ try {
    Assert-CompletionState;Assert-FixedExpiry;$script:startAttempted=$true
    Start-ScheduledTask -TaskName $taskName
   } -Verify {
-   $script:stage='verify';$health=Wait-Health $SourceRevision
+   $script:stage='verify';$health=Wait-Health $SourceRevision -RequireExistingAdb:($issue -eq 681) -ExpectedAdb $expectedAdb
    if(-not $health.serviceRecoveryVerified){throw 'RECOVERY_UNVERIFIED'}
    Assert-CompletionState
    foreach($entry in $targets){Assert-NativeFile $entry.path}

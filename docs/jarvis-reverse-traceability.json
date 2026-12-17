@@ -1293,7 +1293,7 @@
     },
     {
       "path": "scripts/jarvis-remote-gateway.ts",
-      "sha256": "7f1be46eaf9ecfc3e1fd9b1935d22777d4db21c44d1b4c77517df7fff06dc9c2",
+      "sha256": "eba9ecca0cf1173cb310bddab442162b43887cbf7554538ea58e282ee79627fe",
       "classification": "COVERED_BY_REQUIREMENT",
       "requirement_ids": [
         "DEV-A-009",
@@ -1311,7 +1311,7 @@
         "SEC-009",
         "SEC-010"
       ],
-      "reason": "Existing canonical implementation_refs; linked parent only, not complete behavior verification"
+      "reason": "SEC-008/010 retain the device allowlist and private ingress. The #681 loopback cutover probe returns readiness only and never starts ADB. Physical acceptance remains separate."
     },
     {
       "path": "scripts/jarvis-remote-host.mjs",

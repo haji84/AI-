@@ -360,7 +360,25 @@ function New-OwnedReleaseDirectory([string]$path,[Security.Principal.SecurityIde
   if($after.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne $owner.Value -or
     $after.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access) -cne $dacl){throw 'release-security'}
 }
-function Wait-Health([string]$sha) {
+function Get-ExistingAdbIdentity {
+  $exe=[string]$current.environment.JARVIS_ADB_PATH
+  if($exe -notmatch '^[a-zA-Z]:\\' -or [IO.Path]::GetFileName($exe.Replace('\','/')) -ine 'adb.exe'){throw 'adb-stop-scope'}
+  foreach($key in @('ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_ADDRESS','ANDROID_ADB_SERVER_PORT')){
+    $setting=$current.environment.PSObject.Properties[$key]
+    if($null -ne $setting -and $setting.Value){throw 'adb-stop-scope'}
+  }
+  $listeners=@(Get-NetTCPConnection -State Listen -LocalPort 5037 -ErrorAction Stop)
+  if($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1'){throw 'adb-stop-scope'}
+  $servers=@(Get-CimInstance Win32_Process -Filter "Name='adb.exe'" -OperationTimeoutSec 15 -ErrorAction Stop)
+  if($servers.Count -ne 1 -or $servers[0].ProcessId -ne $listeners[0].OwningProcess -or
+    $servers[0].ExecutablePath -ine $exe -or $servers[0].Name -ine 'adb.exe'){throw 'adb-stop-scope'}
+  $server=$servers[0]
+  $owner=Invoke-CimMethod -InputObject $server -MethodName GetOwnerSid -OperationTimeoutSec 15 -ErrorAction Stop
+  if($owner.ReturnValue -ne 0 -or $owner.Sid -cne $identity.User.Value){throw 'adb-stop-scope'}
+  Assert-AdbOutsideJobs $server
+  return ([string]$server.ProcessId+'@'+$server.CreationDate.ToUniversalTime().Ticks)
+}
+function Wait-Health([string]$sha,[switch]$RequireExistingAdb,[string]$ExpectedAdb) {
   for($i=0;$i -lt 45;$i++){
     try {
       $state=Inspect-State 'inspect'
@@ -370,14 +388,22 @@ function Wait-Health([string]$sha) {
       $listeners=@(Get-LiveListeners)
       $observed=@($listeners | Select-Object -ExpandProperty LocalPort -Unique)
       $health=Invoke-RestMethod -Uri 'http://127.0.0.1:8787/health' -TimeoutSec 2
-      $gateway=Invoke-RestMethod -Uri 'http://127.0.0.1:8790/health' -TimeoutSec 2
+      if($RequireExistingAdb){
+        if((Get-ExistingAdbIdentity) -cne $ExpectedAdb){throw 'adb-stop-scope'}
+        $gateway=Invoke-RestMethod -Uri 'http://127.0.0.1:8790/health/adb-existing' -MaximumRedirection 0 -TimeoutSec 2
+        if($gateway.service -cne 'jarvis-remote-gateway' -or $gateway.existingAdb -isnot [bool] -or
+          -not $gateway.existingAdb -or $gateway.ok -isnot [bool]){throw 'adb-health'}
+      }else{
+        $gateway=Invoke-RestMethod -Uri 'http://127.0.0.1:8790/health' -TimeoutSec 2
+      }
       $dashboard=Invoke-RestMethod -Uri 'http://127.0.0.1:3000/api/health' -TimeoutSec 2
       if($health.ok -ne $true -or $health.runtimeRevision -ne $sha -or $gateway.ok -ne $true -or
         $dashboard.status -ne 'ok' -or (Get-ScheduledTask -TaskName $taskName).State -ne 'Running' -or
         $observed.Count -ne $required.Count -or @($required | Where-Object {$observed -notcontains $_}).Count){throw 'health'}
-      $null=Get-OwnedTree $releaseRoot $true $required
+      $null=Get-OwnedTree $releaseRoot $true $required -preserveAdb ([bool]$RequireExistingAdb)
       $confirmation=Inspect-State 'inspect'
       if($confirmation.privateAddressAssigned -isnot [bool] -or $confirmation.privateAddressAssigned -ne $assigned){throw 'private-address-query'}
+      if($RequireExistingAdb -and (Get-ExistingAdbIdentity) -cne $ExpectedAdb){throw 'adb-stop-scope'}
       return @{coreServicesReady=$true;privateIngressReady=$assigned;
         serviceRecoveryVerified=$assigned;activationState=$(if($assigned){'ready'}else{'network-waiting'})}
     }catch{}
