@@ -1,4 +1,5 @@
 Set-StrictMode -Version Latest
+$issue=1858
 $ErrorActionPreference='Stop'
 function Import-Fixture([string]$relative,[string[]]$names){
  $tokens=$null;$errors=$null

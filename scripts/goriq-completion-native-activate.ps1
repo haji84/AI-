@@ -1,8 +1,9 @@
 param([ValidateSet('plan','apply','restore')][string]$Phase='plan',
  [Parameter(Mandatory=$true)][string]$SourceRevision,
  [Parameter(Mandatory=$true)][string]$ExpectedHelperSha256,[string]$RecoveryBackupId,
- [switch]$RestartUnchangedBaseline)
-# Issue1858 only. Historical entrypoints/authorizations are never executed.
+ [switch]$RestartUnchangedBaseline,[switch]$Resume681)
+# Distinct owner scopes and non-interchangeable backup namespaces.
+$issue=if($Resume681){681}else{1858}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $env:PSModulePath=Join-Path $PSHOME 'Modules'
@@ -23,7 +24,25 @@ function Assert-CompletionWindow([bool]$recovery,[datetimeoffset]$now=[datetimeo
  $end=if($recovery){'2026-10-23T14:59:59Z'}else{'2026-10-23T14:30:00Z'}
  if($now -lt [datetimeoffset]::Parse('2026-10-23T11:16:26Z') -or $now -ge [datetimeoffset]::Parse($end)){throw 'APPROVAL_EXPIRED'}
 }
-function Assert-FixedExpiry { Assert-CompletionWindow $script:recovering }
+function Assert-ResumeWindow([bool]$recovery,[datetimeoffset]$now=[datetimeoffset]::UtcNow) {
+ $end=if($recovery){'2026-12-18T14:39:20.626Z'}else{'2026-12-18T13:39:20.626Z'}
+ if($now -lt [datetimeoffset]::Parse('2026-12-17T14:39:20.626Z') -or $now -ge [datetimeoffset]::Parse($end)){throw 'APPROVAL_EXPIRED'}
+}
+function Assert-FixedExpiry {
+ if($issue -eq 681){Assert-ResumeWindow $script:recovering}
+ else{Assert-CompletionWindow $script:recovering}
+}
+function New-CompletionDescriptor([int]$index,[string]$descriptor,[string]$owner,[string]$reader) {
+ if($index -lt 0 -or $index -gt 4){throw 'DACL_REJECTED'}
+ $planned=New-FixedDescriptor $descriptor $owner $reader ($index -lt 3) -WithoutAutoInherited:($issue -eq 681 -and $index -eq 2)
+ if($issue -eq 681 -and $index -ge 3){
+  # Both pointers have the exact duplicate Owner pattern observed in #1943.
+  # Build the canonical target before any write. Never accept fuzzy readback.
+  $planned=Get-FixedConfigRestoreDescriptor $descriptor $planned $owner $reader
+  if(-not $planned){throw 'DACL_REJECTED'}
+ }
+ return $planned
+}
 function Assert-CompletionProcessEdges([object[]]$tree) {
  $byId=@{}
  foreach($p in $tree){
@@ -90,11 +109,11 @@ function Assert-CompletionSource {
  if($LASTEXITCODE -ne 0){throw 'SOURCE_REJECTED'}
  & $node (Join-Path $source 'scripts\goriq-pc-approved-source.mjs')
  if($LASTEXITCODE -ne 0){throw 'MAIN_CI_REQUIRED'}
- '{"operation":"source"}' | & $node (Join-Path $source 'scripts\goriq-completion-native-state.ts')
+ @{operation='source';issue=$issue} | ConvertTo-Json -Compress | & $node (Join-Path $source 'scripts\goriq-completion-native-state.ts')
  if($LASTEXITCODE -ne 0){throw 'TASK_SOURCE_REJECTED'}
 }
 function Inspect-State([string]$operation) {
- $inputValue=@{current=$current;operation=$operation;recovery=$recovering} | ConvertTo-Json -Depth 20 -Compress
+ $inputValue=@{issue=$issue;current=$current;operation=$operation;recovery=$recovering} | ConvertTo-Json -Depth 20 -Compress
  $receipt=$inputValue | & $node (Join-Path $source 'scripts\goriq-completion-native-state.ts') 2>$null
  if($LASTEXITCODE -ne 0){throw 'STATE_REJECTED'}
  return ($receipt | ConvertFrom-Json)
@@ -109,9 +128,9 @@ function Assert-CompletionState {
 }
 function Stop-CompletionHost([string]$expectedRoot) {
  Assert-CompletionState
- $live=@(Get-OwnedTree $expectedRoot $false)
+ $live=@(Get-OwnedTree $expectedRoot $false -preserveAdb $true)
  if($live.Count){
-  Assert-FixedTree $live @(Get-OwnedTree $expectedRoot $false)
+  Assert-FixedTree $live @(Get-OwnedTree $expectedRoot $false -preserveAdb $true)
   Assert-CompletionProcessEdges $live
   Assert-CompletionProcessImages $live
   Bind-FixedProcessTree $live
@@ -129,7 +148,7 @@ function Get-CompletionByteHash([byte[]]$bytes) {
 }
 function Read-CompletionIntent([int]$index,[bool]$recovery) {
  if($backupId -notmatch '^[a-f0-9]{32}$' -or $index -notin @(3,4)){throw 'BACKUP_REJECTED'}
- $path=Join-Path $env:LOCALAPPDATA ('goriq-1858-pointer-'+$backupId+'-'+$index+'-'+$recovery+'.dpapi')
+ $path=Join-Path $env:LOCALAPPDATA (('goriq-'+$issue+'-pointer-')+$backupId+'-'+$index+'-'+$recovery+'.dpapi')
  if(-not (Test-Path -LiteralPath $path)){return $null}
  $h=[GoriqFixedAclNative]::Open($path,$false,$false)
  try{
@@ -137,18 +156,18 @@ function Read-CompletionIntent([int]$index,[bool]$recovery) {
   Add-Type -AssemblyName System.Security
   $decoded=[Security.Cryptography.ProtectedData]::Unprotect((Get-FixedBytes $path),$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)
   $intent=[Text.Encoding]::UTF8.GetString($decoded) | ConvertFrom-Json
-  if($intent.issue -ne 1858 -or $intent.sourceRevision -cne $SourceRevision -or $intent.backupId -cne $backupId -or $intent.index -ne $index -or
+  if($intent.issue -ne $issue -or $intent.sourceRevision -cne $SourceRevision -or $intent.backupId -cne $backupId -or $intent.index -ne $index -or
    $intent.identity -cne $records[$index].identity -or $intent.hash -cnotmatch '^[A-F0-9]{64}$' -or
    $intent.descriptor -cne $wanted[$index]){throw 'BACKUP_REJECTED'}
   return $intent
  }finally{$h.Dispose();$decoded=$null}
 }
 function Save-CompletionIntent([int]$index,[byte[]]$bytes,$live) {
- $intent=[ordered]@{issue=1858;sourceRevision=$SourceRevision;backupId=$backupId;index=$index;identity=$live.identity;descriptor=$live.descriptor;hash=(Get-CompletionByteHash $bytes)}
+ $intent=[ordered]@{issue=$issue;sourceRevision=$SourceRevision;backupId=$backupId;index=$index;identity=$live.identity;descriptor=$live.descriptor;hash=(Get-CompletionByteHash $bytes)}
  $existing=Read-CompletionIntent $index $recovering
  if($null -eq $existing){
   Assert-FixedExpiry
-  $path=Join-Path $env:LOCALAPPDATA ('goriq-1858-pointer-'+$backupId+'-'+$index+'-'+$recovering+'.dpapi')
+  $path=Join-Path $env:LOCALAPPDATA (('goriq-'+$issue+'-pointer-')+$backupId+'-'+$index+'-'+$recovering+'.dpapi')
   Write-BoundaryBackup $path ($intent | ConvertTo-Json -Compress)
   $existing=Read-CompletionIntent $index $recovering
  }
@@ -237,7 +256,7 @@ function Open-CompletionGuards {
  if((Get-FixedHash $compat) -ine '27f8afb66ac4dc5a241cade217c9e6c19b16dc316f84d6d3d08257db90c72a36'){throw 'BRIDGE_CHANGED'}
 }
 function Assert-CompletionRecoveryProvenance($tx) {
- if($tx.version -ne 1 -or $tx.issue -ne 1858 -or $tx.ownerSid -cne $identity.User.Value){throw 'BACKUP_REJECTED'}
+ if($tx.version -ne 1 -or $tx.issue -ne $issue -or $tx.ownerSid -cne $identity.User.Value){throw 'BACKUP_REJECTED'}
  if($RestartUnchangedBaseline){
   # Recovery only for the exact interrupted transaction. The new controller's
   # own hash/source remain independently checked; never rewrite the old proof.
@@ -284,8 +303,8 @@ function Resume-CompletionRecovery {
  $script:stage='durable-recovery';Assert-FixedExpiry
  if($RecoveryBackupId -cnotmatch '^[a-f0-9]{32}$'){throw 'BACKUP_REJECTED'}
  $script:backupId=$RecoveryBackupId
- $script:marker=Join-Path $env:LOCALAPPDATA 'goriq-1858-native-active.json'
- $backupPath=Join-Path $env:LOCALAPPDATA ('goriq-1858-native-before-'+$RecoveryBackupId+'.dpapi')
+ $script:marker=Join-Path $env:LOCALAPPDATA ('goriq-'+$issue+'-native-active.json')
+ $backupPath=Join-Path $env:LOCALAPPDATA (('goriq-'+$issue+'-native-before-')+$RecoveryBackupId+'.dpapi')
  foreach($path in @($marker,$backupPath)){
   $h=[GoriqFixedAclNative]::Open($path,$false,$false)
   try{Assert-CompletionNative $h $path}finally{$h.Dispose()}
@@ -299,7 +318,7 @@ function Resume-CompletionRecovery {
  if($tx.records.Count -ne 5 -or $tx.wanted.Count -ne 5){throw 'BACKUP_REJECTED'}
  for($i=0;$i -lt 5;$i++){
   if($tx.records[$i].path -cne $targets[$i].path -or $tx.records[$i].directory -ne $targets[$i].directory -or
-   (New-FixedDescriptor $tx.records[$i].descriptor $identity.User.Value $candidate.sidValue $targets[$i].directory) -cne $tx.wanted[$i]){throw 'BACKUP_REJECTED'}
+   (New-CompletionDescriptor $i $tx.records[$i].descriptor $identity.User.Value $candidate.sidValue) -cne $tx.wanted[$i]){throw 'BACKUP_REJECTED'}
  }
  $script:records=@($tx.records);$script:wanted=@($tx.wanted);$script:taskXml=$tx.taskXml;$script:before=$tx.state
  $script:configBytes=[Convert]::FromBase64String($tx.configCipher);$script:launcherBytes=[Convert]::FromBase64String($tx.launcherCipher)
@@ -328,6 +347,7 @@ function Resume-CompletionRecovery {
    $script:mutated=$false;$script:stopAttempted=$false
    Restore-Completion;$script:restored=$true;return
   }
+  if($issue -eq 681){Restart-CompletionUnchangedBaseline;return}
  }
  # Only a positively identified old/new host may be stopped. Any orphan,
  # unknown listener or mixed generation is rejected by the existing guards.
@@ -353,11 +373,15 @@ function Restore-Completion {
  if($stopAttempted){
   if($startAttempted){Stop-CompletionHost $(if($switched){$releaseRoot}else{$oldRoot})}
   Assert-StoppedInstallation
+  if($issue -eq 681 -and -not $mutated -and -not $switched){
+   Open-FixedHandles $false
+   Restart-CompletionUnchangedBaseline;return
+  }
  }
  if($switched){
   Write-CompletionPointer 3 $configBytes;Write-CompletionPointer 4 $launcherBytes
  }
- Open-FixedHandles $true
+ Open-FixedHandles $true -DaclOnlyActiveRelease:($issue -eq 681)
  # Only records captured under this transaction's no-write/no-delete lock.
  $restoreRecords=@($records | ForEach-Object {$_.PSObject.Copy()})
  for($i=3;$i -lt 5;$i++){
@@ -368,7 +392,7 @@ function Restore-Completion {
    $restoreRecords[$i].identity=$live.identity
   }
  }
- Restore-FixedRecords $targets $handles $restoreRecords $wanted -EnforceExpiry
+ Restore-FixedRecords $targets $handles $restoreRecords $wanted -EnforceExpiry -DaclOnlyActiveRelease:($issue -eq 681)
  Close-FixedHandles
  Assert-CompletionState
  if($stopAttempted){
@@ -382,7 +406,7 @@ function Restore-Completion {
 }
 try {
  Assert-FixedExpiry
- if($RestartUnchangedBaseline -and $Phase -cne 'restore'){throw 'RECOVERY_ONLY'}
+ if($RestartUnchangedBaseline -and ($issue -ne 1858 -or $Phase -cne 'restore')){throw 'RECOVERY_ONLY'}
  if($SourceRevision -notmatch '^[a-f0-9]{40}$' -or $ExpectedHelperSha256 -notmatch '^[a-fA-F0-9]{64}$' -or
   (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash -ine $ExpectedHelperSha256){throw 'SOURCE_REJECTED'}
  if($identity.User.Value -cne 'S-1-5-21-3241814747-1938433149-1705921193-1004' -or $env:USERPROFILE -ine 'C:\Users\qq113' -or
@@ -399,6 +423,12 @@ try {
   $s=New-Object IO.FileStream($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   $sourceStreams+=,$s;Assert-CompletionNative $s.SafeFileHandle $path
  }
+ if($issue -eq 681){
+  # Keep the validated binding available even while the service is stopped.
+  $bindingPath=Join-Path $env:LOCALAPPDATA 'goriq-681-resume-binding.json'
+  $s=New-Object IO.FileStream($bindingPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $sourceStreams+=,$s;Assert-CompletionNative $s.SafeFileHandle $bindingPath
+ }
  if($Phase -ne 'restore'){Assert-CompletionSource}else{
   if((& git -C $source rev-parse HEAD).Trim() -cne $SourceRevision -or $LASTEXITCODE -ne 0){throw 'SOURCE_REJECTED'}
   & git -C $source diff --quiet HEAD --
@@ -411,14 +441,14 @@ try {
   if((& git -C $source hash-object ('--path='+$relative) (Join-Path $source $relative)).Trim() -cne (& git -C $source rev-parse ($SourceRevision+':'+$relative)).Trim()){throw 'SOURCE_REJECTED'}
  }
  $fixed=$sourceTexts['scripts/goriq-zbook-fixed-acl-repair.ps1']
- Import-CompletionFunctions $fixed @('Import-FixedFunctions','Get-FixedTargets','New-FixedDescriptor','Initialize-FixedNative','Initialize-FixedProcessNative','Bind-FixedProcessTree','Get-FixedBytes','Get-FixedHash','Get-FixedRecord','Assert-FixedRecord','Invoke-FixedTransition','Restore-FixedRecords','Write-FixedTransaction','Read-FixedTransaction','Assert-FixedTree','Close-FixedHandles','Open-FixedHandles','Assert-FixedGuards')
+ Import-CompletionFunctions $fixed @('Import-FixedFunctions','Get-FixedTargets','New-FixedDescriptor','Initialize-FixedNative','Initialize-FixedProcessNative','Bind-FixedProcessTree','Get-FixedBytes','Get-FixedHash','Get-FixedRecord','Assert-FixedRecord','Invoke-FixedTransition','Restore-FixedRecords','Write-FixedTransaction','Read-FixedTransaction','Assert-FixedTree','Close-FixedHandles','Open-FixedHandles','Assert-FixedGuards','Get-FixedConfigRestoreDescriptor','Test-FixedConfigAllow','Claim-FixedApplyAttempt')
  Import-FixedFunctions $sourceTexts['scripts/goriq-zbook-owner-acl-repair.ps1'] @('Test-KnownReadOnlyRights','Get-RuleFacts','Select-RepairCandidate','Assert-OwnedNative')
  Import-FixedFunctions $sourceTexts['scripts/goriq-zbook-acl-boundary-repair.ps1'] @('Write-BoundaryBackup','Assert-ProfileOwner','Assert-NativeProfile')
- Import-FixedFunctions $sourceTexts['scripts/goriq-pc-runtime-refresh-windows.ps1'] @('Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Get-OwnedTree','Stop-OwnedTree','Same-Bytes','Restore-ReleaseDirectoryOwner','New-OwnedReleaseDirectory','Wait-Health','Assert-NativeFile','Test-NativeAllowSid')
+ Import-FixedFunctions $sourceTexts['scripts/goriq-pc-runtime-refresh-windows.ps1'] @('Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Get-OwnedTree','Assert-AdbOutsideJobs','Stop-OwnedTree','Same-Bytes','Restore-ReleaseDirectoryOwner','New-OwnedReleaseDirectory','Wait-Health','Assert-NativeFile','Test-NativeAllowSid')
  Initialize-FixedNative
  if($Phase -eq 'restore'){
   Resume-CompletionRecovery
-  @{issue=1858;phase='restore';restartOnly=[bool]$RestartUnchangedBaseline;verified=$true;restored=$true;sourceRevision=$SourceRevision;backupId=$backupId;at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
+  @{issue=$issue;phase='restore';restartOnly=[bool]$RestartUnchangedBaseline;verified=$true;restored=$true;sourceRevision=$SourceRevision;backupId=$backupId;at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
   exit 0
  }
  $stage='native-preflight';$targets=@(Get-FixedTargets $root)
@@ -430,7 +460,7 @@ try {
   Assert-OwnedNative $entry.path $identity
   $h=[GoriqFixedAclNative]::Open($entry.path,$false,$entry.directory);$handles+=,$h;Assert-CompletionNative $h $entry.path
   $record=Get-FixedRecord $entry $h;$records+=,$record
-  $wanted+=,(New-FixedDescriptor $record.descriptor $identity.User.Value $candidate.sidValue $entry.directory)
+  $wanted+=,(New-CompletionDescriptor ($records.Count-1) $record.descriptor $identity.User.Value $candidate.sidValue)
  }
  $task=Get-ScheduledTask -TaskName $taskName;$taskXml=Export-ScheduledTask -TaskName $taskName
  $taskSid=([Security.Principal.NTAccount]$task.Principal.UserId).Translate([Security.Principal.SecurityIdentifier]).Value
@@ -446,26 +476,38 @@ try {
  if(-not $launcher.Contains($oldRoot)){throw 'BASELINE_CHANGED'}
  $nextLauncher=$launcher.Replace($oldRoot,$releaseRoot)
  $before=Inspect-State 'inspect';Assert-CompletionState
- $tree=@(Get-OwnedTree $oldRoot);$null=$tree
- $marker=Join-Path $env:LOCALAPPDATA 'goriq-1858-native-active.json'
+ $tree=@(Get-OwnedTree $oldRoot -preserveAdb $true)
+ Assert-CompletionProcessEdges $tree;Assert-CompletionProcessImages $tree
+ if($issue -eq 681){
+  foreach($prior in @('goriq-1858-native-active.json','goriq-fixed-acl-active.json','goriq-681-resume-attempt.txt')){
+   if(Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA $prior)){throw 'RECONCILIATION_REQUIRED'}
+  }
+  # Prove all five handles before interrupting the working host, including the active CWD.
+  Open-FixedHandles $true -DaclOnlyActiveRelease
+  for($i=0;$i -lt 5;$i++){Assert-FixedRecord $records[$i] (Get-FixedRecord $targets[$i] $handles[$i])}
+  Open-FixedHandles $false;Assert-CompletionState
+ }
+ $marker=Join-Path $env:LOCALAPPDATA ('goriq-'+$issue+'-native-active.json')
  if(Test-Path -LiteralPath $marker){throw 'RECONCILIATION_REQUIRED'}
  if($Phase -eq 'apply'){
   # Reserve ample forward/recovery time before the first service interruption.
-  if([datetimeoffset]::UtcNow.AddMinutes(30) -ge [datetimeoffset]::Parse('2026-10-23T14:30:00Z')){throw 'INSUFFICIENT_RECOVERY_WINDOW'}
+  $deadline=if($issue -eq 681){'2026-12-18T13:39:20.626Z'}else{'2026-10-23T14:30:00Z'}
+  if([datetimeoffset]::UtcNow.AddMinutes(30) -ge [datetimeoffset]::Parse($deadline)){throw 'INSUFFICIENT_RECOVERY_WINDOW'}
   if(Test-Path -LiteralPath $releaseRoot){throw 'IMMUTABLE_RELEASE_EXISTS'}
   $stage='transaction'
   $result=Invoke-CompletionTransaction -Persist {
    Assert-CompletionSource;Assert-CompletionState
+   if($issue -eq 681){Claim-FixedApplyAttempt (Join-Path $env:LOCALAPPDATA 'goriq-681-resume-attempt.txt') $SourceRevision}
    $script:backupId=[guid]::NewGuid().ToString('N')
-   $backupPath=Join-Path $env:LOCALAPPDATA ('goriq-1858-native-before-'+$backupId+'.dpapi')
-   $transaction=@{version=1;issue=1858;sourceRevision=$SourceRevision;helperSha256=$ExpectedHelperSha256;ownerSid=$identity.User.Value;records=$records;wanted=$wanted;guards=$guardRecords;state=$before;taskXml=$taskXml;configCipher=[Convert]::ToBase64String($configBytes);launcherCipher=[Convert]::ToBase64String($launcherBytes)}
+   $backupPath=Join-Path $env:LOCALAPPDATA (('goriq-'+$issue+'-native-before-')+$backupId+'.dpapi')
+   $transaction=@{version=1;issue=$issue;sourceRevision=$SourceRevision;helperSha256=$ExpectedHelperSha256;ownerSid=$identity.User.Value;records=$records;wanted=$wanted;guards=$guardRecords;state=$before;taskXml=$taskXml;configCipher=[Convert]::ToBase64String($configBytes);launcherCipher=[Convert]::ToBase64String($launcherBytes)}
    Write-FixedTransaction $backupPath $marker $transaction $backupId
   } -Apply {
    Stop-CompletionHost $oldRoot
-   Close-FixedHandles;Open-FixedHandles $true
+   Close-FixedHandles;Open-FixedHandles $true -DaclOnlyActiveRelease:($issue -eq 681)
    for($i=0;$i -lt 5;$i++){
     Assert-CompletionState;$script:mutated=$true
-    Invoke-FixedTransition $targets[$i] $handles[$i] $records[$i] $wanted[$i] -EnforceExpiry
+    Invoke-FixedTransition $targets[$i] $handles[$i] $records[$i] $wanted[$i] -EnforceExpiry -DaclOnly:($issue -eq 681 -and $i -eq 2)
    }
    $script:pointerRecords=@((Get-FixedRecord $targets[3] $handles[3]),(Get-FixedRecord $targets[4] $handles[4]))
    Close-FixedHandles
@@ -479,7 +521,7 @@ try {
    if($LASTEXITCODE -ne 0){throw 'ARCHIVE_FAILED'}
    Invoke-CompletionBuild
    Assert-CompletionSource;Assert-CompletionState
-   [IO.File]::WriteAllText((Join-Path $releaseRoot 'jarvis-release.json'),(@{version=1;commit=$SourceRevision;issue=1858} | ConvertTo-Json -Compress),(New-Object Text.UTF8Encoding($false)))
+   [IO.File]::WriteAllText((Join-Path $releaseRoot 'jarvis-release.json'),(@{version=1;commit=$SourceRevision;issue=$issue} | ConvertTo-Json -Compress),(New-Object Text.UTF8Encoding($false)))
    $prepared=Inspect-State 'prepare';Assert-State-Preserved $before $prepared
    $next=$current | ConvertTo-Json -Depth 20 -Compress | ConvertFrom-Json
    $next.commit=$SourceRevision;$next.releaseRoot=$releaseRoot
@@ -498,16 +540,18 @@ try {
    if(-not $health.serviceRecoveryVerified){throw 'RECOVERY_UNVERIFIED'}
    Assert-CompletionState
    foreach($entry in $targets){Assert-NativeFile $entry.path}
-   Remove-Item -LiteralPath $marker -Force
+   # #681 health is only the first check. Keep the encrypted rollback
+   # transaction addressable during device acceptance, under the same expiry.
+   if($issue -eq 1858){Remove-Item -LiteralPath $marker -Force}
   } -Recover { Restore-Completion }
   $restored=$result.restored
   if(-not $result.verified){throw $result.failure}
  }
- @{issue=1858;phase=$Phase;verified=$true;productionActivated=($Phase -eq 'apply');sourceRevision=$SourceRevision;permissionChanged=$mutated;backupId=$backupId;stopAttempted=$stopAttempted;taskUnchanged=$true;schemaPreserved=$true;identityCount=$before.identityCount;androidCount=$before.androidCount;operationalAcceptance=$false;at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
+ @{issue=$issue;phase=$Phase;verified=$true;productionActivated=($Phase -eq 'apply');sourceRevision=$SourceRevision;permissionChanged=$mutated;backupId=$backupId;stopAttempted=$stopAttempted;taskUnchanged=$true;schemaPreserved=$true;identityCount=$before.identityCount;androidCount=$before.androidCount;operationalAcceptance=$false;at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
 }catch{
  $failure=$_.Exception;while($null -ne $failure.InnerException){$failure=$failure.InnerException}
  $reason=if($failure.Message -match '^[A-Z_0-9-]{3,80}$'){$failure.Message}else{'NATIVE_ACTIVATION_FAILED'}
- @{issue=1858;phase=$Phase;restartOnly=[bool]$RestartUnchangedBaseline;verified=$false;stage=$stage;reason=$reason;permissionChanged=$mutated;stopAttempted=$stopAttempted;startAttempted=$startAttempted;switched=$switched;restored=$restored;backupId=$backupId;reconciliationRequired=($null -ne $marker -and (Test-Path -LiteralPath $marker));at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
+ @{issue=$issue;phase=$Phase;restartOnly=[bool]$RestartUnchangedBaseline;verified=$false;stage=$stage;reason=$reason;permissionChanged=$mutated;stopAttempted=$stopAttempted;startAttempted=$startAttempted;switched=$switched;restored=$restored;backupId=$backupId;reconciliationRequired=($null -ne $marker -and (Test-Path -LiteralPath $marker));at=[datetimeoffset]::UtcNow.ToString('o')} | ConvertTo-Json -Compress
  exit 1
 }finally{
  foreach($h in $handles){$h.Dispose()};foreach($h in $guards){$h.Dispose()};foreach($s in $sourceStreams){$s.Dispose()}

@@ -16,6 +16,10 @@ on:
         required: true
         default: false
         type: boolean
+      diagnose_signing_only:
+        description: 'Read-only signing diagnosis on MacBook. Leave target SHA empty and installation approval off.'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,8 +29,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  diagnose_signing:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'haji84/AI-' && github.ref == 'refs/heads/main' && github.actor == 'haji84' && github.triggering_actor == 'haji84' && github.run_attempt == 1 && inputs.diagnose_signing_only && !inputs.target_sha && !inputs.approve_sensitive_owner_update
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 3
+    steps:
+      - name: Reserve an unused directory on the owner MacBook
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_NAME" == MacBook && "$GITHUB_WORKSPACE" == "$(pwd -P)" ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          umask 077
+          mkdir "goriq-ios-signing-source-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: goriq-ios-signing-source-${{ github.run_id }}-${{ github.run_attempt }}
+          clean: false
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0
+      - name: Verify approved source and current main CI before read-only diagnosis
+        shell: bash
+        working-directory: goriq-ios-signing-source-${{ github.run_id }}-${{ github.run_attempt }}
+        env:
+          GORIQ_PC_APPROVED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Only the reviewed #2002 diagnostic and verifier may run on the owner Mac.
+          /usr/bin/shasum -a 256 -c - >/dev/null 2>&1 <<'SHA256'
+          4bd405c2db12fa33da12204b9bc7b580e32e373b6fc7941b5c6d88963f51eaa8  scripts/goriq-ios-owner-signing-check.py
+          6387cb2c123cebd9fb3385da5a80ebd2cfd501274a11ec6893b4ad401081c655  scripts/goriq-pc-approved-source.mjs
+          SHA256
+          node scripts/goriq-pc-approved-source.mjs >/dev/null 2>&1
+          python3 -I -B scripts/goriq-ios-owner-signing-check.py 2>/dev/null
+
   classify:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: ${{ !inputs.diagnose_signing_only && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     outputs:
       target_sha: ${{ steps.classify.outputs.target_sha }}
@@ -84,7 +126,7 @@ jobs:
 
   install:
     needs: classify
-    if: needs.classify.outputs.eligible == 'true'
+    if: ${{ !inputs.diagnose_signing_only && needs.classify.outputs.eligible == 'true' }}
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 20
     steps:
