@@ -6478,14 +6478,14 @@
     },
     {
       "path": "src/jarvis/completion-native-activation.ts",
-      "sha256": "d788e1fbf76a2e92a30636b022517adf08c1c192f29665dd00acaed4db8ed6c2",
+      "sha256": "b87b028aa2b669c20b805891554228030a067089694572ae53d4dcd0e12ec075",
       "classification": "INTERNAL_IMPLEMENTATION_DETAIL",
       "requirement_ids": [
         "CORE-002",
         "AUTO-009",
         "AUTO-022"
       ],
-      "reason": "#1858 fixed owner-approved native activation scope, expiry and configuration preservation. Reuses existing deployment controls; implementation mapping is not live activation or operational acceptance evidence."
+      "reason": "Separate #1858 and #681 owner approvals. Check the exact merged revision, host, helper and recovery deadline. Hardware acceptance requires separate evidence."
     },
     {
       "path": "scripts/jarvis-independent-artifact-attestation.mjs",

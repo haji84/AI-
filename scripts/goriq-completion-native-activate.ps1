@@ -529,7 +529,9 @@ try {
    if(-not $health.serviceRecoveryVerified){throw 'RECOVERY_UNVERIFIED'}
    Assert-CompletionState
    foreach($entry in $targets){Assert-NativeFile $entry.path}
-   Remove-Item -LiteralPath $marker -Force
+   # #681 health is only the first check. Keep the encrypted rollback
+   # transaction addressable during device acceptance, under the same expiry.
+   if($issue -eq 1858){Remove-Item -LiteralPath $marker -Force}
   } -Recover { Restore-Completion }
   $restored=$result.restored
   if(-not $result.verified){throw $result.failure}
