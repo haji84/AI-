@@ -4,7 +4,7 @@ $tokens=$null; $errors=$null
 $source=Join-Path $PSScriptRoot '..\scripts\goriq-pc-runtime-refresh-windows.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'runtime-script-parse'}
-foreach($name in @('Wait-Health','Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Same-Bytes','Assert-StoppedRollback')){
+foreach($name in @('Get-ExistingAdbIdentity','Wait-Health','Get-LiveListeners','Assert-StoppedInstallation','Assert-State-Preserved','Same-Bytes','Assert-StoppedRollback')){
   $definition=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
   if($null -ne $definition){Invoke-Expression $definition.Extent.Text}
 }
@@ -19,14 +19,16 @@ function Start-Sleep { param($Seconds) }
 function Get-ScheduledTask {param($TaskName) return [pscustomobject]@{State=$fixtureTaskState}}
 function Export-ScheduledTask {param($TaskName) return $fixtureTaskXml}
 function Get-CimInstance {
-  [CmdletBinding()]param($ClassName,$OperationTimeoutSec)
+  [CmdletBinding()]param($ClassName,$OperationTimeoutSec,$Filter)
   if($OperationTimeoutSec -ne 15){throw 'process-timeout-missing'}
   if($fixtureProcessFails){throw 'SECRET_PROCESS_ERROR'}
+  if($Filter -eq "Name='adb.exe'"){return $fixtureServers}
   return $fixtureProcesses
 }
 function Get-NetTCPConnection {
   [CmdletBinding()]param($State,$LocalPort)
   if($fixtureQueryFails){throw 'SECRET_LISTENER_ERROR'}
+  if($LocalPort -eq 5037){return $fixtureListener}
   return @($fixturePorts | ForEach-Object {[pscustomobject]@{LocalPort=$_;OwningProcess=2}})
 }
 function Inspect-State {
@@ -42,12 +44,16 @@ function Inspect-State {
   $result.privateAddressAssigned=$fixtureAddress
   return [pscustomobject]$result
 }
-function Get-OwnedTree {param($root,$requireHealthy,$requiredPorts) return @([pscustomobject]@{ProcessId=2})}
+$fixtureJob=$false; $fixtureOldCalls=0; $fixtureProbe=$true; $fixtureProtected=0
+function Get-OwnedTree {param($root,$requireHealthy,$requiredPorts,$preserveAdb=$false)
+  if($preserveAdb){$script:fixtureProtected++;if($fixtureSwap){$fixtureServer.CreationDate=$fixtureServer.CreationDate.AddSeconds(1)};if($fixtureJob){throw 'adb-stop-scope'}}
+  return @([pscustomobject]@{ProcessId=2})}
 function Invoke-RestMethod {
-  [CmdletBinding()]param($Uri,$TimeoutSec)
+  [CmdletBinding()]param($Uri,$TimeoutSec,$MaximumRedirection)
   if($fixtureHealthFails){throw 'health'}
   if($Uri -eq 'http://127.0.0.1:8787/health'){return @{ok=$true;runtimeRevision=$fixtureRevision;service='jarvis-broker'}}
-  if($Uri -eq 'http://127.0.0.1:8790/health'){return @{ok=$true;service='jarvis-remote-gateway'}}
+  if($Uri -eq 'http://127.0.0.1:8790/health/adb-existing' -and $MaximumRedirection -eq 0){return @{ok=$true;service='jarvis-remote-gateway';existingAdb=$fixtureProbe}}
+  if($Uri -eq 'http://127.0.0.1:8790/health'){$script:fixtureOldCalls++;return @{ok=$true;service='jarvis-remote-gateway'}}
   if($Uri -eq 'http://127.0.0.1:3000/api/health'){return @{status='ok'}}
   throw 'unexpected-health-uri'
 }
@@ -64,6 +70,29 @@ Assert-Refused {Wait-Health 'candidate'} 'present-address-requires-four'
 $fixturePorts=@(3000,8787,8790,8792)
 $ready=Wait-Health 'candidate'
 if(-not $ready.privateIngressReady -or $ready.activationState -ne 'ready'){throw 'full-ready-receipt'}
+$identity=@{User=@{Value='fixture-owner'}}
+$current=[pscustomobject]@{environment=[pscustomobject]@{JARVIS_ADB_PATH='C:\adb\adb.exe';ADB_SERVER_SOCKET=''}}
+$fixtureListener=[pscustomobject]@{LocalAddress='127.0.0.1';OwningProcess=7}
+$fixtureServer=[pscustomobject]@{Name='adb.exe';ProcessId=7;ExecutablePath='C:\adb\adb.exe';CreationDate=[datetime]::UtcNow}
+$fixtureServers=@($fixtureServer); $fixtureSwap=$false; $fixtureOwner='fixture-owner'
+function Assert-AdbOutsideJobs {param($process) if($process.ProcessId -ne 7){throw 'unverified'}}
+function Invoke-CimMethod {
+  [CmdletBinding()]param($InputObject,$MethodName,$OperationTimeoutSec)
+  return [pscustomobject]@{ReturnValue=0;Sid=$fixtureOwner}
+}
+$fixtureOldCalls=0
+$pin=Get-ExistingAdbIdentity
+$ready=Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin
+if(-not $ready.serviceRecoveryVerified -or $fixtureProtected -ne 1){throw 'adb-proof-not-required'}
+$fixtureJob=$true; Assert-Refused {Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin} 'adb-entered-job';$fixtureJob=$false
+$fixtureProbe=$false; Assert-Refused {Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin} 'adb-missing';$fixtureProbe=$true
+$fixtureOwner='foreign'; Assert-Refused {Get-ExistingAdbIdentity} 'foreign-adb';$fixtureOwner='fixture-owner'
+$fixtureServers=@(); Assert-Refused {Get-ExistingAdbIdentity} 'missing-adb'; $fixtureServers=@($fixtureServer)
+$fixtureListener.OwningProcess=4; Assert-Refused {Get-ExistingAdbIdentity} 'foreign-listener'; $fixtureListener.OwningProcess=7
+$fixtureServer.ExecutablePath='C:\other\adb.exe'; Assert-Refused {Get-ExistingAdbIdentity} 'wrong-image';$fixtureServer.ExecutablePath='C:\adb\adb.exe'
+$current.environment.ADB_SERVER_SOCKET='tcp:other'; Assert-Refused {Get-ExistingAdbIdentity} 'override'; $current.environment.ADB_SERVER_SOCKET=''
+$fixtureSwap=$true; Assert-Refused {Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin} 'adb-replaced-during-verification'
+if($fixtureOldCalls -ne 0){throw 'adb-auto-start-fallback'}
 $fixtureAddress=$false; $fixturePorts=@(3000,8787,8790); $fixtureTransitions=@($false,$true)
 $ready=Wait-Health 'candidate'
 if(-not $ready.privateIngressReady){throw 'address-return-was-misclassified'}

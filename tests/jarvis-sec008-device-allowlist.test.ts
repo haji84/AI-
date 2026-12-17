@@ -82,6 +82,21 @@ test("SEC-008 filters discovery and rejects a non-allowlisted serial before devi
   const directory = await mkdtemp(join(tmpdir(), "jarvis-sec008-gateway-"));
   const fake = await makeFakeAdb(directory);
   const port = await freePort();
+  let reply = "OKAY0000";
+  const commands: string[] = [];
+  const wire = createServer(socket => {
+    let input = "";
+    socket.on("data", chunk => {
+      input += chunk.toString();
+      if (input.length < 4 || input.length < 4 + parseInt(input.slice(0, 4), 16)) return;
+      commands.push(input.slice(4));
+      socket.end(reply);
+    });
+  });
+  wire.listen(0, "127.0.0.1");
+  await once(wire, "listening");
+  const address = wire.address();
+  assert.ok(address && typeof address === "object");
   const child = spawn(process.execPath, ["--import", new URL("./fixtures/fake-adb-launcher.mjs", import.meta.url).href, gatewayPath], {
     env: {
       ...process.env,
@@ -91,6 +106,8 @@ test("SEC-008 filters discovery and rejects a non-allowlisted serial before devi
       JARVIS_REMOTE_ALLOWED_SERIALS: " ALLOWED-1 , ALLOWED-1 ",
       JARVIS_ADB_PATH: fake.path,
       JARVIS_FAKE_ADB_LOG: fake.logPath,
+      JARVIS_FAKE_ADB_PORT: String(address.port),
+      ADB_SERVER_SOCKET: "", ANDROID_ADB_SERVER_PORT: "", ANDROID_ADB_SERVER_ADDRESS: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -101,6 +118,21 @@ test("SEC-008 filters discovery and rejects a non-allowlisted serial before devi
   try {
     await waitForListening(child, output);
 
+    const probe = () => requestJson(port, "/health/adb-existing");
+    const ready = { status: 200, body: { ok: true, service: "jarvis-remote-gateway", existingAdb: true } };
+    assert.deepEqual(await probe(), ready);
+    const row = "DENIED-1  device product:sample transport_id:4\n";
+    reply = "OKAY" + row.length.toString(16).padStart(4, "0") + row;
+    assert.deepEqual(await probe(), ready);
+    for (reply of ["FAIL0006SECRET", "OKAY0005a", "OKAYffff"]) {
+      const unavailable = await probe();
+      assert.equal(unavailable.status, 503);
+      assert.deepEqual(unavailable.body, { ok: false, existingAdb: false });
+    }
+    assert.deepEqual(commands, Array(5).fill("host:devices-l"));
+    await new Promise<void>(resolve => wire.close(() => resolve()));
+    assert.equal((await probe()).status, 503);
+    await assert.rejects(readFile(fake.logPath, "utf8"), /ENOENT/);
     const health = await requestJson(port, "/health");
     assert.equal(health.status, 200);
     assert.deepEqual(health.body.devices, [{ serial: "ALLOWED-1", state: "device" }]);
@@ -127,6 +159,7 @@ test("SEC-008 filters discovery and rejects a non-allowlisted serial before devi
     const afterAllowed = await readFile(fake.logPath, "utf8");
     assert.match(afterAllowed, /\["-s","ALLOWED-1","shell","input","keyevent","KEYCODE_HOME"\]/);
   } finally {
+    if (wire.listening) wire.close();
     child.kill("SIGTERM");
     if (child.exitCode === null) await once(child, "exit");
     await rm(directory, { recursive: true, force: true });
