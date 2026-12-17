@@ -347,6 +347,7 @@ function Resume-CompletionRecovery {
    $script:mutated=$false;$script:stopAttempted=$false
    Restore-Completion;$script:restored=$true;return
   }
+  if($issue -eq 681){Restart-CompletionUnchangedBaseline;return}
  }
  # Only a positively identified old/new host may be stopped. Any orphan,
  # unknown listener or mixed generation is rejected by the existing guards.
@@ -372,6 +373,10 @@ function Restore-Completion {
  if($stopAttempted){
   if($startAttempted){Stop-CompletionHost $(if($switched){$releaseRoot}else{$oldRoot})}
   Assert-StoppedInstallation
+  if($issue -eq 681 -and -not $mutated -and -not $switched){
+   Open-FixedHandles $false
+   Restart-CompletionUnchangedBaseline;return
+  }
  }
  if($switched){
   Write-CompletionPointer 3 $configBytes;Write-CompletionPointer 4 $launcherBytes
@@ -417,6 +422,12 @@ try {
   if(-not $path.StartsWith($source.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'SOURCE_REJECTED'}
   $s=New-Object IO.FileStream($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
   $sourceStreams+=,$s;Assert-CompletionNative $s.SafeFileHandle $path
+ }
+ if($issue -eq 681){
+  # Keep the validated binding available even while the service is stopped.
+  $bindingPath=Join-Path $env:LOCALAPPDATA 'goriq-681-resume-binding.json'
+  $s=New-Object IO.FileStream($bindingPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  $sourceStreams+=,$s;Assert-CompletionNative $s.SafeFileHandle $bindingPath
  }
  if($Phase -ne 'restore'){Assert-CompletionSource}else{
   if((& git -C $source rev-parse HEAD).Trim() -cne $SourceRevision -or $LASTEXITCODE -ne 0){throw 'SOURCE_REJECTED'}

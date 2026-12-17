@@ -112,6 +112,28 @@ foreach($fault in @('backup-id','source','helper','owner','descriptor','identity
 }
 Write-Output 'Restart-only provenance, baseline, stopped/state and post-start rejection preserve marker PASS'
 
+# An untouched #681 transaction uses its own proof even if post-stop write handles fail.
+$issue=681;$RestartUnchangedBaseline=$false;$RecoveryBackupId='c'*32
+$fixtureTx.issue=681;$fixtureTx.sourceRevision=$SourceRevision;$fixtureTx.helperSha256=$ExpectedHelperSha256
+$fixtureLockGood=$true;$fixtureStateGood=$true;$fixtureRecordGood=$true;$fixtureHealthy=$true
+function Get-FixedConfigRestoreDescriptor($original,$planned) { return $planned }
+function Open-FixedHandles([bool]$writable){
+ if($writable){throw 'HANDLE_REJECTED_32'}
+ $script:handles=@(0..4 | ForEach-Object {New-Object CompletionFixtureHandle})
+}
+foreach($mode in 'durable','automatic','wrong-issue','not-stopped','locked'){
+ $steps.Clear();$handles=@();$fixtureStarted=$false;$startAttempted=$false;$restored=$false;$mutated=$false
+ $stopAttempted=($mode -eq 'automatic');$fixtureStopped=($mode -ne 'not-stopped');$fixtureLockGood=($mode -ne 'locked')
+ $fixtureTx.issue=if($mode -eq 'wrong-issue'){1858}else{681}
+ $serialized=$fixtureTx | ConvertTo-Json -Depth 8 -Compress
+ $failed=$false
+ try{if($mode -eq 'automatic'){Restore-Completion}else{Resume-CompletionRecovery}}catch{if($mode -in @('durable','automatic')){throw};$failed=$true}
+ if($mode -in @('durable','automatic')){
+  if($failed -or -not $restored -or -not $fixtureStarted -or $steps[-1] -cne 'clear-marker'){throw "681-recovery-failed-$mode"}
+ }elseif(-not $failed -or $fixtureStarted -or $steps -contains 'clear-marker'){throw "681-recovery-unsafe-$mode"}
+}
+Write-Output '681 same-source durable and automatic unchanged recovery, scope and lock checks PASS'
+
 # Exercise the actual read-lock implementation with real Windows file sharing.
 $def=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Open-CompletionReadLock'},$true)
 Invoke-Expression $def.Extent.Text
