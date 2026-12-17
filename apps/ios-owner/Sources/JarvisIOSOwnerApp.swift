@@ -80,6 +80,12 @@ struct DailyDriverView: View {
                                     Text(work.blockers.joined(separator: " / ")).foregroundStyle(.orange)
                                 }
                                 Text("\(work.runId) · \(work.matchedAt)").font(.caption)
+                                if work.canContinue && history.action == "RESUME_WORK" {
+                                    Button("この案件を続ける") {
+                                        daily.continueYesterday(work, owner: owner)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                }
                                 Button("同じ案件を再取得") { daily.openHistory(owner: owner, goalHint: work.goalId) }
                             }
                             Text("閲覧だけでは再実行や承認を行いません。").font(.footnote)

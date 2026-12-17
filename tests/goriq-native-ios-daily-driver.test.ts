@@ -51,3 +51,17 @@ test("iOS history uses the owner session and isolates choices and corrections fr
   assert.match(app, /work.blocked && work.phase != "COMPLETED"[\s\S]*承認期限切れ[\s\S]*一時停止中[\s\S]*"実行保留中"[\s\S]*!work.blockers.isEmpty/);
   assert.match(app, /phase == .background \{ daily.closeHistory/);
 });
+
+test("iOS follows only the displayed runnable revision, explicitly and without replay", async () => {
+  const runtime = await source("apps/ios-owner/Sources/DailyDriverRuntime.swift");
+  const app = await source("apps/ios-owner/Sources/JarvisIOSOwnerApp.swift");
+  const follow = runtime.slice(runtime.indexOf("func continueYesterday"), runtime.indexOf("func restore("));
+  assert.match(app, /if work\.canContinue[\s\S]*Button\("この案件を続ける"\)[\s\S]*daily\.continueYesterday\(work, owner: owner\)/);
+  assert.match(runtime, /current && !blocked && !paused && !hold && blockers\.isEmpty/);
+  assert.match(follow, /!isSubmitting[\s\S]*work\.canContinue[\s\S]*work\.goalId == displayed\.goalId[\s\S]*work\.revision == displayed\.revision/);
+  assert.match(follow, /ensureOwnerSession[\s\S]*request == historyRequest, owner\.isEnrolled[\s\S]*ownerAPIRequest/);
+  assert.equal(follow.match(/ownerAPIRequest\(/g)?.length, 1);
+  assert.match(follow, /"\/api\/jarvis\/work\/follow"[\s\S]*"text": "作業を続けて"[\s\S]*"goalHint": work\.goalId[\s\S]*"resumeRevision": work\.revision/);
+  assert.match(follow, /result\.statusCode == 409[\s\S]*result\.statusCode == 202[\s\S]*receipt\.accepted[\s\S]*receipt\.goalId == work\.goalId[\s\S]*trackAcceptedGoal/);
+  assert.doesNotMatch(follow, /"\/api\/jarvis\/work"|\bsubmit\(|\brestore\(/);
+});
