@@ -1,10 +1,11 @@
 # Execute the actual resume controller against an isolated process/OS adapter.
 # No production file, service, privilege or permission operation is performed.
 Set-StrictMode -Version Latest
+$issue=1858
 $ErrorActionPreference='Stop'
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\scripts\goriq-completion-native-activate.ps1'),[ref]$tokens,[ref]$errors)
-foreach($name in @('Resume-CompletionRecovery','Restore-Completion','Assert-CompletionRecoveryRecords','Get-CompletionByteHash')){
+foreach($name in @('New-CompletionDescriptor','Resume-CompletionRecovery','Restore-Completion','Assert-CompletionRecoveryRecords','Get-CompletionByteHash')){
  $def=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
  Invoke-Expression $def.Extent.Text
 }

@@ -89,3 +89,30 @@ foreach($kind in @('outside-image','wrong-parent','non-leaf','older-child','inva
  $script:fixtureTree=$saved;$script:signatureStatus='Valid'
 }
 Write-Output 'Real stop controller: bounded console host accepted; foreign/nonleaf/reused/unsigned trees rejected before stop PASS'
+# Validate the new issue in isolation. The #1858 window is still closed.
+foreach($name in @('Assert-ResumeWindow','New-CompletionDescriptor')){
+ $def=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
+ if($null -eq $def){throw '681-function-missing'}
+ Invoke-Expression $def.Extent.Text
+}
+$issue=681
+Assert-ResumeWindow $false ([datetimeoffset]::Parse('2026-12-17T14:39:20.626Z'))
+Assert-ResumeWindow $true ([datetimeoffset]::Parse('2026-12-18T13:39:20.626Z'))
+foreach($case in @(@($false,'2026-12-18T13:39:20.626Z'),@($true,'2026-12-18T14:39:20.626Z'),@($false,'2026-12-17T12:00:00Z'))){
+ $rejected=$false;try{Assert-ResumeWindow $case[0] ([datetimeoffset]::Parse($case[1]))}catch{$rejected=$_.Exception.Message -ceq 'APPROVAL_EXPIRED'}
+ if(-not $rejected){throw '681-expired-operation-accepted'}
+}
+$fixed=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\scripts\goriq-zbook-fixed-acl-repair.ps1'),[ref]$tokens,[ref]$errors)
+foreach($name in @('New-FixedDescriptor','Test-FixedConfigAllow','Get-FixedConfigRestoreDescriptor')){
+ $def=$fixed.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
+ Invoke-Expression $def.Extent.Text
+}
+$user='S-1-5-21-1-2-3-1000';$reader='S-1-5-21-1-2-3-1001'
+$original="O:${user}G:SYD:AI(A;;FA;;;$user)(A;ID;0x1200a9;;;$reader)(A;ID;FA;;;SY)(A;ID;FA;;;$user)"
+foreach($index in 3,4){
+ $desired=New-CompletionDescriptor $index $original $user $reader
+ if($desired -cne "O:${user}G:SYD:PAI(A;;FA;;;SY)(A;;FA;;;$user)"){throw '681-canonical-pointer'}
+ $bad=$false;try{New-CompletionDescriptor $index ($original.Replace('0x1200a9','FA')) $user $reader}catch{$bad=$true}
+ if(-not $bad){throw '681-broad-ace'}
+}
+Write-Output '681 scope and two canonical pointer descriptors PASS'
