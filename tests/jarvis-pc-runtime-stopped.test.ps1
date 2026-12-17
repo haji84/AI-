@@ -86,6 +86,9 @@ $ready=Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin
 if(-not $ready.serviceRecoveryVerified -or $fixtureProtected -ne 1){throw 'adb-proof-not-required'}
 $fixtureJob=$true; Assert-Refused {Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin} 'adb-entered-job';$fixtureJob=$false
 $fixtureProbe=$false; Assert-Refused {Wait-Health 'candidate' -RequireExistingAdb -ExpectedAdb $pin} 'adb-missing';$fixtureProbe=$true
+$current.environment.JARVIS_ADB_PATH=$fixtureServer.ExecutablePath='C:\adb\notadb.exe'
+Assert-Refused {Get-ExistingAdbIdentity} 'unexpected-adb-basename'
+$current.environment.JARVIS_ADB_PATH=$fixtureServer.ExecutablePath='C:\adb\adb.exe'
 $fixtureOwner='foreign'; Assert-Refused {Get-ExistingAdbIdentity} 'foreign-adb';$fixtureOwner='fixture-owner'
 $fixtureServers=@(); Assert-Refused {Get-ExistingAdbIdentity} 'missing-adb'; $fixtureServers=@($fixtureServer)
 $fixtureListener.OwningProcess=4; Assert-Refused {Get-ExistingAdbIdentity} 'foreign-listener'; $fixtureListener.OwningProcess=7

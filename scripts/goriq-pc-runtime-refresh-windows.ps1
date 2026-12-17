@@ -362,7 +362,7 @@ function New-OwnedReleaseDirectory([string]$path,[Security.Principal.SecurityIde
 }
 function Get-ExistingAdbIdentity {
   $exe=[string]$current.environment.JARVIS_ADB_PATH
-  if($exe -notmatch '^[a-zA-Z]:\\' -or [IO.Path]::GetFileName($exe) -ine 'adb.exe'){throw 'adb-stop-scope'}
+  if($exe -notmatch '^[a-zA-Z]:\\' -or [IO.Path]::GetFileName($exe.Replace('\','/')) -ine 'adb.exe'){throw 'adb-stop-scope'}
   foreach($key in @('ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_ADDRESS','ANDROID_ADB_SERVER_PORT')){
     $setting=$current.environment.PSObject.Properties[$key]
     if($null -ne $setting -and $setting.Value){throw 'adb-stop-scope'}
